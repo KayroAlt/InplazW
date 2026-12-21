@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <style>
+    @page { size: letter; margin: 1cm; }
+    body { font-family: Helvetica, Arial, sans-serif; color: #333; font-size: 9pt; margin: 0; padding: 0; min-height: 100vh; }
+    .header-top { font-size: 14pt; font-weight: bold; color: #02264d4b; margin-bottom: 5px; }
+    .header-banner { background: #022850; color: white; padding: 15px 20px; margin-bottom: 20px; }
+    .header-banner table { width: 100%; border-collapse: collapse; }
+    .header-banner td { vertical-align: middle; }
+    .header-banner-left h2 { margin: 0; font-size: 18pt; font-weight: bold; }
+    .header-banner-left p { margin: 3px 0 0 0; font-size: 10pt; }
+    .header-banner-right { text-align: right; }
+    .header-banner-right h1 { margin: 0; font-size: 16pt; font-weight: bold; }
+    .header-banner-right p { margin: 3px 0 0 0; font-size: 11pt; }
+    .info-section { margin-bottom: 20px; }
+    .info-table { width: 100%; border-collapse: collapse; }
+    .info-table td { padding: 4px 0; vertical-align: top; }
+    .info-label { font-weight: bold; color: #062e5a; width: 120px; font-size: 8pt; }
+    .info-value { color: #333; }
+    .section-header { background: #e8f4f8; color: #062e5a; font-weight: bold; padding: 8px 12px; margin: 20px 0 10px 0; font-size: 10pt; }
+    table.lines { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    .lines th { background: #062e5a; color: white; text-align: center; padding: 8px; font-size: 9pt; font-weight: bold; border: 1px solid #0d3a66; }
+    .lines td { border: 1px solid #ddd; padding: 8px; vertical-align: top; text-align: center; }
+    .lines td.left { text-align: left; }
+    .lines td.right { text-align: right; }
+    .product-features { margin-top: 4px; color: #555; font-size: 8pt; line-height: 1.35; }
+    .quantity-weight { color: #666; font-size: 8pt; }
+    .lines th:nth-child(1), .lines td:nth-child(1) { width: 5%; }
+    .lines th:nth-child(2), .lines td:nth-child(2) { width: 45%; }
+    .lines th:nth-child(3), .lines td:nth-child(3) { width: 20%; }
+    .lines th:nth-child(4), .lines td:nth-child(4) { width: 15%; }
+    .lines th:nth-child(5), .lines td:nth-child(5) { width: 15%; }
+    .total-row { background: #f0f0f0; font-weight: bold; }
+    .conditions-table { width: 100%; border-collapse: collapse; }
+    .conditions-table td { padding: 5px 0; vertical-align: top; }
+    .footer { margin-top: 50px; padding-top: 15px; border-top: 2px solid #062e5a; text-align: center; color: #666; font-size: 8pt; }
+  </style>
+</head>
+<body>
+  <div class="header-banner">
+    <table>
+      <tr>
+        <td class="header-banner-left">
+          <h2>INPLAZ</h2>
+          <p>INDUSTRIA PLASTIC Z</p>
+        </td>
+        <td class="header-banner-right">
+          <h1>OFERTA COMERCIAL</h1>
+          <p>{{ cotizacion.numero }} - V{{ version.version|stringformat:"02d" }}</p>
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="info-section">
+    <table class="info-table">
+      <tr>
+        <td class="info-label">DESTINATARIO</td>
+        <td class="info-value">{{ cliente.alias|default:cliente.nombres|default:"Cliente" }}</td>
+      </tr>
+      <tr>
+        <td class="info-label">RAZON SOCIAL</td>
+        <td class="info-value">{% if cliente.razon_social %}{{ cliente.razon_social }}{% else %}{{ cliente.nombres }} {{ cliente.apellido_paterno }} {{ cliente.apellido_materno }}{% endif %}</td>
+      </tr>
+      <tr>
+        <td class="info-label">DOCUMENTO</td>
+        <td class="info-value">{% if cliente.numero_documento %}{{ cliente.tipo_documento|default:"NIT" }} {{ cliente.numero_documento }}{% else %}—{% endif %}</td>
+      </tr>
+      <tr>
+        <td class="info-label">REGISTRO</td>
+        <td class="info-value">{{ cotizacion.fecha_emision|date:"d M Y" }}</td>
+      </tr>
+      <tr>
+        <td class="info-label">VALIDEZ</td>
+        <td class="info-value">{% if version.validez_dias %}{{ version.validez_dias }} días{% if cotizacion.fecha_vencimiento %} · vence {{ cotizacion.fecha_vencimiento|date:"d M Y" }}{% endif %}{% elif cotizacion.fecha_vencimiento %}{{ cotizacion.fecha_vencimiento|date:"d M Y" }}{% else %}—{% endif %}</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="section-header">DETALLE DE PRODUCTOS</div>
+  <table class="lines">
+    <thead>
+      <tr>
+        <th>N</th>
+        <th>DETALLE</th>
+        <th>CANTIDAD</th>
+        <th>PRECIO UNIT.</th>
+        <th>VALOR TOTAL</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for linea in lineas %}
+      <tr>
+        <td>{{ forloop.counter }}</td>
+        <td class="left">
+          <strong>{{ linea.nombre }}</strong><br>
+          <span style="font-size: 8pt; color: #666;">
+            {{ linea.categoria }}<br>
+
+         <!-- {{ linea.codigo }}{% if linea.version_producto %} | V{{ linea.version_producto }}{% endif %} -->
+          </span>
+          <!--
+          {% if linea.caracteristicas %}<div class="product-features">{% for caracteristica in linea.caracteristicas %}{% if not forloop.first %} · {% endif %}{{ caracteristica }}{% endfor %}</div>{% endif %} -->
+        </td>
+        <td>{{ linea.cantidad_formateada }} {{ linea.unidad_comercial_etiqueta }}{% if linea.peso_total_formateado %}<br><span class="quantity-weight">Peso total: {{ linea.peso_total_formateado }} kg</span>{% endif %}</td>
+        <td>{{ moneda_etiqueta }} {{ linea.precio_unitario_formateado }}</td>
+        <td class="right">{{ moneda_etiqueta }} {{ linea.precio_total_formateado }}</td>
+      </tr>
+      {% endfor %}
+
+      <tr class="total-row">
+        <td colspan="4" style="text-align: right; padding-right: 15px;">TOTAL</td>
+        <td class="right">{{ moneda_etiqueta }} {{ precio_total_formateado }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="section-header">CONDICIONES COMERCIALES</div>
+  <table class="conditions-table">
+    <tr>
+      <td class="info-label" style="width: 100px;">Pago</td>
+      <td class="info-value">{{ version.forma_pago|default:"—" }}</td>
+    </tr>
+    <tr>
+      <td class="info-label">Entrega</td>
+      <td class="info-value">{% if version.fecha_entrega_comprometida %}{{ version.fecha_entrega_comprometida|date:"d M Y" }}{% elif version.plazo_entrega_dias %}{{ version.plazo_entrega_dias }} días {{ version.get_tipo_dias_display|lower }} {{ version.get_inicio_plazo_display|lower }}{% else %}—{% endif %}</td>
+    </tr>
+    <tr>
+      <td class="info-label">Lugar</td>
+      <td class="info-value">{{ lugar_entrega|default:"—" }}</td>
+    </tr>
+    <tr>
+      <td class="info-label">Observaciones</td>
+      <td class="info-value">{% if version.observaciones_comerciales %}{{ version.observaciones_comerciales }}{% else %}Sin observaciones{% endif %}</td>
+    </tr>
+  </table>
+
+  <div class="footer">
+    INPLAZ SRL | El Alto, La Paz, Bolivia | Documento emitido por INCORE
+  </div>
+</body>
+</html>

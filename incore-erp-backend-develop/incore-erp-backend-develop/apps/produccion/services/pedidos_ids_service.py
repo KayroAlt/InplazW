@@ -1,0 +1,592 @@
+"""Read model for the production order and ID portfolio."""
+
+from datetime import date
+from decimal import Decimal
+
+from django.db.models import Prefetch, Q
+from django.utils import timezone
+
+from apps.comercial.models import Pedido, PedidoDetalle
+from apps.produccion.models import (
+    OrdenProduccion,
+    OrdenRuta,
+    ProduccionOperacion,
+)
+
+
+VENTANA_PREVENTIVA_DIAS = 15
+RIESGO_ATRASO_DIAS = 3
+RIESGO_CRITICO_DIAS = 1
+ESTADOS_PEDIDO_SEGUIMIENTO = (
+    Pedido.Estado.CONFIRMADO,
+    Pedido.Estado.HABILITADO_PRODUCCION,
+    Pedido.Estado.EN_PRODUCCION,
+    Pedido.Estado.FINALIZADO,
+)
+NOMBRES_FASE = {
+    "extrusion": "Extrusión",
+    "flexografia": "Flexografía",
+    "confeccion": "Confección",
+}
+
+
+def _decimal(value):
+    return Decimal(str(value or 0))
+
+
+def _optional_decimal(value):
+    return None if value in (None, "") else Decimal(str(value))
+
+
+def _linea_cotizacion_para_detalle(detalle, lineas):
+    """Find the quote line matching the saved product and accepted line values."""
+    matches = []
+    for linea in lineas:
+        if detalle.especificacion_producto_solicitado_version_id:
+            if linea.especificacion_producto_solicitado_version_id != detalle.especificacion_producto_solicitado_version_id:
+                continue
+        elif detalle.producto_version_id:
+            if linea.producto_version_id != detalle.producto_version_id:
+                continue
+        else:
+            continue
+        if _decimal(linea.cantidad) != _decimal(detalle.cantidad):
+            continue
+        if (linea.venta_por or "") != (detalle.venta_por or ""):
+            continue
+        if (linea.unidad_comercial or "") != (detalle.unidad_comercial or ""):
+            continue
+        if _decimal(linea.precio_total) != _decimal(detalle.precio_total):
+            continue
+        matches.append(linea)
+    if len(matches) <= 1:
+        return matches[0] if matches else None
+    pesos = []
+    for linea in matches:
+        peso = _optional_decimal(linea.peso_kg)
+        if peso is None and linea.peso_unitario_kg is not None:
+            peso = _decimal(linea.peso_unitario_kg) * _decimal(detalle.cantidad)
+        if peso is None:
+            return None
+        pesos.append(peso)
+    return matches[0] if len(set(pesos)) == 1 else None
+
+
+def _medidas_comerciales(detalle, lineas_cotizacion=()):
+    """Use the accepted order weight, then the matching accepted quote weight."""
+    cantidad = _decimal(detalle.cantidad)
+    venta_por = (detalle.venta_por or "").lower()
+    if venta_por == "kilo":
+        return cantidad, None
+    unidades = cantidad if venta_por in {"bolsa", "bobina"} else None
+    kg = _optional_decimal(detalle.peso_kg)
+    if kg is None:
+        linea = _linea_cotizacion_para_detalle(detalle, lineas_cotizacion)
+        if linea is not None:
+            kg = _optional_decimal(linea.peso_kg)
+            if kg is None and linea.peso_unitario_kg is not None:
+                kg = _decimal(linea.peso_unitario_kg) * cantidad
+    return kg, unidades
+
+
+def _resultado_medidas(resultados, venta_por):
+    kg = Decimal("0")
+    unidades = Decimal("0")
+    kg_known = False
+    unidades_known = False
+    for resultado in resultados:
+        peso = _optional_decimal(resultado.get("peso_obtenido"))
+        cantidad = _decimal(resultado.get("cantidad"))
+        unidad = (resultado.get("unidad") or "").strip().lower()
+        if peso is not None:
+            kg += peso
+            kg_known = True
+        elif unidad in {"kg", "kilo", "kilogramo", "kilogramos"}:
+            kg += cantidad
+            kg_known = True
+        elif venta_por == "kilo":
+            # A final result recorded in the line's sale unit is kg when sold by kg.
+            kg += cantidad
+            kg_known = True
+        if unidad in {"unidad", "unidades", "bolsa", "bolsas", "pieza", "piezas"}:
+            unidades += cantidad
+            unidades_known = True
+    return (kg if kg_known else None), (unidades if unidades_known else None)
+
+
+def _texto(value):
+    return str(value) if value not in (None, "") else ""
+
+
+def _sum_known(pedidos, indicator, field):
+    rows = [item for item in pedidos if indicator == "all" or item["indicadores"].get(indicator)]
+    if any(item.get(field) is None for item in rows):
+        return None
+    return str(sum((_decimal(item.get(field)) for item in rows), Decimal("0")))
+
+
+def _sum_available(pedidos, indicator, field):
+    rows = [item for item in pedidos if indicator == "all" or item["indicadores"].get(indicator)]
+    known = [item[field] for item in rows if item.get(field) is not None]
+    if not known:
+        return "0" if not rows else None
+    return str(sum((_decimal(value) for value in known), Decimal("0")))
+
+
+def _avance_ponderado(productos):
+    """Weight product progress using one comparable commercial basis per order."""
+    if not productos:
+        return Decimal("0")
+    for basis in ("kg_objetivo", "unidades_objetivo", "importe_bs"):
+        if all(item.get(basis) is not None for item in productos):
+            weights = [_decimal(item[basis]) for item in productos]
+            total = sum(weights, Decimal("0"))
+            if total:
+                return sum((weight * Decimal(str(item["avance"])) for weight, item in zip(weights, productos)), Decimal("0")) / total
+    # Mixed/incomplete commercial bases cannot be added without inventing a unit conversion.
+    return sum((Decimal(str(item["avance"])) for item in productos), Decimal("0")) / len(productos)
+
+
+def _fase_key(value):
+    value = (value or "").strip().lower().replace("ó", "o").replace("í", "i")
+    for key in NOMBRES_FASE:
+        if key in value:
+            return key
+    return value or "sin_fase"
+
+
+def _fuente_tecnica(detalle):
+    return detalle.producto_version or detalle.especificacion_producto_solicitado_version
+
+
+def _ruta_comercial(detalle):
+    """Resolve the configured commercial route without creating production rows."""
+    from apps.viabilidad.services.ruta_service import (
+        EspecificacionComercialAmbigua,
+        determinar_ruta_producto,
+    )
+
+    source = _fuente_tecnica(detalle)
+    if source is None:
+        return []
+    try:
+        return determinar_ruta_producto(source)
+    except EspecificacionComercialAmbigua:
+        return []
+
+
+def _detalle_producto(detalle):
+    source = _fuente_tecnica(detalle)
+    if source is None:
+        name = f"Producto · detalle #{detalle.id}"
+        spec = {}
+    else:
+        category = getattr(source, "categoria_producto", None)
+        name = (
+            getattr(source, "nombre", "")
+            or getattr(getattr(source, "producto", None), "nombre", "")
+            or getattr(category, "nombre", "")
+            or getattr(source, "codigo", "")
+            or f"Producto · detalle #{detalle.id}"
+        )
+        spec = {
+            key: _texto(getattr(source, key, None))
+            for key in ("material", "capas", "micraje", "impresion", "ancho", "largo")
+            if getattr(source, key, None) not in (None, "")
+        }
+        bolsa = getattr(source, "especificacion_bolsa", None)
+        bobina = getattr(source, "especificacion_bobina", None)
+        if hasattr(source, "especificacion_bolsa_version"):
+            bolsa = source.especificacion_bolsa_version.first()
+        if hasattr(source, "especificacion_bobina_version"):
+            bobina = source.especificacion_bobina_version.first()
+        dimensions = bolsa or bobina
+        if dimensions:
+            for key in (
+                "ancho_doblado", "ancho_desdoblado", "largo_doblado",
+                "largo_desdoblado", "ancho", "fuelle", "tipo_sello",
+                "configuracion_pelicula",
+            ):
+                value = getattr(dimensions, key, None)
+                if value not in (None, ""):
+                    spec[key] = _texto(value)
+    if "impresion" in spec:
+        spec["impresion"] = "Sí" if spec["impresion"] == "True" else "No"
+    return name, spec
+
+
+def _id_data(orden):
+    operaciones_por_fase = {}
+    operaciones = []
+    for ruta in orden.rutas.all():
+        if ruta.estado == OrdenRuta.Estado.CANCELADA:
+            continue
+        for operacion in ruta.operaciones.all():
+            if operacion.estado == ProduccionOperacion.Estado.CANCELADA:
+                continue
+            paso = operacion.ruta_operacion.ruta_paso
+            key = _fase_key(paso.nombre)
+            bucket = operaciones_por_fase.setdefault(
+                key,
+                {"nombre": NOMBRES_FASE.get(key, paso.nombre), "producido": Decimal("0")},
+            )
+            # cantidad_producida is updated only by the execution service when
+            # a real ResultadoProduccion is recorded; planned quantities do not count.
+            bucket["producido"] += _decimal(operacion.cantidad_producida)
+            operaciones.append({
+                "id": operacion.id,
+                "fase": NOMBRES_FASE.get(key, paso.nombre),
+                "estado": operacion.estado,
+                "maquina": getattr(operacion.equipo, "nombre", ""),
+                "fecha_inicio_real": operacion.fecha_inicio_real.isoformat() if operacion.fecha_inicio_real else None,
+                "fecha_fin_real": operacion.fecha_fin_real.isoformat() if operacion.fecha_fin_real else None,
+                "cantidad_producida": str(_decimal(operacion.cantidad_producida)),
+                "resultados": [
+                    {
+                        "codigo": resultado.codigo,
+                        "cantidad": str(_decimal(resultado.cantidad)),
+                        "unidad": resultado.unidad_medida,
+                        "peso_obtenido": str(resultado.peso_obtenido) if resultado.peso_obtenido is not None else None,
+                        "fecha": resultado.created_at.isoformat(),
+                    }
+                    for resultado in operacion.resultados_produccion.all()
+                ],
+            })
+
+    route_keys = list(operaciones_por_fase)
+    # Configured order is sourced from the actual route when available.
+    for ruta in orden.rutas.all():
+        if ruta.estado == OrdenRuta.Estado.CANCELADA:
+            continue
+        pasos = [
+            paso for paso in ruta.ruta_produccion.pasos.all()
+            if paso.estado == "activo"
+        ]
+        route_keys = [_fase_key(paso.nombre) for paso in sorted(pasos, key=lambda item: item.orden_ejecucion)]
+        break
+    target = _decimal(orden.cantidad_planificada)
+    phases = []
+    for key in route_keys:
+        produced = min(operaciones_por_fase.get(key, {}).get("producido", Decimal("0")), target)
+        percent = min((produced / target * 100) if target else Decimal("0"), Decimal("100"))
+        phases.append({
+            "clave": key,
+            "nombre": NOMBRES_FASE.get(key, operaciones_por_fase.get(key, {}).get("nombre", key)),
+            "objetivo": str(target),
+            "producido": str(produced),
+            "pendiente": str(max(target - produced, Decimal("0"))),
+            "avance": round(float(percent), 2),
+            "estado": "completada" if percent >= 100 else "en_proceso" if produced > 0 else "pendiente",
+        })
+    final_produced = _decimal(phases[-1]["producido"]) if phases else Decimal("0")
+    progress = (
+        sum((Decimal(str(phase["avance"])) for phase in phases), Decimal("0")) / len(phases)
+        if phases else Decimal("0")
+    )
+    started = any(operation["fecha_inicio_real"] or _decimal(operation["cantidad_producida"]) > 0 for operation in operaciones)
+    return {
+        "id": orden.id,
+        "numero": orden.numero,
+        "lote_comercial": orden.lote,
+        "numero_registro_lote": orden.numero_registro_lote,
+        "estado": orden.estado,
+        "objetivo": str(target),
+        "producido": str(final_produced),
+        "pendiente": str(max(target - final_produced, Decimal("0"))),
+        "avance": round(float(progress), 2),
+        "iniciada": started,
+        "ruta": [{"clave": key, "nombre": NOMBRES_FASE.get(key, key)} for key in route_keys],
+        "fases": phases,
+        "operaciones": operaciones,
+        "resultados_finales": (
+            [result for operation in operaciones if _fase_key(operation["fase"]) == (route_keys[-1] if route_keys else "") for result in operation["resultados"]]
+        ),
+    }
+
+
+def _pedido_data(pedido, hoy):
+    productos = []
+    for detalle in pedido.detalles.all():
+        if detalle.version_aceptada_id and not detalle.version_aceptada.vigente:
+            continue
+        ordenes = [
+            orden for orden in detalle.ordenes_produccion.all()
+            if orden.estado != OrdenProduccion.Estado.CANCELADA
+        ]
+        ids = [_id_data(orden) for orden in ordenes]
+        objetivo = _decimal(detalle.cantidad)
+        cotizacion_version = (
+            detalle.version_aceptada.cotizacion_version
+            if detalle.version_aceptada_id
+            else pedido.cotizacion_version
+        )
+        lineas_cotizacion = cotizacion_version.detalles.all() if cotizacion_version else ()
+        kg_objetivo, unidades_objetivo = _medidas_comerciales(detalle, lineas_cotizacion)
+        for id_item in ids:
+            ratio = min(_decimal(id_item["objetivo"]) / objetivo, Decimal("1")) if objetivo else Decimal("0")
+            id_kg_target = kg_objetivo * ratio if kg_objetivo is not None else None
+            id_units_target = unidades_objetivo * ratio if unidades_objetivo is not None else None
+            id_kg_done, id_units_done = _resultado_medidas(id_item["resultados_finales"], (detalle.venta_por or "").lower())
+            if id_kg_done is None and (detalle.venta_por or "").lower() == "kilo" and id_item["fases"]:
+                id_kg_done = _decimal(id_item["fases"][-1]["producido"])
+            id_item.update({
+                "kg_objetivo": str(id_kg_target) if id_kg_target is not None else None,
+                "kg_terminado": str(min(id_kg_done, id_kg_target)) if id_kg_done is not None and id_kg_target is not None else None,
+                "kg_pendiente": str(max(id_kg_target - id_kg_done, Decimal("0"))) if id_kg_done is not None and id_kg_target is not None else None,
+                "unidades_objetivo": str(id_units_target) if id_units_target is not None else None,
+                "unidades_terminadas": str(min(id_units_done, id_units_target)) if id_units_done is not None and id_units_target is not None else None,
+                "unidades_pendientes": str(max(id_units_target - id_units_done, Decimal("0"))) if id_units_done is not None and id_units_target is not None else None,
+            })
+        ruta = ids[0]["ruta"] if ids else [
+            {"clave": key, "nombre": NOMBRES_FASE.get(key, key)}
+            for key in _ruta_comercial(detalle)
+        ]
+        fases = []
+        total_objetivo_ids = sum((_decimal(item["objetivo"]) for item in ids), Decimal("0"))
+        for index, fase in enumerate(ruta):
+            key = fase["clave"]
+            produced = sum(
+                (_decimal(id_item["fases"][index]["producido"])
+                 for id_item in ids if index < len(id_item["fases"])),
+                Decimal("0"),
+            )
+            target = objetivo
+            pct = min(produced / target * 100, Decimal("100")) if target else Decimal("0")
+            fases.append({
+                "clave": key,
+                "nombre": fase["nombre"],
+                "objetivo": str(target),
+                "producido": str(produced),
+                "pendiente": str(max(target - produced, Decimal("0"))),
+                "avance": round(float(pct), 2),
+                "estado": "completada" if pct >= 100 else "en_proceso" if produced else "pendiente",
+            })
+        producido = _decimal(fases[-1]["producido"]) if fases else Decimal("0")
+        kg_final = Decimal("0")
+        unidades_finales = Decimal("0")
+        kg_final_disponible = unidades_finales_disponibles = False
+        for id_item in ids:
+            kg_id, unidades_id = _resultado_medidas(id_item["resultados_finales"], (detalle.venta_por or "").lower())
+            if kg_id is not None:
+                kg_final += kg_id
+                kg_final_disponible = True
+            if unidades_id is not None:
+                unidades_finales += unidades_id
+                unidades_finales_disponibles = True
+        if kg_objetivo is not None and kg_objetivo == objetivo and (detalle.venta_por or "").lower() == "kilo" and not kg_final_disponible and fases:
+            kg_final, kg_final_disponible = producido, True
+        kg_terminado = min(kg_final, kg_objetivo) if kg_final_disponible and kg_objetivo is not None else None
+        unidades_terminadas = min(unidades_finales, unidades_objetivo) if unidades_finales_disponibles and unidades_objetivo is not None else None
+        avance = (
+            sum((Decimal(str(fase["avance"])) for fase in fases), Decimal("0")) / len(fases)
+            if fases else Decimal("0")
+        )
+        nombre, especificaciones = _detalle_producto(detalle)
+        unidad = detalle.unidad_comercial or getattr(
+            getattr(detalle.producto_version, "producto", None), "unidad_medida", ""
+        ) or "unidades"
+        productos.append({
+            "id": detalle.id,
+            "nombre": nombre,
+            "especificaciones": especificaciones,
+            "cantidad_solicitada": str(objetivo),
+            "unidad": unidad,
+            "objetivo": str(objetivo),
+            "producido": str(producido),
+            "pendiente": str(max(objetivo - producido, Decimal("0"))),
+            "kg_objetivo": str(kg_objetivo) if kg_objetivo is not None else None,
+            "kg_terminado": str(kg_terminado) if kg_terminado is not None else None,
+            "kg_pendiente": str(max(kg_objetivo - kg_terminado, Decimal("0"))) if kg_objetivo is not None and kg_terminado is not None else None,
+            "unidades_objetivo": str(unidades_objetivo) if unidades_objetivo is not None else None,
+            "unidades_terminadas": str(unidades_terminadas) if unidades_terminadas is not None else None,
+            "unidades_pendientes": str(max(unidades_objetivo - unidades_terminadas, Decimal("0"))) if unidades_objetivo is not None and unidades_terminadas is not None else None,
+            "importe_bs": str(_decimal(detalle.precio_total)) if detalle.version_aceptada and detalle.version_aceptada.moneda == "BOB" else None,
+            "ruta": ruta,
+            "avance": round(float(avance), 2),
+            "estado": "finalizado" if fases and all(f["avance"] >= 100 for f in fases) else "en_curso" if any(item["iniciada"] for item in ids) else "pendiente",
+            "fases": fases,
+            "ids": ids,
+            "cantidad_ids": len(ids),
+            "cantidad_ids_pendientes": max(objetivo - total_objetivo_ids, Decimal("0")) if ids else objetivo,
+        })
+
+    objetivo_total = sum((_decimal(item["objetivo"]) for item in productos), Decimal("0"))
+    kg_obj_total = sum((_decimal(item["kg_objetivo"]) for item in productos if item["kg_objetivo"] is not None), Decimal("0"))
+    kg_done_total = sum((_decimal(item["kg_terminado"]) for item in productos if item["kg_terminado"] is not None), Decimal("0"))
+    kg_target_known = bool(productos) and all(item["kg_objetivo"] is not None for item in productos)
+    kg_done_known = all(item["kg_terminado"] is not None for item in productos)
+    units_target_known = bool(productos) and all(item["unidades_objetivo"] is not None for item in productos)
+    units_done_known = all(item["unidades_terminadas"] is not None for item in productos)
+    units_obj_total = sum((_decimal(item["unidades_objetivo"]) for item in productos if item["unidades_objetivo"] is not None), Decimal("0"))
+    units_done_total = sum((_decimal(item["unidades_terminadas"]) for item in productos if item["unidades_terminadas"] is not None), Decimal("0"))
+    importe_bs = sum((_decimal(item["importe_bs"]) for item in productos if item["importe_bs"] is not None), Decimal("0"))
+    importe_known = all(item["importe_bs"] is not None for item in productos)
+    producido_total = sum((_decimal(item["producido"]) for item in productos), Decimal("0"))
+    avance_total = _avance_ponderado(productos)
+    pendiente = max(objetivo_total - producido_total, Decimal("0"))
+    terminado = bool(productos) and all(item["estado"] == "finalizado" for item in productos)
+    iniciada = any(item["estado"] == "en_curso" for item in productos)
+    fecha = pedido.fecha_entrega_comprometida.date() if pedido.fecha_entrega_comprometida else None
+    dias = (fecha - hoy).days if fecha else None
+    atrasado = bool(pendiente > 0 and dias is not None and dias < 0 and not terminado)
+    critico = bool(pendiente > 0 and dias is not None and 0 <= dias <= RIESGO_CRITICO_DIAS and not iniciada and not terminado)
+    riesgo = bool(pendiente > 0 and dias is not None and 0 <= dias <= RIESGO_ATRASO_DIAS and not critico and not terminado)
+    en_plazo = bool(pendiente > 0 and dias is not None and dias > RIESGO_ATRASO_DIAS and not terminado)
+    preventivo = bool(en_plazo and dias <= VENTANA_PREVENTIVA_DIAS)
+    cliente = pedido.cuenta_comercial
+    cliente_nombre = (
+        cliente.nombre_comercial or cliente.razon_social or cliente.alias
+        or " ".join(filter(None, [cliente.nombres, cliente.apellido_paterno, cliente.apellido_materno]))
+        or f"Cliente {cliente.codigo_cliente}"
+    )
+    return {
+        "id": pedido.id,
+        "numero": pedido.numero,
+        "cliente": cliente_nombre,
+        "cliente_alias": cliente.alias,
+        "fecha_entrega": pedido.fecha_entrega_comprometida.isoformat() if pedido.fecha_entrega_comprometida else None,
+        "estado_pedido": pedido.estado,
+        "estado_seguimiento": "finalizado" if terminado else "atrasado" if atrasado else "riesgo_critico" if critico else "riesgo_atraso" if riesgo else "en_plazo" if en_plazo else "sin_fecha",
+        "indicadores": {
+            "en_curso": iniciada,
+            "atrasado": atrasado,
+            "finalizado": terminado,
+            "en_plazo": en_plazo,
+            "riesgo_atraso": riesgo,
+            "riesgo_critico": critico,
+            "sin_fecha": fecha is None,
+            "preventivo": preventivo,
+        },
+        "dias_para_entrega": dias,
+        "avance": round(float(avance_total), 2),
+        "objetivo": str(objetivo_total),
+        "producido": str(producido_total),
+        "pendiente": str(pendiente),
+        "kg_objetivo": str(kg_obj_total) if kg_target_known or any(item["kg_objetivo"] is not None for item in productos) else None,
+        "kg_objetivo_completo": kg_target_known,
+        "detalles_sin_kg": sum(1 for item in productos if item["kg_objetivo"] is None),
+        "kg_objetivo_parcial": str(kg_obj_total),
+        "detalles_sin_kg": sum(1 for item in productos if item["kg_objetivo"] is None),
+        "kg_terminado": str(kg_done_total) if kg_done_known else None,
+        "kg_pendiente": str(max(kg_obj_total - kg_done_total, Decimal("0"))) if kg_target_known and kg_done_known else None,
+        "unidades_objetivo": str(units_obj_total) if units_target_known else None,
+        "unidades_terminadas": str(units_done_total) if units_done_known else None,
+        "unidades_pendientes": str(max(units_obj_total - units_done_total, Decimal("0"))) if units_target_known and units_done_known else None,
+        "importe_bs": str(importe_bs) if importe_known else None,
+        "cantidad_productos": len(productos),
+        "cantidad_ids": sum(item["cantidad_ids"] for item in productos),
+        "cantidad_ids_pendientes": sum((item["cantidad_ids_pendientes"] for item in productos), Decimal("0")),
+        "productos": productos,
+    }
+
+
+def obtener_cartera_pedidos_ids(params):
+    """Return a filtered portfolio and independent delivery/progress indicators."""
+    detalle_qs = PedidoDetalle.objects.select_related(
+        "version_aceptada",
+        "version_aceptada__cotizacion_version",
+        "producto_version",
+        "especificacion_producto_solicitado_version",
+        "especificacion_producto_solicitado_version__categoria_producto",
+        "producto_version__producto",
+    ).prefetch_related(
+        "version_aceptada__cotizacion_version__detalles",
+        "producto_version__especificacion_bolsa",
+        "producto_version__especificacion_bobina",
+        "especificacion_producto_solicitado_version__especificacion_bolsa_version",
+        "especificacion_producto_solicitado_version__especificacion_bobina_version",
+        Prefetch(
+            "ordenes_produccion",
+            queryset=OrdenProduccion.objects.exclude(
+                estado=OrdenProduccion.Estado.CANCELADA
+            ).prefetch_related(
+                Prefetch(
+                    "rutas",
+                    queryset=OrdenRuta.objects.select_related("ruta_produccion").prefetch_related(
+                        "ruta_produccion__pasos",
+                        Prefetch(
+                            "operaciones",
+                            queryset=ProduccionOperacion.objects.select_related(
+                                "equipo", "ruta_operacion__ruta_paso"
+                            ).prefetch_related("resultados_produccion"),
+                        ),
+                    ),
+                ),
+            ).order_by("id"),
+        ),
+    )
+    pedidos_qs = Pedido.objects.filter(estado__in=ESTADOS_PEDIDO_SEGUIMIENTO).select_related(
+        "cuenta_comercial", "cotizacion_version"
+    ).prefetch_related(
+        "cotizacion_version__detalles",
+        Prefetch("detalles", queryset=detalle_qs),
+    )
+
+    desde = params.get("desde")
+    hasta = params.get("hasta")
+    for key, value, lookup in (("desde", desde, "fecha_entrega_comprometida__date__gte"), ("hasta", hasta, "fecha_entrega_comprometida__date__lte")):
+        if value:
+            parsed = date.fromisoformat(value)
+            pedidos_qs = pedidos_qs.filter(**{lookup: parsed})
+    estado_pedido = params.get("estado_pedido")
+    if estado_pedido in Pedido.Estado.values:
+        pedidos_qs = pedidos_qs.filter(estado=estado_pedido)
+    term = (params.get("search") or "").strip()
+    if term:
+        pedidos_qs = pedidos_qs.filter(
+            Q(numero__icontains=term)
+            | Q(cuenta_comercial__nombre_comercial__icontains=term)
+            | Q(cuenta_comercial__razon_social__icontains=term)
+            | Q(cuenta_comercial__alias__icontains=term)
+            | Q(detalles__producto_version__producto__nombre__icontains=term)
+            | Q(detalles__especificacion_producto_solicitado_version__categoria_producto__nombre__icontains=term)
+            | Q(detalles__ordenes_produccion__numero__icontains=term)
+        ).distinct()
+
+    hoy = timezone.localdate()
+    pedidos = [_pedido_data(pedido, hoy) for pedido in pedidos_qs.order_by("fecha_entrega_comprometida", "id")]
+    summary = {
+        key: {
+            "pedidos": sum(1 for item in pedidos if indicator == "all" or item["indicadores"].get(indicator)),
+            "ids": sum(item["cantidad_ids"] for item in pedidos if indicator == "all" or item["indicadores"].get(indicator)),
+            "kg_objetivo": _sum_available(pedidos, indicator, "kg_objetivo_parcial"),
+            "kg_objetivo_completo": all(
+                item.get("kg_objetivo") is not None
+                for item in pedidos
+                if indicator == "all" or item["indicadores"].get(indicator)
+            ),
+            "detalles_sin_kg": sum(
+                item["detalles_sin_kg"]
+                for item in pedidos
+                if indicator == "all" or item["indicadores"].get(indicator)
+            ),
+            "kg_terminado": _sum_known(pedidos, indicator, "kg_terminado"),
+            "kg_pendiente": _sum_known(pedidos, indicator, "kg_pendiente"),
+            "unidades_objetivo": _sum_known(pedidos, indicator, "unidades_objetivo"),
+            "unidades_terminadas": _sum_known(pedidos, indicator, "unidades_terminadas"),
+            "unidades_pendientes": _sum_known(pedidos, indicator, "unidades_pendientes"),
+            "importe_bs": _sum_known(pedidos, indicator, "importe_bs"),
+        }
+        for key, indicator in (
+            ("pedidos", "all"), ("en_curso", "en_curso"), ("atrasados", "atrasado"),
+            ("finalizados", "finalizado"), ("en_plazo", "en_plazo"),
+            ("riesgo_atraso", "riesgo_atraso"), ("riesgo_critico", "riesgo_critico"),
+            ("sin_fecha", "sin_fecha"),
+        )
+    }
+    filtro = params.get("filtro")
+    filtro_key = {
+        "en_curso": "en_curso",
+        "atrasados": "atrasado",
+        "finalizados": "finalizado",
+        "en_plazo": "en_plazo",
+        "riesgo_atraso": "riesgo_atraso",
+        "riesgo_critico": "riesgo_critico",
+        "sin_fecha": "sin_fecha",
+    }.get(filtro)
+    if filtro_key:
+        pedidos = [item for item in pedidos if item["indicadores"][filtro_key]]
+    pedido_id = params.get("pedido_id")
+    if pedido_id:
+        pedidos = [item for item in pedidos if str(item["id"]) == str(pedido_id)]
+    return {"resumen": summary, "results": pedidos}

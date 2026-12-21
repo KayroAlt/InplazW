@@ -1,0 +1,1040 @@
+from django.db import models
+from django.db.models import Q
+from django.core.validators import MinValueValidator
+from django.contrib.postgres.fields import ArrayField
+from django.utils import timezone
+from django.conf import settings
+
+class OrdenProduccion(models.Model):
+
+    class Estado(models.TextChoices):
+        PLANIFICADA = "planificada", "Planificada"
+        REVISION_JEFE = "revision_jefe", "En revisión por jefe"
+        APROBADA_JEFE = "aprobada_jefe", "Aprobada por jefe"
+        EN_PROCESO = "en_proceso", "En proceso"
+        COMPLETADA = "completada", "Completada"
+        CANCELADA = "cancelada", "Cancelada"
+
+    class Prioridad(models.TextChoices):
+        BAJA = "baja", "Baja"
+        NORMAL = "normal", "Normal"
+        ALTA = "alta", "Alta"
+        URGENTE = "urgente", "Urgente"
+
+    class EstadoRevisionComercial(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente de revisión comercial"
+        ACEPTADA = "aceptada", "Aceptada por Comercial"
+        RECHAZADA = "rechazada", "Rechazada por Comercial"
+
+    # Se mantienen anulables para conservar las órdenes históricas existentes;
+    # el flujo actual desde PedidoDetalle valida ambos vínculos en el service.
+    pedido_detalle = models.ForeignKey("comercial.PedidoDetalle", on_delete=models.PROTECT, related_name="ordenes_produccion", null=True, blank=True)
+    evaluacion_viabilidad = models.ForeignKey("viabilidad.EvaluacionViabilidad",on_delete=models.PROTECT,related_name="ordenes_produccion", null=True, blank=True)
+    numero = models.CharField(max_length=50,unique=True,)
+    # El registro/lote comercial puede ser compartido por varios IDs de producción.
+    # El identificador productivo independiente de cada lote es `numero`.
+    numero_registro_lote = models.PositiveBigIntegerField(null=True, blank=True)
+    lote = models.CharField(max_length=200, null=True, blank=True)
+    cantidad_planificada = models.DecimalField(max_digits=12,decimal_places=2,)
+    fecha_inicio_planificada = models.DateTimeField()
+    fecha_fin_planificada = models.DateTimeField()
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.PLANIFICADA,)
+    prioridad = models.CharField(max_length=20,choices=Prioridad.choices,default=Prioridad.NORMAL,)
+    observaciones = models.TextField(blank=True,)
+    jefe_produccion = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ordenes_revisadas"
+    )
+    fecha_aprobacion_jefe = models.DateTimeField(null=True, blank=True)
+    observaciones_jefe = models.TextField(blank=True)
+    estado_revision_comercial = models.CharField(
+        max_length=20,
+        choices=EstadoRevisionComercial.choices,
+        default=EstadoRevisionComercial.PENDIENTE,
+    )
+    revisada_comercialmente_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ordenes_revisadas_comercialmente",
+    )
+    fecha_revision_comercial = models.DateTimeField(null=True, blank=True)
+    observaciones_revision_comercial = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True,)
+    updated_at = models.DateTimeField(auto_now=True,)
+    class Meta:
+        db_table = "orden_produccion"
+        verbose_name = "Orden de producción"
+        verbose_name_plural = "Órdenes de producción"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.numero}"
+
+
+class SecuenciaOrdenProduccion(models.Model):
+    """
+    Contador transaccional para asignar números correlativos a las OT.
+    La fila única se crea mediante la migración 0018.
+    """
+    clave = models.CharField(max_length=50, unique=True)
+    ultimo_numero = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "secuencia_orden_produccion"
+        verbose_name = "Secuencia de orden de producción"
+        verbose_name_plural = "Secuencias de órdenes de producción"
+
+    def __str__(self):
+        return f"{self.clave}: {self.ultimo_numero}"
+
+
+class OrdenProduccionDetalle(models.Model):
+
+    class Estado(models.TextChoices):
+        PROGRAMADA = "programada", "Programada"
+        EN_PROCESO = "en_proceso", "En proceso"
+        COMPLETADA = "completada", "Completada"
+        CANCELADA = "cancelada", "Cancelada"
+
+    orden_produccion = models.ForeignKey("produccion.OrdenProduccion",on_delete=models.PROTECT,related_name="detalles",)
+    pedido_detalle = models.ForeignKey("comercial.PedidoDetalle",on_delete=models.PROTECT,related_name="detalles_produccion",)
+    cantidad_programada = models.DecimalField(max_digits=12,decimal_places=2,)
+    cantidad_atendida = models.DecimalField(max_digits=12,decimal_places=2,default=0,)
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.PROGRAMADA,)
+    observaciones = models.TextField(blank=True,)
+    created_at = models.DateTimeField(auto_now_add=True,)
+    updated_at = models.DateTimeField(auto_now=True,)
+    class Meta:
+        db_table = "orden_produccion_detalle"
+        verbose_name = "Detalle de orden de producción"
+        verbose_name_plural = "Detalles de órdenes de producción"
+
+    def __str__(self):
+        return f"{self.orden_produccion} - Pedido detalle #{self.pedido_detalle_id}"
+
+class PlanProduccion(models.Model):
+
+    class Estado(models.TextChoices):
+        BORRADOR = "borrador", "Borrador"
+        PLANIFICADO = "planificado", "Planificado"
+        EN_PROCESO = "en_proceso", "En proceso"
+        COMPLETADO = "completado", "Completado"
+        CANCELADO = "cancelado", "Cancelado"
+
+    fecha_plan = models.DateField()
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.BORRADOR,)
+    observaciones = models.TextField(blank=True,)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "plan_produccion"
+        verbose_name = "Plan de producción"
+        verbose_name_plural = "Planes de producción"
+        ordering = ["-fecha_plan"]
+
+    def __str__(self):
+        return f"Plan #{self.id} - {self.fecha_plan}"
+
+class PlanDetalle(models.Model):
+
+    class Estado(models.TextChoices):
+        PROGRAMADO = "programado", "Programado"
+        EN_PROCESO = "en_proceso", "En proceso"
+        COMPLETADO = "completado", "Completado"
+        CANCELADO = "cancelado", "Cancelado"
+
+    plan_produccion = models.ForeignKey("produccion.PlanProduccion",on_delete=models.PROTECT,related_name="detalles",)
+    orden_produccion = models.ForeignKey("produccion.OrdenProduccion",on_delete=models.PROTECT,related_name="planes",)
+    fecha_programada = models.DateField()
+    cantidad_programada = models.DecimalField(max_digits=12,decimal_places=2,)
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.PROGRAMADO,)
+    observaciones = models.TextField(blank=True,)
+
+    class Meta:
+        db_table = "plan_detalle"
+        verbose_name = "Detalle de plan de producción"
+        verbose_name_plural = "Detalles de planes de producción"
+
+    def __str__(self):
+        return f"{self.plan_produccion} - {self.orden_produccion}"
+
+class ColaOperacion(models.Model):
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        EN_PROCESO = "en_proceso", "En proceso"
+        COMPLETADA = "completada", "Completada"
+        CANCELADA = "cancelada", "Cancelada"
+
+    produccion_operacion = models.OneToOneField("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="cola",)
+    posicion = models.PositiveIntegerField()
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.PENDIENTE,)
+    fecha_entrada = models.DateTimeField()
+    fecha_salida = models.DateTimeField(null=True,blank=True,)
+    class Meta:
+        db_table = "cola_operacion"
+        verbose_name = "Cola de operación"
+        verbose_name_plural = "Colas de operaciones"
+        ordering = ["posicion"]
+
+    def __str__(self):
+        return f"Cola #{self.posicion} - {self.produccion_operacion}"
+
+class RutaProduccion(models.Model):
+
+    class Estado(models.TextChoices):
+        ACTIVA = "activa", "Activa"
+        INACTIVA = "inactiva", "Inactiva"
+
+    codigo = models.CharField(max_length=50,unique=True,)
+    nombre = models.CharField(max_length=200,)
+    descripcion = models.TextField(blank=True,)
+    estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.ACTIVA,)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "ruta_produccion"
+        verbose_name = "Ruta de producción"
+        verbose_name_plural = "Rutas de producción"
+
+    def __str__(self):
+        return f"{self.codigo} - {self.nombre}"
+
+class PasoRuta(models.Model):
+
+    class Estado(models.TextChoices):
+        ACTIVO = "activo", "Activo"
+        INACTIVO = "inactivo", "Inactivo"
+
+    ruta_produccion = models.ForeignKey("produccion.RutaProduccion",on_delete=models.PROTECT,related_name="pasos",)
+    numero = models.PositiveIntegerField()
+    nombre = models.CharField(max_length=200,)
+    descripcion = models.TextField(blank=True,)
+    orden_ejecucion = models.PositiveIntegerField()
+    estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.ACTIVO,)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "paso_ruta"
+        verbose_name = "Paso de ruta"
+        verbose_name_plural = "Pasos de ruta"
+        ordering = ["orden_ejecucion"]
+
+    def __str__(self):
+        return f"{self.ruta_produccion} - Paso {self.numero}"
+
+class RutaOperacion(models.Model):
+
+    class Estado(models.TextChoices):
+        ACTIVA = "activa", "Activa"
+        INACTIVA = "inactiva", "Inactiva"
+
+    ruta_paso = models.ForeignKey("produccion.PasoRuta",on_delete=models.PROTECT,related_name="operaciones",)
+    tiempo_estandar_min = models.DecimalField(max_digits=10,decimal_places=2,)
+    descripcion = models.TextField(blank=True,)
+    orden_ejecucion = models.PositiveIntegerField()
+    estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.ACTIVA,)
+    created_at = models.DateTimeField(auto_now_add=True,)
+    updated_at = models.DateTimeField(auto_now=True,)
+    class Meta:
+        db_table = "ruta_operacion"
+        verbose_name = "Operación de ruta"
+        verbose_name_plural = "Operaciones de ruta"
+        ordering = ["orden_ejecucion"]
+
+    def __str__(self):
+        return f"{self.ruta_paso} - Operación {self.orden_ejecucion}"
+
+class OrdenRuta(models.Model):
+
+    class Estado(models.TextChoices):
+        ACTIVA = "activa", "Activa"
+        COMPLETADA = "completada", "Completada"
+        CANCELADA = "cancelada", "Cancelada"
+
+    orden_produccion = models.ForeignKey("produccion.OrdenProduccion",on_delete=models.PROTECT,related_name="rutas",)
+    ruta_produccion = models.ForeignKey("produccion.RutaProduccion",on_delete=models.PROTECT,related_name="ordenes",)
+    version = models.PositiveIntegerField()
+    estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.ACTIVA,)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "orden_ruta"
+        verbose_name = "Ruta de orden de producción"
+        verbose_name_plural = "Rutas de órdenes de producción"
+
+    def __str__(self):
+        return f"{self.orden_produccion} - {self.ruta_produccion} V{self.version}"
+
+class ProduccionOperacion(models.Model):
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        EN_PROCESO = "en_proceso", "En proceso"
+        COMPLETADA = "completada", "Completada"
+        CANCELADA = "cancelada", "Cancelada"
+
+    orden_ruta = models.ForeignKey("produccion.OrdenRuta",on_delete=models.PROTECT,related_name="operaciones",)
+    ruta_operacion = models.ForeignKey("produccion.RutaOperacion",on_delete=models.PROTECT,related_name="producciones",)
+    resultado_viabilidad = models.ForeignKey("viabilidad.ResultadoViabilidad",on_delete=models.PROTECT,related_name="producciones_operacion",)
+    equipo = models.ForeignKey("recursos.Equipo",on_delete=models.PROTECT,related_name="producciones_operacion",)
+    numero_operacion = models.PositiveIntegerField()
+    fecha_inicio_planificada = models.DateTimeField()
+    fecha_inicio_real = models.DateTimeField(null=True,blank=True,)
+    fecha_fin_planificada = models.DateTimeField()
+    fecha_fin_real = models.DateTimeField(null=True,blank=True,)
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.PENDIENTE,)
+    cantidad_producida = models.DecimalField(max_digits=12,decimal_places=2,default=0,)
+    observaciones = models.TextField(blank=True,)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "produccion_operacion"
+        verbose_name = "Operación de producción"
+        verbose_name_plural = "Operaciones de producción"
+        ordering = ["numero_operacion"]
+
+    def __str__(self):
+        return f"Operación {self.numero_operacion} - {self.orden_ruta}"
+
+class Dosificacion(models.Model):
+    """
+    Representa una preparación concreta de materiales para una OrdenProduccion.
+    
+    Una dosificación agrupa los materiales asignados por el Jefe de Producción
+    para una o varias producciones que comparten el mismo ProductoVersion.
+    """
+    
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        PREPARADA = "preparada", "Preparada"
+        ENTREGADA = "entregada", "Entregada"
+    
+    orden_produccion = models.ForeignKey(
+        "produccion.OrdenProduccion",
+        on_delete=models.PROTECT,
+        related_name="dosificaciones",
+    )
+    estado = models.CharField(
+        max_length=30,
+        choices=Estado.choices,
+        default=Estado.PENDIENTE,
+        help_text="Estado de la dosificación"
+    )
+    observaciones = models.TextField(blank=True)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = "dosificacion"
+        verbose_name = "Dosificación"
+        verbose_name_plural = "Dosificaciones"
+        ordering = ["-fecha_creacion"]
+
+    def __str__(self):
+        return f"Dosificación #{self.id} - {self.orden_produccion.numero}"
+
+
+class DosificacionProducto(models.Model):
+    """
+    Asocia una Dosificacion con uno o varios OrdenProduccionDetalle.
+    
+    Permite que una misma preparación de materiales se utilice para
+    múltiples detalles de producción (producción agrupada).
+    """
+    dosificacion = models.ForeignKey(
+        "produccion.Dosificacion",
+        on_delete=models.CASCADE,
+        related_name="productos",
+    )
+    orden_produccion_detalle = models.ForeignKey(
+        "produccion.OrdenProduccionDetalle",
+        on_delete=models.PROTECT,
+        related_name="dosificaciones",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        db_table = "dosificacion_producto"
+        verbose_name = "Producto de dosificación"
+        verbose_name_plural = "Productos de dosificación"
+        unique_together = ["dosificacion", "orden_produccion_detalle"]
+    
+    def __str__(self):
+        return f"{self.dosificacion} - {self.orden_produccion_detalle}"
+
+
+class DosificacionDetalle(models.Model):
+    """
+    Representa un material específico dentro de una Dosificacion.
+    
+    Soporta dos tipos de materiales mediante relaciones opcionales:
+    - materia_prima: Materia prima básica
+    - pintura: Tinta/pintura para impresión    
+    """
+    dosificacion = models.ForeignKey("produccion.Dosificacion",on_delete=models.CASCADE,related_name="detalles",)
+    materia_prima = models.ForeignKey("inventario.MateriaPrima",on_delete=models.PROTECT,related_name="dosificaciones_detalles",null=True,blank=True)
+    pintura = models.ForeignKey("inventario.Pintura",on_delete=models.PROTECT,related_name="dosificaciones_detalles",null=True,blank=True)
+    tesa = models.ForeignKey("inventario.Tesa", on_delete=models.PROTECT, related_name="dosificaciones_detalles", null=True, blank=True)
+    cantidad = models.DecimalField(max_digits=12,decimal_places=2,help_text="Cantidad de material asignada por el Jefe de Producción")
+    unidad_medida = models.CharField(
+        max_length=30,
+        help_text="Unidad de medida (kg, litros, etc)"
+    )
+    porcentaje = models.DecimalField(max_digits=5,decimal_places=2,null=True,blank=True,help_text="Porcentaje de participación en la mezcla (0-100)")
+    observaciones = models.TextField(blank=True)
+    disolvente = models.ForeignKey("inventario.Disolvente", on_delete=models.PROTECT, related_name="dosificacion_detalles", null=True, blank=True,)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = "dosificacion_detalle"
+        verbose_name = "Detalle de dosificación"
+        verbose_name_plural = "Detalles de dosificación"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        materia_prima__isnull=False,
+                        pintura__isnull=True,
+                        disolvente__isnull=True,
+                        tesa__isnull=True,
+                    )
+                    | Q(
+                        materia_prima__isnull=True,
+                        pintura__isnull=False,
+                        disolvente__isnull=True,
+                        tesa__isnull=True,
+                    )
+                    | Q(
+                        materia_prima__isnull=True,
+                        pintura__isnull=True,
+                        disolvente__isnull=False,
+                        tesa__isnull=True,
+                    )
+                    | Q(
+                        materia_prima__isnull=True,
+                        pintura__isnull=True,
+                        disolvente__isnull=True,
+                        tesa__isnull=False,
+                    )
+                ),
+                name="dosificacion_exactamente_un_material",
+            ),
+        ]
+
+class ConsumoProduccion(models.Model):
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="consumos",)
+    materia_prima = models.ForeignKey("inventario.MateriaPrima",on_delete=models.PROTECT,related_name="consumos_produccion", null=True, blank=True,)
+    pintura = models.ForeignKey("inventario.Pintura",on_delete=models.PROTECT,related_name="consumos_produccion",null=True,blank=True,)
+    disolvente = models.ForeignKey("inventario.Disolvente",on_delete=models.PROTECT,related_name="consumos_produccion",null=True,blank=True,)
+    tesa = models.ForeignKey("inventario.Tesa",on_delete=models.PROTECT,related_name="consumos_produccion",null=True,blank=True,)
+    cantidad_entregada = models.DecimalField(max_digits=12,decimal_places=2,)
+    cantidad_utilizada = models.DecimalField(max_digits=12,decimal_places=2,)
+    cantidad_scrap = models.DecimalField(max_digits=12,decimal_places=2,default=0,)
+    unidad_medida = models.CharField(max_length=30,)
+    observaciones = models.TextField(blank=True,)
+    # Vinculación con dosificación para trazabilidad
+    dosificacion_detalle = models.ForeignKey(
+        "produccion.DosificacionDetalle",
+        on_delete=models.PROTECT,
+        related_name="consumos",
+        null=True,
+        blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True,)
+    updated_at = models.DateTimeField(auto_now=True,)
+    
+    class Meta:
+        db_table = "consumo_produccion"
+        verbose_name = "Consumo de producción"
+        verbose_name_plural = "Consumos de producción"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        materia_prima__isnull=False,
+                        pintura__isnull=True,
+                        disolvente__isnull=True,
+                        tesa__isnull=True,
+                    )
+                    | Q(
+                        materia_prima__isnull=True,
+                        pintura__isnull=False,
+                        disolvente__isnull=True,
+                        tesa__isnull=True,
+                    )
+                    | Q(
+                        materia_prima__isnull=True,
+                        pintura__isnull=True,
+                        disolvente__isnull=False,
+                        tesa__isnull=True,
+                    )
+                    | Q(
+                        materia_prima__isnull=True,
+                        pintura__isnull=True,
+                        disolvente__isnull=True,
+                        tesa__isnull=False,
+                    )
+                ),
+                name="consumo_exactamente_un_material",
+            ),
+        ]
+
+    def __str__(self):
+        material = (
+            self.materia_prima
+            or self.pintura
+            or self.disolvente
+            or self.tesa
+            or "Sin material"
+        )
+        return f"{self.produccion_operacion} - {material}"
+
+class LoteProduccion(models.Model):
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="lotes_produccion",)
+    producto_version = models.ForeignKey("productos.ProductoVersion", on_delete=models.PROTECT, related_name="lotes_produccion", null=True, blank=True)
+    codigo = models.CharField(max_length=50,unique=True,)
+    cantidad_total = models.DecimalField(max_digits=12,decimal_places=2,default=0,)
+    unidad_medida = models.CharField(max_length=30,)
+    observaciones = models.TextField(blank=True,)
+    created_at = models.DateTimeField(auto_now_add=True,)
+    updated_at = models.DateTimeField(auto_now=True,)
+    class Meta:
+        db_table = "lote_produccion"
+        verbose_name = "Lote de producción"
+        verbose_name_plural = "Lotes de producción"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.codigo} - {self.produccion_operacion}"   
+         
+class ResultadoProduccion(models.Model):
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="resultados_produccion")
+    lote = models.ForeignKey("produccion.LoteProduccion",on_delete=models.PROTECT, related_name="resultados", null=True, blank=True)
+    codigo = models.CharField(max_length=50, unique=True,)
+    cantidad = models.DecimalField(max_digits=12,decimal_places=2,)
+    unidad_medida = models.CharField(max_length=30,)
+
+    # ===== EXTRUSIÓN =====
+
+    ancho_obtenido = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    micraje_obtenido = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    material_obtenido = models.CharField(max_length=100,blank=True,)
+    color_obtenido = models.CharField(max_length=100,blank=True,)
+    olor = models.CharField(max_length=100,blank=True,)
+    peso_obtenido = models.DecimalField(max_digits=12,decimal_places=2,null=True,blank=True,)
+
+    # ===== FLEXOGRAFÍA =====
+
+    impresion = models.BooleanField(default=False,)
+    colores_obtenidos = ArrayField(models.CharField(max_length=50),default=list,blank=True,)
+    calidad_color = models.CharField(max_length=100,blank=True,)
+    tonalidad = models.CharField(max_length=100,blank=True,)
+    diseno = models.CharField(max_length=200,blank=True,)
+    posicion_impresion = models.CharField(max_length=50,blank=True,)
+    distancia_arriba = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    distancia_abajo = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    distancia_izquierda = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    distancia_derecha = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+
+    # ===== CONFECCIÓN =====
+    largo_obtenido = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    tipo_sello = models.CharField(max_length=100,blank=True,)
+    tipo_troquel = models.CharField(max_length=100,blank=True,)
+    observaciones = models.TextField(blank=True,)
+    created_at = models.DateTimeField(auto_now_add=True,)
+    updated_at = models.DateTimeField(auto_now=True,)
+    class Meta:
+        db_table = "resultado_produccion"
+        verbose_name = "Resultado de producción"
+        verbose_name_plural = "Resultados de producción"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.codigo} - {self.produccion_operacion}"
+
+
+    # ===== PARÁMETROS TÉCNICOS DE IMPRESIÓN =====
+
+    pz = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    lpi = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    bcm = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    aplicacion_placa = models.CharField(max_length=150,blank=True,default="",)
+    viscosidad = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+
+class BobinaProduccion(models.Model):
+    """
+    Las bobinas son unidades de producción generadas durante una operación. Según la ruta de producción, 
+    pueden constituir un producto terminado o ser utilizadas como insumo de una operación posterior.
+    """
+    
+    class Estado(models.TextChoices):
+        EN_PRODUCCION = "en_produccion", "En producción"
+        TERMINADA = "terminada", "Terminada"
+        TRANSFERIDA = "transferida", "Transferida"
+        RECHAZADA = "rechazada", "Rechazada"
+        EN_ALMACEN = "en_almacen", "En almacén"
+    
+    class Calidad(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        APROBADA = "aprobada", "Aprobada"
+        REPROCESAR = "reprocesar", "Reprocesar"
+        RECHAZADA = "rechazada", "Rechazada"
+    
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="bobinas",)
+    lote = models.ForeignKey("produccion.LoteProduccion",on_delete=models.PROTECT,related_name="bobinas",null=True, blank=True,)
+    codigo = models.CharField(max_length=50,unique=True,help_text="Código único de identificación de la bobina")
+    # Características físicas
+    peso = models.DecimalField(max_digits=12,decimal_places=2,help_text="Peso de la bobina en kg")
+    ancho = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,help_text="Ancho de la bobina en mm")
+    diametro = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,help_text="Diámetro de la bobina en mm")
+    diametro_nucleo = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,help_text="Diámetro del núcleo en mm")
+    longitud = models.DecimalField(max_digits=12,decimal_places=2,null=True,blank=True,help_text="Longitud de la bobina en metros")
+    # Estado y calidad
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.EN_PRODUCCION)
+    calidad = models.CharField(max_length=30,choices=Calidad.choices,default=Calidad.PENDIENTE)
+    # Referencias a control de calidad
+    control_calidad = models.ForeignKey("calidad.ControlCalidad",on_delete=models.PROTECT,null=True,blank=True,related_name="bobinas")
+    # Información de transferencia
+    operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,null=True,blank=True,related_name="bobinas_recibidas",help_text="Operación a la que fue transferida esta bobina")
+    fecha_transferencia = models.DateTimeField(null=True,blank=True,help_text="Fecha en que se transfirió la bobina")
+    # Observaciones
+    observaciones = models.TextField(blank=True)
+    # Fechas
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_terminacion = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = "bobina_produccion"
+        verbose_name = "Bobina de producción"
+        verbose_name_plural = "Bobinas de producción"
+        ordering = ["-fecha_creacion"]
+        indexes = [
+            models.Index(fields=['codigo']),
+            models.Index(fields=['estado']),
+            models.Index(fields=['calidad']),
+            models.Index(fields=['produccion_operacion']),
+        ]
+    
+    def __str__(self):
+        return f"{self.codigo} - {self.peso}kg - {self.get_estado_display()}"
+    
+    def marcar_terminada(self):
+        """Marca la bobina como terminada."""
+        from django.utils import timezone
+        self.estado = self.Estado.TERMINADA
+        self.fecha_terminacion = timezone.now()
+        self.save()
+    
+    def transferir_a(self, operacion_destino):
+        """Transfiere la bobina a otra operación."""
+        from django.utils import timezone
+        self.operacion_destino = operacion_destino
+        self.estado = self.Estado.TRANSFERIDA
+        self.fecha_transferencia = timezone.now()
+        self.save()
+
+
+class MermaProduccion(models.Model):
+    """
+    Modelo para registrar mermas (pérdidas) por operación de producción.
+    
+    Las mermas representan material perdido durante el proceso productivo
+    por diferentes razones: arranque, proceso, calidad, etc.
+    """
+
+    class Clasificacion(models.TextChoices):
+        MERMA_NORMAL = "merma_normal", "Merma normal"
+        MERMA_EXTRAORDINARIA = "merma_extraordinaria", "Merma extraordinaria"
+        PRODUCTO_NO_CONFORME = "producto_no_conforme", "Producto no conforme"
+        ERROR_OPERATIVO = "error_operativo", "Error operativo"
+        FALLA_TECNICA = "falla_tecnica", "Falla técnica"
+        DEFECTO_MATERIA_PRIMA = ("defecto_materia_prima", "Defecto de materia prima",)
+        ERROR_PROCEDIMIENTO = ("error_procedimiento","Error de procedimiento",)
+        CAUSA_EXTERNA_NO_DETERMINADA = ("causa_externa_no_determinada","Causa externa o no determinada",)
+        
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="mermas",)
+    clasificacion = models.CharField(max_length=40,choices=Clasificacion.choices,null=True, blank=True, help_text="Clasificación de la desviación registrada")
+    cantidad = models.DecimalField(max_digits=12,decimal_places=2,help_text="Cantidad de material perdido (en kg o unidad según proceso)")
+    unidad_medida = models.CharField(max_length=30,default="kg",help_text="Unidad de medida de la merma")
+    # Referencia opcional a bobina específica si aplica
+    bobina = models.ForeignKey("produccion.BobinaProduccion",on_delete=models.PROTECT,null=True,blank=True,related_name="mermas",help_text="Bobina asociada si la merma es específica")
+    # Referencia a control de calidad si es merma por calidad
+    control_calidad = models.ForeignKey("calidad.ControlCalidad",on_delete=models.PROTECT,null=True,blank=True,related_name="mermas",help_text="Control de calidad que generó la merma")
+    # Usuario que registró la merma
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="mermas_registradas")
+    # Observaciones y justificación
+    observaciones = models.TextField(blank=True,help_text="Descripción detallada de la merma")
+    # Fechas
+    fecha_registro = models.DateTimeField(auto_now_add=True)
+    fecha_merma = models.DateTimeField(help_text="Fecha y hora en que ocurrió la merma")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = "merma_produccion"
+        verbose_name = "Merma de producción"
+        verbose_name_plural = "Mermas de producción"
+        ordering = ["-fecha_registro"]
+        indexes = [
+            models.Index(fields=['clasificacion']),
+            models.Index(fields=['produccion_operacion']),
+            models.Index(fields=['fecha_merma']),
+        ]
+    
+    def __str__(self):
+        return f"Merma {self.clasificacion} - {self.cantidad} {self.unidad_medida} - {self.produccion_operacion}"
+
+class TransferenciaProduccion(models.Model):
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        APROBADA = "aprobada", "Aprobada"
+        RECHAZADA = "rechazada", "Rechazada"
+        COMPLETADA = "completada", "Completada"
+
+    operacion_origen = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="transferencias_origen",)
+    operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="transferencias_destino",)
+    cantidad_total = models.DecimalField(max_digits=12,decimal_places=2,default=0,)
+    unidad_medida = models.CharField(max_length=30,default="kg",)
+    estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.PENDIENTE,)
+    control_calidad = models.ForeignKey("calidad.ControlCalidad",on_delete=models.PROTECT,null=True,blank=True,related_name="transferencias_produccion",)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="transferencias_produccion",)
+    observaciones = models.TextField(blank=True,)
+    fecha_transferencia = models.DateTimeField(null=True,blank=True,)
+    created_at = models.DateTimeField(auto_now_add=True,)
+    updated_at = models.DateTimeField(auto_now=True,)
+
+    class Meta:
+        db_table = "transferencia_produccion"
+        verbose_name = "Transferencia de producción"
+        verbose_name_plural = "Transferencias de producción"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return (
+            f"Transferencia {self.id} - "
+            f"{self.operacion_origen} → {self.operacion_destino}"
+        )
+
+class DetalleTransferenciaProduccion(models.Model):
+
+    transferencia = models.ForeignKey("produccion.TransferenciaProduccion",on_delete=models.PROTECT,related_name="detalles",)
+    bobina = models.ForeignKey("produccion.BobinaProduccion",on_delete=models.PROTECT,related_name="detalles_transferencia",)
+    cantidad = models.DecimalField(max_digits=12,decimal_places=2,)
+    unidad_medida = models.CharField(max_length=30,default="kg",)
+    observaciones = models.TextField(blank=True,)
+
+    class Meta:
+        db_table = "detalle_transferencia_produccion"
+        verbose_name = "Detalle de transferencia"
+        verbose_name_plural = "Detalles de transferencia"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["transferencia", "bobina"],
+                name="unique_bobina_transferencia",
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.transferencia} - "
+            f"{self.bobina.codigo}"
+        )
+
+
+class ParametrosExtrusionOT(models.Model):
+    """Configuración planificada de fabricación para Extrusión en una OT."""
+    orden_produccion = models.OneToOneField(
+        "produccion.OrdenProduccion",
+        on_delete=models.PROTECT,
+        related_name="parametros_extrusion",
+    )
+    material = models.CharField(max_length=100, blank=True, default="")
+    ancho_extrusion = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text="Ancho doblado de la película")
+    ancho_desdoblado = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text="Ancho desdoblado solicitado")
+    micraje = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    metros = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    rodillo = models.ForeignKey(
+        "recursos.RodilloExtrusion",
+        on_delete=models.PROTECT,
+        related_name="parametros_ordenes",
+        null=True,
+        blank=True,
+    )
+    tratado = models.CharField(max_length=150, blank=True, default="")
+    refilado = models.CharField(max_length=50, blank=True, default="")
+    laminado = models.CharField(max_length=50, blank=True, default="")
+    medio = models.CharField(max_length=50, blank=True, default="")
+    fuelle = models.BooleanField(null=True, blank=True)
+    fuelle_izquierdo = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    fuelle_derecho = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    fuelle_superior = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    fuelle_inferior = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    configuracion_pelicula = models.CharField(max_length=30, blank=True, default="")
+    diametro_nucleo = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    tipo_nucleo = models.CharField(max_length=100, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "parametros_extrusion_ot"
+        verbose_name = "Parámetros de extrusión de OT"
+        verbose_name_plural = "Parámetros de extrusión de OT"
+
+    def __str__(self):
+        return f"Extrusión - {self.orden_produccion.numero}"
+
+
+class ParametrosFlexografiaOT(models.Model):
+    """Configuración planificada de impresión para una OT."""
+
+    class TipoTratado(models.TextChoices):
+        INTERNO = "interno", "Interno"
+        EXTERNO = "externo", "Externo"
+        AMBAS = "ambas", "Ambas"
+
+    class TipoTrabajo(models.TextChoices):
+        NUEVO = "nuevo", "Nuevo"
+        REPETICION = "repeticion", "Repetición"
+        CON_CAMBIOS = "con_cambios", "Con cambios"
+
+    class ModalidadImpresion(models.TextChoices):
+        SUPERFICIE = "superficie", "Superficie"
+        LAMINACION = "laminacion", "Laminación"
+
+    orden_produccion = models.OneToOneField(
+        "produccion.OrdenProduccion",
+        on_delete=models.PROTECT,
+        related_name="parametros_flexografia",
+    )
+    arte_a = models.ForeignKey(
+        "recursos.Diseno", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia_arte_a", null=True, blank=True,
+    )
+    arte_b = models.ForeignKey(
+        "recursos.Diseno", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia_arte_b", null=True, blank=True,
+    )
+    colores_impresion = ArrayField(
+        base_field=models.CharField(max_length=50), default=list, blank=True,
+    )
+    cantidad_colores = models.PositiveIntegerField(default=0)
+    tratamiento = models.CharField(max_length=20, blank=True, default="")
+    metros_min = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0)],
+    )
+    tipo_tratado = models.CharField(
+        max_length=20, choices=TipoTratado.choices, blank=True, default="",
+    )
+    tipo_trabajo = models.CharField(
+        max_length=20, choices=TipoTrabajo.choices, blank=True, default="",
+    )
+    modalidad_impresion = models.CharField(
+        max_length=20, choices=ModalidadImpresion.choices, blank=True, default="",
+    )
+    peso_inicial = models.DecimalField(
+        max_digits=12, decimal_places=3, null=True, blank=True,
+        validators=[MinValueValidator(0)],
+    )
+    peso_final = models.DecimalField(
+        max_digits=12, decimal_places=3, null=True, blank=True,
+        validators=[MinValueValidator(0)],
+    )
+    fecha = models.DateField(null=True, blank=True)
+    observaciones = models.TextField(blank=True, default="")
+    rodillo_cara_a = models.ForeignKey(
+        "recursos.Rodillo", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia_cara_a", null=True, blank=True,
+    )
+    rodillo_cara_b = models.ForeignKey(
+        "recursos.Rodillo", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia_cara_b", null=True, blank=True,
+    )
+    tesa = models.CharField(max_length=150, blank=True, default="")  # Compatibilidad con registros anteriores
+    tesa_catalogo = models.ForeignKey(
+        "inventario.Tesa", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="parametros_flexografia_ot",
+    )
+    espesor_tesa = models.DecimalField(max_digits=8, decimal_places=3, null=True, blank=True)
+    pintura = models.ForeignKey(
+        "inventario.Pintura", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia", null=True, blank=True,
+    )
+    alcohol = models.ForeignKey(
+        "inventario.Disolvente", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia_alcohol", null=True, blank=True,
+    )
+    solvente = models.ForeignKey(
+        "inventario.Disolvente", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia_solvente", null=True, blank=True,
+    )
+    acetato = models.ForeignKey(
+        "inventario.Disolvente", on_delete=models.PROTECT,
+        related_name="ordenes_flexografia_acetato", null=True, blank=True,
+    )
+    espesor_cliche = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    pz = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    lpi = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    bcm = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    aplicacion_placa = models.CharField(max_length=150, blank=True, default="")
+    viscosidad = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "parametros_flexografia_ot"
+        verbose_name = "Parámetros de flexografía de OT"
+        verbose_name_plural = "Parámetros de flexografía de OT"
+
+    def __str__(self):
+        return f"Flexografía - {self.orden_produccion.numero}"
+
+
+class ColorParametroFlexografiaOT(models.Model):
+    """Valores independientes de impresión para un color y una cara de la OT."""
+
+    class Cara(models.TextChoices):
+        A = "cara_a", "Cara A"
+        B = "cara_b", "Cara B"
+
+    parametros_flexografia = models.ForeignKey(
+        ParametrosFlexografiaOT,
+        on_delete=models.CASCADE,
+        related_name="detalles_color",
+    )
+    cara = models.CharField(max_length=10, choices=Cara.choices, default=Cara.A)
+    numero_color = models.PositiveSmallIntegerField()
+    color = models.CharField(max_length=50, blank=True, default="")
+    lpi = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    bcm = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    peso_inicial = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True, validators=[MinValueValidator(0)])
+    peso_final = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True, validators=[MinValueValidator(0)])
+    aplicacion = models.CharField(max_length=150, blank=True, default="")
+    viscosidad = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+
+    class Meta:
+        db_table = "color_parametro_flexografia_ot"
+        ordering = ["cara", "numero_color"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["parametros_flexografia", "cara", "numero_color"],
+                name="uq_flex_color_face_num",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(numero_color__gte=1, numero_color__lte=6),
+                name="ck_flex_color_1_6",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_cara_display()} · Color {self.numero_color}"
+
+
+class ParametrosConfeccionOT(models.Model):
+    """Configuración planificada de confección para una OT."""
+    orden_produccion = models.OneToOneField(
+        "produccion.OrdenProduccion",
+        on_delete=models.PROTECT,
+        related_name="parametros_confeccion",
+    )
+    tipo_troquel = models.CharField(max_length=100, blank=True, default="")
+    tipo_sello = models.CharField(max_length=100, blank=True, default="")
+    ancho_confeccion = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    largo_confeccion = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    asa = models.PositiveIntegerField(null=True, blank=True)
+    numero_troquel = models.CharField(max_length=100, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "parametros_confeccion_ot"
+        verbose_name = "Parámetros de confección de OT"
+        verbose_name_plural = "Parámetros de confección de OT"
+
+    def __str__(self):
+        return f"Confección - {self.orden_produccion.numero}"
+
+
+class HistorialCambioParametroOT(models.Model):
+    """Trazabilidad de cambios en los parámetros técnicos de una OT."""
+    class Area(models.TextChoices):
+        EXTRUSION = "extrusion", "Extrusión"
+        FLEXOGRAFIA = "flexografia", "Flexografía"
+        CONFECCION = "confeccion", "Confección"
+
+    orden_produccion = models.ForeignKey(
+        "produccion.OrdenProduccion",
+        on_delete=models.PROTECT,
+        related_name="historial_parametros",
+    )
+    area = models.CharField(max_length=20, choices=Area.choices)
+    campo = models.CharField(max_length=100)
+    valor_anterior = models.JSONField(null=True, blank=True)
+    valor_nuevo = models.JSONField(null=True, blank=True)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="cambios_parametros_ot",
+    )
+    observacion = models.TextField(blank=True, default="")
+    fecha = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "historial_cambio_parametro_ot"
+        verbose_name = "Historial de cambio de parámetro de OT"
+        verbose_name_plural = "Historial de cambios de parámetros de OT"
+        ordering = ["-fecha"]
+        indexes = [
+            models.Index(fields=["orden_produccion", "area", "fecha"], name="hist_param_ot_orden_area_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.orden_produccion.numero} - {self.area} - {self.campo}"
+
+
+class BorradorRevisionFabricacion(models.Model):
+    """Avance temporal de la revisión técnica antes de generar una OT."""
+    pedido_detalle = models.OneToOneField(
+        "comercial.PedidoDetalle", on_delete=models.PROTECT,
+        related_name="borrador_revision_fabricacion",
+    )
+    numero_registro_lote = models.PositiveBigIntegerField(null=True, blank=True)
+    lote = models.CharField(max_length=200, null=True, blank=True)
+    datos_revision = models.JSONField(default=dict, blank=True)
+    observaciones = models.TextField(blank=True, default="")
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="borradores_revision_fabricacion_creados",
+    )
+    actualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="borradores_revision_fabricacion_actualizados",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "borrador_revision_fabricacion"
+        verbose_name = "Borrador de revisión de fabricación"
+        verbose_name_plural = "Borradores de revisión de fabricación"
+
+    def __str__(self):
+        return f"Borrador de revisión - PedidoDetalle {self.pedido_detalle_id}"

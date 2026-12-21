@@ -1,0 +1,430 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Orden de Producción</title>
+    <link rel="stylesheet" href="{% static 'css/pdf/requerimiento.css' %}">
+</head>
+
+<body>
+
+    <table class="layout-table">
+        <tr>
+
+            <!-- ==================================================
+     COLUMNA IZQUIERDA: DATOS Y PROCESOS
+================================================== -->
+            <td class="left-column">
+
+                <!-- ENCABEZADO -->
+                <div class="header header-number">
+                    <div class="header-title color-red">{% if pedido_detalle %}{{ numero_orden_pdf }}{% else %}{{ solicitud.id }}{% endif %}</div>
+                </div>
+
+                <div class="header header-main">
+                    <div class="header-title">ORDEN DE PRODUCCIÓN</div>
+                    <table class="header-data">
+                        <tr>
+                            <td>
+                                <strong>FECHA EMISIÓN:</strong>
+                                {% if fecha_emision_pdf %}{{ fecha_emision_pdf|date:"d/m/Y" }}{% else %}{{ solicitud.created_at|date:"d/m/Y" }}{% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <strong>PRODUCTO:</strong>
+                                {{ nombre_producto }}
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- DATOS GENERALES -->
+                <div class="section">
+                    <div class="section-title section-title-blue">DATOS GENERALES</div>
+                    <table class="data-table">
+                        <tr>
+                            <td width="25%"><strong>Lote:</strong> {{ lote_pdf|default:"—" }}</td>
+                            <td width="25%">
+                                <strong>Doc. Autorizado:</strong>
+                                {% if pedido %}{{ pedido.numero }}{% else %}—{% endif %}
+                            </td>
+                            <td width="25%">
+                                <strong>Fecha de entrega:</strong>
+                                {% if pedido and pedido.fecha_entrega_comprometida %}
+                                {{ pedido.fecha_entrega_comprometida|date:"d/m/Y" }}
+                                {% else %}—{% endif %}
+                            </td>
+                            <td width="25%">
+                                <strong>Cliente:</strong> {{ cliente_nombre }}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <strong>Solicitud en kilos:</strong>
+                                {% if pedido_detalle %}{{ cantidad_kg_pdf|default:"—" }}{% else %}{{ solicitud.cantidad_kg|default:"—" }}{% endif %}
+                            </td>
+                            <td>
+                                <strong>Venta por:</strong> {{ venta_por|default:"—" }}
+                            </td>
+                            <td><strong>Peso por unidad:</strong> {{ peso_unitario_kg_pdf|default:"—" }}{% if peso_unitario_kg_pdf %} kg{% endif %}</td>
+                            <td>
+                                <strong>{% if pedido_detalle %}Cantidad solicitada:{% else %}Cantidad unidades:{% endif %}</strong>
+                                {% if pedido_detalle %}{{ cantidad_solicitada_pdf|default:"—" }} {{ unidad_comercial_pdf }}{% else %}{{ solicitud.cantidad_unidades|default:"—" }}{% endif %}
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- MATERIAS PRIMAS -->
+                <div class="section">
+                    <div class="section-title">MATERIAS PRIMAS</div>
+                    <table class="data-table">
+                        <tr>
+                            <th width="50%">Fecha de entrega</th>
+                            <th width="50%">Cant. entrega (kg)</th>
+                        </tr>
+                        <tr>
+                            <td height="5mm"></td>
+                            <td></td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- EXTRUSIÓN -->
+                {% if especificacion or producto_version %}
+                <div class="section">
+                    <table class="process-header">
+                        <tr>
+                            <td class="extrusion-name" width="24%">EXTRUSIÓN</td>
+                            <td class="process-check" width="76%">
+                                □ Se verificó que el área de trabajo esté limpia antes de la producción
+                            </td>
+                        </tr>
+                    </table>
+
+                    <table class="data-table">
+                        <tr>
+                            <td width="33%">
+                                <strong>ANCHO:</strong> {{ ancho_extrusion|default:"—" }}
+                            </td>
+                            <td width="33%"><strong>TRATADO:</strong> {{ extrusion_ot.tratado|default:"NO" }}</td>
+                            <td width="34%">
+                                <strong>FUELLE:</strong>
+                                {{ tiene_fuelle|yesno:"Sí,NO,—" }}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><strong>ESPESOR:</strong> {{ micraje_extrusion|default:"—" }} μ</td>
+                            <td><strong>REFILADO:</strong> {{ extrusion_ot.refilado|default:"NO" }}</td>
+                            <td><strong>FUELLE 1:</strong> {{ fuelle_izquierdo|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>METROS:</strong> {{ extrusion_ot.metros|default:"—" }}</td>
+                            <td><strong>LAMINADO:</strong> {{ extrusion_ot.laminado|default:"NO" }}</td>
+                            <td><strong>FUELLE 2:</strong> {{ fuelle_derecho|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>MEDIO:</strong> {{ extrusion_ot.medio|default:"NO APLICA" }}</td>
+                            <td><strong>ANCHO PLEGADO:</strong> {{ ancho_extrusion|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Material:</strong> {{ extrusion_ot.material|default:"—" }}</td>
+                            <td><strong>Observaciones:</strong></td>
+                            <td><strong></strong></td>
+                        </tr>
+                        <tr>
+                            <td><strong>FUELLE SUPERIOR:</strong> {{ extrusion_ot.fuelle_superior|default:"—" }}</td>
+                            <td><strong>FUELLE INFERIOR:</strong> {{ extrusion_ot.fuelle_inferior|default:"—" }}</td>
+                            <td><strong>CONFIG. PELÍCULA:</strong> {{ extrusion_ot.configuracion_pelicula|default:"—" }}</td>
+                        </tr>
+                    </table>
+                </div>
+                {% endif %}
+
+                {% if bobina %}
+                <div class="section">
+                    <div class="section-title">BOBINA</div>
+                    <table class="data-table">
+                        <tr>
+                            <td width="33%"><strong>ANCHO:</strong> {{ bobina_revision_ot.ancho|default:"—" }}</td>
+                            <td width="33%"><strong>ANCHO DOBLADO:</strong> {{ bobina_revision_ot.ancho_doblado|default:"—" }}</td>
+                            <td width="34%"><strong>LARGO DESDOBLADO:</strong> {{ bobina_revision_ot.largo_desdoblado|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>LARGO DOBLADO:</strong> {{ bobina_revision_ot.largo_doblado|default:"—" }}</td>
+                            <td><strong>FUELLE IZQUIERDO:</strong> {{ bobina_revision_ot.fuelle_izquierdo|default:"—" }}</td>
+                            <td><strong>FUELLE DERECHO:</strong> {{ bobina_revision_ot.fuelle_derecho|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>FUELLE SUPERIOR:</strong> {{ bobina_revision_ot.fuelle_superior|default:"—" }}</td>
+                            <td><strong>FUELLE INFERIOR:</strong> {{ bobina_revision_ot.fuelle_inferior|default:"—" }}</td>
+                            <td><strong>CONFIG. PELÍCULA:</strong> {{ bobina_revision_ot.configuracion_pelicula|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>DIÁMETRO:</strong> {{ bobina_revision_ot.diametro|default:"—" }}</td>
+                            <td><strong>DIÁMETRO NÚCLEO:</strong> {{ bobina_revision_ot.diametro_nucleo|default:"—" }}</td>
+                            <td><strong>TIPO NÚCLEO:</strong> {{ bobina_revision_ot.tipo_nucleo|default:"—" }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>PESO:</strong> {{ bobina_revision_ot.peso|default:"—" }} kg</td>
+                            <td><strong>LONGITUD:</strong> {{ bobina_revision_ot.longitud|default:"—" }} m</td>
+                            <td><strong>OTRAS CARACTERÍSTICAS:</strong> {{ bobina_revision_ot.otras_caracteristicas|default:"—" }}</td>
+                        </tr>
+                    </table>
+                </div>
+                {% endif %}
+
+                <!-- CONFECCIÓN -->
+                {% if mostrar_confeccion %}
+                <div class="section">
+                    <table class="process-header">
+                        <tr>
+                            <td class="confeccion-name" width="24%">CONFECCIÓN</td>
+                            <td class="process-check" width="76%">
+                                □ Se verificó que el área de trabajo esté limpia antes de la producción
+                            </td>
+                        </tr>
+                    </table>
+
+                    <table class="data-table">
+                        <tr>
+                            <td width="33%">
+                                <strong>TIPO:</strong> {{ confeccion_ot.tipo_troquel|default:"—" }}
+                            </td>
+                            <td width="33%">
+                                <strong>ANCHO:</strong> {{ confeccion_ot.ancho|default:"—" }}
+                            </td>
+                            <td width="34%">
+                                <strong>ASA (AGARRADOR):</strong> {{ bolsa.pestana|default:"—" }}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><strong>SELLO:</strong> {{ confeccion_ot.tipo_sello|default:"—" }}</td>
+                            <td><strong>LARGO:</strong> {{ confeccion_ot.largo|default:"—" }}</td>
+                            <td><strong>N.º TROQUEL:</strong> {{ confeccion_ot.numero_troquel|default:"NO" }}</td>
+                        </tr>
+                        <tr>
+                            <td colspan="3"><strong>ASA (PARÁMETRO OT):</strong> {{ confeccion_ot.asa|default:"—" }}</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="section">
+                    <table class="data-table">
+                        <tr>
+                            <td><strong>Obs.:</strong></td>
+                        </tr>
+                        <tr>
+                            <td height="4mm"></td>
+                        </tr>
+                    </table>
+                </div>
+                {% endif %}
+
+                <!-- IMPRESIÓN -->
+                {% if mostrar_flexografia %}
+                <div class="section">
+                    <table class="process-header">
+                        <tr>
+                            <td class="flexografia-name" width="24%">IMPRESIÓN</td>
+                            <td class="process-check" width="76%">
+                                □ Se verificó que el área de trabajo esté limpia antes de la producción
+                            </td>
+                        </tr>
+                    </table>
+
+                    <table class="data-table print-header-table">
+                        <tr>
+                            <td colspan="4"><strong>DISEÑO Y COLORES DE IMPRESIÓN:</strong>
+                                {% if flexografia_ot.arte_a %}{{ flexografia_ot.arte_a }}{% endif %}
+                                {% if mostrar_cara_b and flexografia_ot.arte_b %} · {{ flexografia_ot.arte_b }}{% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td width="31%"><strong>RODILLO:</strong>
+                                {% if flexografia_ot.rodillo_cara_a %}A: {{ flexografia_ot.rodillo_cara_a }}{% endif %}
+                                {% if mostrar_cara_b and flexografia_ot.rodillo_cara_b %} · B: {{ flexografia_ot.rodillo_cara_b }}{% endif %}
+                            </td>
+                            <td width="25%"><strong>TIPO DE TINTA:</strong> {{ flexografia_ot.pintura|default_if_none:"" }}</td>
+                            <td width="20%"><strong>METROS/MIN:</strong> {{ flexografia_ot.metros_min|default_if_none:"" }}</td>
+                            <td width="24%"><strong>TRATAMIENTO:</strong> {{ flexografia_ot.tratamiento|default_if_none:"" }}</td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <strong>TRATADO:</strong>
+                                <span class="print-option-box">{% if flexografia_ot.tipo_tratado == "interno" %}X{% endif %}</span> Interno
+                                <span class="print-option-box">{% if flexografia_ot.tipo_tratado == "externo" %}X{% endif %}</span> Externo
+                                <span class="print-option-box">{% if flexografia_ot.tipo_tratado == "ambas" %}X{% endif %}</span> Ambas
+                            </td>
+                            <td>
+                                <strong>TRABAJO:</strong>
+                                <span class="print-option-box">{% if flexografia_ot.tipo_trabajo == "nuevo" %}X{% endif %}</span> Nuevo
+                                <span class="print-option-box">{% if flexografia_ot.tipo_trabajo == "repeticion" %}X{% endif %}</span> Repetición
+                                <span class="print-option-box">{% if flexografia_ot.tipo_trabajo == "con_cambios" %}X{% endif %}</span> Con cambios
+                            </td>
+                            <td>
+                                <strong>MODALIDAD:</strong>
+                                <span class="print-option-box">{% if flexografia_ot.modalidad_impresion == "superficie" %}X{% endif %}</span> Superficie
+                                <span class="print-option-box">{% if flexografia_ot.modalidad_impresion == "laminacion" %}X{% endif %}</span> Laminación
+                            </td>
+                            <td><strong>TIPO DE IMPRESIÓN:</strong> {{ flexografia_ot.tipo_impresion_producto|default_if_none:"" }}<br><strong>SOLVENTE:</strong> {{ flexografia_ot.solvente|default_if_none:"" }}</td>
+                        </tr>
+                    </table>
+
+                    <table class="data-table print-color-table">
+                        <thead>
+                            <tr>
+                                <th width="15%">Color</th>
+                                <th width="23%">Anilox Lineatura y BCM</th>
+                                <th width="15%">Peso Inicial</th>
+                                <th width="15%">Peso Final</th>
+                                <th width="17%">Aplicación</th>
+                                <th width="15%">Viscosidad</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for fila in filas_colores_impresion %}
+                            <tr>
+                                <td>{{ fila.color }}</td>
+                                {% if forloop.first %}
+                                <td rowspan="{{ cantidad_filas_colores }}">
+                                    {% if flexografia_ot.lpi is not None %}Lineatura: {{ flexografia_ot.lpi }}{% endif %}
+                                    {% if flexografia_ot.bcm is not None %}<br>BCM: {{ flexografia_ot.bcm }}{% endif %}
+                                </td>
+                                <td rowspan="{{ cantidad_filas_colores }}">{{ flexografia_ot.peso_inicial|default_if_none:"" }}</td>
+                                <td rowspan="{{ cantidad_filas_colores }}">{{ flexografia_ot.peso_final|default_if_none:"" }}</td>
+                                <td rowspan="{{ cantidad_filas_colores }}">{{ flexografia_ot.aplicacion_placa|default_if_none:"" }}</td>
+                                <td rowspan="{{ cantidad_filas_colores }}">{{ flexografia_ot.viscosidad|default_if_none:"" }}</td>
+                                {% endif %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+
+                    <table class="data-table print-finishing-table">
+                        <tr>
+                            <th width="33%">CORTADO</th>
+                            <th width="33%">REBOBINADO</th>
+                            <th width="34%">FIGURA FINAL</th>
+                        </tr>
+                        <tr>
+                            <td height="12mm"></td>
+                            <td></td>
+                            <td></td>
+                        </tr>
+                    </table>
+                </div>
+                {% endif %}
+
+
+                <!-- ==================================================
+     COLUMNA DERECHA: PLANO Y CONTROL DE PRODUCCIÓN
+================================================== -->
+            <td class="right-column">
+
+                <!-- PLANO MECÁNICO -->
+                <div class="section">
+                    <div class="right-title">PLANO MECÁNICO DEL PRODUCTO</div>
+                    <table class="data-table mechanical-plan">
+                        <tr>
+                            <td height="55mm"></td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- DESCRIPCIÓN DEL PRODUCTO -->
+                <div class="section">
+                    <table class="data-table product-description">
+                        <tr>
+                            <td height="6mm" align="center">{{ nombre_producto }}</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- MATERIAL APTO PARA ALIMENTOS -->
+                <div class="section">
+                    <table class="data-table food-contact">
+                        <tr>
+                            <td width="78%">
+                                <strong>MATERIAL APTO PARA EL CONTACTO CON ALIMENTOS:</strong>
+                            </td>
+                            <td width="22%" align="center">
+                                {% if especificacion %}
+                                {% if especificacion.apto_alimento %}SÍ{% else %}NO{% endif %}
+                                {% else %}
+                                —
+                                {% endif %}
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- TRASPASOS -->
+                <div class="section">
+                    <div class="section-title center-title">TRASPASOS</div>
+                    <table class="data-table transfer-table">
+                        <tr>
+                            <td>T1. Fecha: ______ De: ______ A: ______ Cant.: ______ Bob.: ______ kg</td>
+                        </tr>
+                        <tr>
+                            <td>T2. Fecha: ______ De: ______ A: ______ Cant.: ______ Bob.: ______ kg</td>
+                        </tr>
+                        <tr>
+                            <td>T3. Fecha: ______ De: ______ A: ______ Cant.: ______ Bob.: ______ kg</td>
+                        </tr>
+                        <tr>
+                            <td>T4. Fecha: ______ De: ______ A: ______ Cant.: ______ Bob.: ______ kg</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- BITÁCORA DE PRODUCCIÓN -->
+                <div class="section">
+                    <div class="section-title center-title">BITÁCORA DE PRODUCCIÓN</div>
+                    <table class="data-table production-log">
+                        {% for i in "123456789" %}
+                        <tr>
+                            <td>&nbsp;</td>
+                        </tr>
+                        {% endfor %}
+                    </table>
+                </div>
+
+                <!-- FIRMAS Y VALIDACIÓN -->
+                <div class="section signatures-section">
+                    <div class="signature-note">
+                        La firma del área de ventas valida la orden para su producción.
+                        Las áreas correspondientes revisan y validan la información.
+                    </div>
+
+                    <table class="data-table signatures-table">
+                        <tr>
+                            <td height="10mm">
+                                <strong>Validación Comercial</strong><br>
+                                Dpto. Ventas
+                            </td>
+                        </tr>
+                        <tr>
+                            <td height="10mm">
+                                <strong>Validación Técnica</strong><br>
+                                Jefe de Producción
+                            </td>
+                        </tr>
+                        <tr>
+                            <td height="10mm">
+                                <strong>Vo. Bo. Administrativo</strong>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+            </td>
+        </tr>
+    </table>
+
+</body>
+
+</html>

@@ -1,0 +1,176 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Orden de Trabajo</title>
+    <link rel="stylesheet" href="{% static 'css/pdf/requerimiento.css' %}">
+</head>
+<body class="ficha-tecnica {% if impresion %}ficha-con-impresion{% else %}ficha-sin-impresion{% endif %}">
+    <div class="ficha-brand-header">
+        <table class="header-data">
+            <tr>
+                <td class="ficha-brand" width="24%">
+                    <strong>INPLAZ</strong><br>
+                    <span>INDUSTRIA PLASTIC Z</span>
+                </td>
+                <td class="ficha-document-title" width="52%">
+                    ORDEN DE TRABAJO
+                </td>
+                <td class="ficha-order-number" width="24%">
+                    <strong>NÚMERO DE OT</strong><br>
+                    {{ numero_orden_pdf|default:"-" }}
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <table class="data-table ficha-header-meta">
+        <tr>
+            <td width="25%"><strong>Solicitud:</strong> #{{ numero_solicitud_pdf|default:"-" }}</td>
+            <td width="25%"><strong>Documento autorizado:</strong> {{ numero_documento_autorizado_pdf|default:"-" }}</td>
+            <td width="25%"><strong>Generada:</strong> {{ fecha_generacion_pdf|date:"d/m/Y H:i" }}</td>
+            <td width="25%"><strong>Entrega:</strong> {{ fecha_entrega_pdf|date:"d/m/Y"|default:"-" }}</td>
+        </tr>
+    </table>
+
+    <table class="ficha-columns">
+      <tr>
+        <td class="ficha-column ficha-column-left">
+    <div class="section ficha-general-section">
+        <div class="section-title section-title-blue">DATOS GENERALES</div>
+        <table class="data-table">
+            <tr>
+                <td width="34%"><strong>Cliente:</strong> {{ cliente_nombre|default:"-" }}</td>
+                <td width="33%"><strong>Lote:</strong> -</td>
+                <td width="33%"><strong>Solicitud:</strong> {{ cantidad_kg_pdf|default:"-" }} kg</td>
+            </tr>
+            <tr>
+                <td><strong>Producto:</strong> {{ nombre_producto|default:"-" }}</td>
+                <td><strong>Venta por:</strong> {{ venta_por|default:"-" }}</td>
+                <td><strong>Cantidad:</strong> {{ cantidad_solicitada_pdf|default:"-" }}</td>
+            </tr>
+            <tr>
+                <td><strong>Código:</strong> {{ codigo_producto_pdf|default:"-" }}</td>
+                <td><strong>Peso por unidad:</strong> {{ peso_unitario_kg_pdf|default:"-" }}{% if peso_unitario_kg_pdf %} kg{% endif %}</td>
+                <td><strong>Unidad:</strong> {{ unidad_producto_pdf|default:"-" }}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section ficha-extrusion-section">
+        <div class="section-title section-title-blue">EXTRUSIÓN</div>
+        <table class="data-table ficha-parameter-table">
+            <tr>
+                <td width="25%"><strong>Material:</strong> {{ extrusion_ot.material|default:"-" }}</td>
+                <td width="25%"><strong>Ancho:</strong> {{ extrusion_ot.ancho_extrusion|default:ancho_extrusion|default:"-" }}</td>
+                <td width="25%"><strong>Tratado:</strong> {{ extrusion_ot.tratado|default:"NO" }}</td>
+                <td width="25%"><strong>Fuelle:</strong> {{ extrusion_ot.fuelle|yesno:"Sí,No,-" }}</td>
+            </tr>
+            <tr>
+                <td><strong>Espesor / micraje:</strong> {{ extrusion_ot.micraje|default:micraje_extrusion|default:"-" }} µm</td>
+                <td><strong>Capas:</strong> {{ capas_pdf|default:"-" }}</td>
+                <td><strong>Refilado:</strong> {{ extrusion_ot.refilado|default:"-" }}</td>
+                <td><strong>Metros:</strong> {{ extrusion_ot.metros|default:"-" }}</td>
+            </tr>
+            <tr>
+                <td><strong>Laminado:</strong> {{ extrusion_ot.laminado|default:"-" }}</td>
+                <td><strong>Rodillo:</strong> {{ extrusion_ot.rodillo|default:"-" }}</td>
+                <td><strong>Medio:</strong> {{ extrusion_ot.medio|default:"-" }}</td>
+                <td><strong>Configuración película:</strong> {{ extrusion_ot.configuracion_pelicula|default:"-" }}</td>
+            </tr>
+            <tr>
+                <td colspan="4"><strong>Observaciones técnicas:</strong> {{ observaciones_tecnicas_pdf|default:"-" }}</td>
+            </tr>
+        </table>
+    </div>
+
+    {% if bolsa %}
+    <div class="section ficha-confeccion-section">
+        <div class="section-title confeccion-title">CONFECCIÓN</div>
+        <table class="data-table ficha-parameter-table">
+            <tr>
+                <td width="25%"><strong>Tipo de confección:</strong> {{ confeccion_ot.tipo_troquel|default:"-" }}</td>
+                <td width="25%"><strong>Ancho:</strong> {{ confeccion_ot.ancho|default:"-" }}</td>
+                <td width="25%"><strong>Asa:</strong> {{ confeccion_ot.asa|default:bolsa.pestana|default:"-" }}</td>
+                <td width="25%"><strong>Sello:</strong> {{ confeccion_ot.tipo_sello|default:"-" }}</td>
+            </tr>
+            <tr>
+                <td><strong>Largo:</strong> {{ confeccion_ot.largo|default:"-" }}</td>
+                <td><strong>Número de troquel:</strong> {{ confeccion_ot.numero_troquel|default:"-" }}</td>
+                <td colspan="2"><strong>Observaciones:</strong> {{ confeccion_ot.observaciones|default:"-" }}</td>
+            </tr>
+        </table>
+    </div>
+    {% endif %}
+
+    {% if impresion %}
+    <div class="section ficha-flexografia-section">
+        <div class="section-title flexografia-title">IMPRESIÓN / FLEXOGRAFÍA</div>
+        <table class="data-table ficha-parameter-table">
+            <tr>
+                <td width="25%"><strong>Arte A:</strong> {{ flexografia_ot.arte_a|default:"-" }}</td>
+                <td width="25%"><strong>Arte B:</strong> {{ flexografia_ot.arte_b|default:"-" }}</td>
+                <td width="25%"><strong>TESA:</strong> {{ flexografia_ot.tesa|default:flexografia_ot.tesa_catalogo|default:"-" }}</td>
+                <td width="25%"><strong>Tratamiento:</strong> {{ tratamiento_impresion|default:"-" }}</td>
+            </tr>
+            <tr>
+                <td colspan="2"><strong>Colores de impresión:</strong> {{ colores_impresion|default:"-" }}</td>
+                <td><strong>Cantidad de colores:</strong> {{ flexografia_ot.cantidad_colores|default:0 }}</td>
+                <td><strong>Tinta:</strong> {{ flexografia_ot.pintura|default:"-" }}</td>
+            </tr>
+            <tr>
+                <td><strong>Solvente:</strong> {{ flexografia_ot.solvente|default:"-" }}</td>
+                <td><strong>Alcohol:</strong> {{ flexografia_ot.alcohol|default:"-" }}</td>
+                <td><strong>Espesor de cliché:</strong> {{ flexografia_ot.espesor_cliche|default:"-" }}</td>
+                <td><strong>Acetato:</strong> {{ flexografia_ot.acetato|default:"-" }}</td>
+            </tr>
+            <tr>
+                <td><strong>Rodillo cara A:</strong> {{ flexografia_ot.rodillo_cara_a|default:"-" }}</td>
+                <td><strong>Rodillo cara B:</strong> {{ flexografia_ot.rodillo_cara_b|default:"-" }}</td>
+                <td colspan="2"><strong>Observaciones:</strong> {{ flexografia_ot.observaciones|default:"-" }}</td>
+            </tr>
+        </table>
+    </div>
+
+    {% endif %}
+        </td>
+        <td class="ficha-column ficha-column-right">
+    <div class="section ficha-placeholder-section">
+        <div class="section-title">PLANO MECÁNICO</div>
+        <div class="ficha-mechanical-placeholder">Espacio reservado para el plano mecánico</div>
+    </div>
+    <div class="section ficha-placeholder-section">
+        <div class="section-title">SENTIDO DE IMPRESIÓN</div>
+        <table class="data-table">
+            <tr>
+                <td width="50%"><strong>Sentido interno</strong><div class="ficha-image-placeholder">Espacio reservado</div></td>
+                <td width="50%"><strong>Sentido externo</strong><div class="ficha-image-placeholder">Espacio reservado</div></td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section ficha-validation-section">
+        <div class="section-title section-title-blue">VALIDACIONES</div>
+        <table class="data-table">
+            <tr>
+                <td width="50%" class="ficha-validation">
+                    <strong>VALIDACIÓN TÉCNICA - JEFE DE PRODUCCIÓN</strong><br>
+                    <span class="validation-label">Nombre</span> __________________________<br>
+                    <span class="validation-label">Fecha</span> ______________ <span class="validation-label">Hora</span> _________<br>
+                    <span class="validation-label">Estado de validación</span> __________________
+                </td>
+                <td width="50%" class="ficha-validation">
+                    <strong>VALIDACIÓN COMERCIAL - VENTAS</strong><br>
+                    <span class="validation-label">Nombre</span> __________________________<br>
+                    <span class="validation-label">Fecha</span> ______________ <span class="validation-label">Hora</span> _________<br>
+                    <span class="validation-label">Estado de validación</span> __________________
+                </td>
+            </tr>
+        </table>
+    </div>
+        </td>
+      </tr>
+    </table>
+</body>
+</html>

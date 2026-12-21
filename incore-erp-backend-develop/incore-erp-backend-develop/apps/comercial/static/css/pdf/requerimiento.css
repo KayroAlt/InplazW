@@ -1,0 +1,639 @@
+
+@page {
+    size: letter landscape;
+    margin: 5mm;
+}
+
+/* ==========================================
+   CONFIGURACIÓN GENERAL
+========================================== */
+
+* {
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 7pt;
+    line-height: 1.1;
+    color: #000;
+}
+
+/* ==========================================
+   DISTRIBUCIÓN PRINCIPAL
+========================================== */
+
+.layout-table {
+    width: 100%;
+}
+
+.left-column {
+    width: 60%;
+    vertical-align: top;
+    padding-right: 2mm;
+}
+
+.right-column {
+    width: 40%;
+    vertical-align: top;
+    padding-left: 2mm;
+}
+
+/* ==========================================
+   ENCABEZADOS
+========================================== */
+
+.header {
+    border: 1px solid #000;
+    padding: 1mm 2mm;
+    margin-bottom: 1mm;
+}
+
+.header-number {
+    padding: 0;
+    margin-bottom: 1mm;
+}
+
+.header-title {
+    font-size: 12pt;
+    font-weight: bold;
+    text-align: center;
+    margin: 0;
+    padding: 0.5mm;
+    line-height: 1.1;
+    text-transform: uppercase;
+}
+
+.color-red {
+    color: #FF0000;
+}
+
+.header-data {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.header-data td {
+    padding: 0.7mm;
+    font-size: 7pt;
+}
+
+/* ==========================================
+   SECCIONES
+========================================== */
+
+.section {
+    width: 100%;
+    margin-bottom: 1mm;
+}
+
+.section-title {
+    font-size: 7pt;
+    font-weight: bold;
+    text-transform: uppercase;
+    margin-bottom: 0;
+    padding: 1mm;
+    background-color: #E0E0E0;
+    border: 1px solid #000;
+}
+
+.section-title-blue {
+    background-color: #011379;
+    color: #FFFFFF;
+}
+
+.section-content {
+    border: 1px solid #000;
+    padding: 1mm;
+}
+
+/* ==========================================
+   TABLAS GENERALES
+========================================== */
+
+.data-table,
+.process-header {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.data-table th {
+    border: 1px solid #000;
+    padding: 1mm;
+    font-weight: bold;
+    text-align: left;
+    background-color: #F0F0F0;
+    font-size: 6.5pt;
+}
+
+.data-table td {
+    border: 0.5px solid #B0B0B0;
+    padding: 1mm;
+    font-size: 6.5pt;
+    vertical-align: middle;
+    word-wrap: break-word;
+}
+
+/* ==========================================
+   ENCABEZADOS DE PROCESOS
+========================================== */
+
+.process-header td {
+    border: 1px solid #000;
+    padding: 1.3mm 1mm;
+    vertical-align: middle;
+}
+
+.extrusion-name {
+    background-color: #0034A3;
+    color: #FFFFFF;
+    font-weight: bold;
+}
+
+.confeccion-name {
+    background-color: #007A11;
+    color: #FFFFFF;
+    font-weight: bold;
+}
+
+.flexografia-name {
+    background-color: #5D47DF;
+    color: #FFFFFF;
+    font-weight: bold;
+}
+
+.process-check {
+    background-color: #FFFFFF;
+    color: #000000;
+    font-size: 6pt;
+}
+
+/* ==========================================
+   COLUMNA DERECHA
+========================================== */
+
+.right-title {
+    border: 1px solid #000;
+    padding: 1.2mm;
+    font-size: 7.5pt;
+    font-weight: bold;
+    text-align: center;
+}
+
+.mechanical-plan td {
+    vertical-align: top;
+}
+
+.product-description td {
+    font-weight: bold;
+    text-align: center;
+    padding: 1.5mm;
+}
+
+.food-contact td {
+    padding: 1.5mm 1mm;
+}
+
+.center-title {
+    text-align: center;
+}
+
+/* ==========================================
+   TRASPASOS Y BITÁCORA
+========================================== */
+
+.transfer-table td {
+    height: 5mm;
+    padding: 0.8mm;
+    font-size: 5.8pt;
+}
+
+.production-log td {
+    height: 5mm;
+    padding: 0.5mm;
+}
+
+/* SENTIDOS DE IMPRESIÓN: tabla sin anidación */
+
+.orientation-grid {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.orientation-grid th,
+.orientation-grid td {
+    border: 0.5px solid #B0B0B0;
+    padding: 0.8mm;
+    font-size: 6pt;
+    vertical-align: middle;
+}
+
+.orientation-grid th {
+    background-color: #F0F0F0;
+    font-size: 5.5pt;
+    text-align: center;
+}
+
+.orientation-grid .orientation-label {
+    width: 30%;
+    text-align: center;
+    font-size: 6pt;
+}
+
+.orientation-grid th:nth-child(2) {
+    width: 30%;
+}
+
+.orientation-grid th:nth-child(3),
+.orientation-grid th:nth-child(4),
+.orientation-grid th:nth-child(5) {
+    width: 10%;
+}
+
+.orientation-grid th:nth-child(6) {
+    width: 30%;
+}
+
+/* ==========================================
+   FIRMAS
+========================================== */
+
+.signatures-section {
+    margin-top: 1mm;
+}
+
+.signature-note {
+    font-size: 5.5pt;
+    line-height: 1.1;
+    margin-bottom: 1mm;
+}
+
+.signatures-table td {
+    padding: 1.5mm;
+    vertical-align: bottom;
+}
+
+/* ==========================================
+   COMPATIBILIDAD CON ESTILOS EXISTENTES
+========================================== */
+
+.confeccion-title {
+    background-color: #007A11;
+    color: #FFFFFF;
+    border: 1px solid #000;
+    padding: 1mm;
+}
+
+.flexografia-title {
+    background-color: #5D47DF;
+    color: #FFFFFF;
+    border: 1px solid #000;
+    padding: 1mm;
+}
+
+.checkbox {
+    margin-bottom: 1mm;
+    font-size: 7pt;
+}
+
+/* Ficha Técnica de Aprobación: mantiene la paleta y las tablas del PDF actual. */
+.ficha-tecnica {
+    font-size: 7pt;
+    line-height: 1.08;
+}
+
+.ficha-tecnica .section {
+    margin-bottom: 2mm;
+}
+
+.ficha-tecnica .data-table td {
+    padding: 0.8mm;
+    font-size: 6.5pt;
+}
+
+.ficha-tecnica .section-title {
+    padding: 0.8mm;
+    font-size: 7pt;
+}
+
+.ficha-columns {
+    width: 100%;
+}
+
+.ficha-column {
+    width: 50%;
+    vertical-align: top;
+}
+
+.ficha-column-left {
+    padding-right: 2.5mm;
+}
+
+.ficha-column-right {
+    padding-left: 2.5mm;
+    border-left: 0.7px solid #CBD5E1;
+}
+
+.ficha-brand-header {
+    border: 1px solid #011379;
+    background-color: #F4F6FC;
+    margin-bottom: 2mm;
+    padding: 1mm 2mm;
+}
+
+.ficha-brand {
+    color: #011379;
+    font-size: 11pt;
+    line-height: 1.25;
+}
+
+.ficha-brand span {
+    color: #333333;
+    font-size: 6pt;
+}
+
+.ficha-document-title {
+    color: #011379;
+    font-size: 13pt;
+    font-weight: bold;
+    text-align: center;
+}
+
+.ficha-order-number {
+    color: #011379;
+    font-size: 9pt;
+    text-align: right;
+}
+
+.ficha-header-meta {
+    margin-bottom: 2mm;
+}
+
+.ficha-parameter-table td {
+    height: 4.5mm;
+    padding: 0.8mm;
+    font-size: 6.5pt;
+}
+
+.ficha-image-placeholder,
+.ficha-mechanical-placeholder {
+    border: 1px solid #B0B0B0;
+    background-color: #FAFAFA;
+    color: #777777;
+    margin-top: 1mm;
+    padding: 1mm;
+    text-align: center;
+}
+
+.ficha-image-placeholder {
+    height: 40mm;
+    line-height: 40mm;
+}
+
+.ficha-mechanical-placeholder {
+    height: 62mm;
+    line-height: 62mm;
+}
+
+.ficha-validation {
+    height: 28mm;
+    line-height: 1.35;
+    padding: 1mm !important;
+    font-size: 6pt !important;
+    vertical-align: top !important;
+}
+
+/* Alturas distribuidas por escenario para aprovechar la hoja Carta horizontal. */
+.ficha-con-impresion .ficha-general-section .data-table td {
+    height: 11.5mm;
+}
+
+.ficha-con-impresion .ficha-extrusion-section .ficha-parameter-table td,
+.ficha-con-impresion .ficha-confeccion-section .ficha-parameter-table td,
+.ficha-con-impresion .ficha-flexografia-section .ficha-parameter-table td {
+    height: 11.5mm;
+}
+
+.ficha-con-impresion .ficha-general-section,
+.ficha-con-impresion .ficha-extrusion-section,
+.ficha-con-impresion .ficha-confeccion-section {
+    margin-bottom: 4mm;
+}
+
+.ficha-con-impresion .ficha-flexografia-section {
+    margin-bottom: 0;
+}
+
+.ficha-sin-impresion .ficha-general-section .data-table td {
+    height: 15mm;
+}
+
+.ficha-sin-impresion .ficha-extrusion-section .ficha-parameter-table td,
+.ficha-sin-impresion .ficha-confeccion-section .ficha-parameter-table td {
+    height: 15mm;
+}
+
+.ficha-sin-impresion .ficha-general-section,
+.ficha-sin-impresion .ficha-extrusion-section {
+    margin-bottom: 6mm;
+}
+
+.ficha-sin-impresion .ficha-confeccion-section {
+    margin-bottom: 0;
+}
+
+.ficha-mechanical-placeholder {
+    height: 70mm;
+    line-height: 70mm;
+}
+
+.ficha-image-placeholder {
+    height: 46mm;
+    line-height: 46mm;
+}
+
+.checkbox-box {
+    display: inline-block;
+    width: 4mm;
+    height: 4mm;
+    border: 1px solid #000;
+    margin-right: 1mm;
+}
+
+.checkbox-text {
+    font-size: 7pt;
+}
+
+.plano-area {
+    border: 0.5px solid #CCC;
+}
+
+.sense-table td {
+    text-align: center;
+    padding: 1mm;
+}
+
+/* Formato físico nuevo de impresión; estilos acotados a esta sección. */
+.print-header-table td {
+    padding: 1mm 1.1mm;
+    font-size: 6pt;
+    vertical-align: middle;
+}
+
+.print-option-box {
+    display: inline-block;
+    width: 2.8mm;
+    height: 2.8mm;
+    margin: 0 0.4mm 0 0.7mm;
+    border: 0.7px solid #000;
+    text-align: center;
+    vertical-align: middle;
+    line-height: 2.5mm;
+    font-size: 6pt;
+}
+
+.print-color-table th {
+    text-align: center;
+    vertical-align: middle;
+    padding: 1.2mm 0.6mm;
+}
+
+.print-color-table td {
+    height: 8mm;
+    padding: 0.8mm;
+    vertical-align: middle;
+}
+
+.print-finishing-table th {
+    text-align: center;
+}
+
+.print-finishing-table td {
+    vertical-align: top;
+}
+
+/* Rediseño sobrio de la Orden de Trabajo; conserva las dimensiones de las columnas. */
+.ficha-tecnica {
+    color: #1F2937;
+}
+
+.ficha-tecnica .ficha-brand-header {
+    background-color: #FFFFFF;
+    border: 0.7px solid #AAB6C5;
+}
+
+.ficha-tecnica .ficha-brand,
+.ficha-tecnica .ficha-document-title,
+.ficha-tecnica .ficha-order-number {
+    color: #102A43;
+}
+
+.ficha-tecnica .ficha-document-title {
+    font-size: 12pt;
+}
+
+.ficha-tecnica .ficha-brand span {
+    color: #526273;
+}
+
+.ficha-tecnica .ficha-header-meta td {
+    border: 0.5px solid #D2D9E1;
+    background-color: #FFFFFF;
+    color: #263746;
+    padding: 0.7mm;
+    font-size: 6.2pt;
+}
+
+.ficha-tecnica .section-title,
+.ficha-tecnica .section-title-blue,
+.ficha-tecnica .confeccion-title,
+.ficha-tecnica .flexografia-title {
+    background-color: #17365D;
+    color: #FFFFFF;
+    border: 0.5px solid #17365D;
+    padding: 0.65mm 0.8mm;
+    font-size: 6.5pt;
+    font-weight: bold;
+}
+
+.ficha-tecnica .data-table td {
+    border: 0.5px solid #D2D9E1;
+    background-color: #FFFFFF;
+    color: #1F2937;
+    padding: 0.5mm;
+}
+
+.ficha-tecnica .data-table td strong {
+    display: block;
+    background-color: #F1F4F8;
+    color: #526273;
+    font-size: 5.2pt;
+    font-weight: bold;
+    text-transform: uppercase;
+    padding: 0.3mm 0.5mm;
+}
+
+.ficha-tecnica .data-table td {
+    color: #17212B;
+    font-size: 6.5pt;
+    font-weight: normal;
+    padding: 0.45mm 0.5mm;
+}
+
+.ficha-tecnica .ficha-validation > strong {
+    background-color: #FFFFFF;
+    color: #17365D;
+    font-size: 6pt;
+    padding: 0;
+}
+
+.ficha-tecnica .ficha-placeholder-section .section-title {
+    background-color: #17365D;
+    color: #FFFFFF;
+    border-color: #17365D;
+}
+
+.ficha-tecnica .ficha-image-placeholder,
+.ficha-tecnica .ficha-mechanical-placeholder {
+    border: 0.6px solid #C5CFDA;
+    background-color: #FFFFFF;
+    color: #687789;
+}
+
+.ficha-tecnica .ficha-validation {
+    border: 0.5px solid #D2D9E1;
+    color: #263746;
+}
+
+.ficha-tecnica .validation-label {
+    color: #526273;
+    font-size: 5.5pt;
+    font-weight: bold;
+    text-transform: uppercase;
+}
+
+.ficha-sin-impresion .ficha-column-right {
+    color: #263746;
+}
+
+.ficha-sin-impresion .ficha-column-right .section-title {
+    background-color: #17365D;
+    color: #FFFFFF;
+    border: 0.5px solid #17365D;
+}
+
+.ficha-sin-impresion .ficha-column-right .data-table td,
+.ficha-sin-impresion .ficha-column-right .ficha-validation {
+    background-color: #FFFFFF;
+    color: #263746;
+    border: 0.5px solid #D2D9E1;
+}
+
+.ficha-sin-impresion .ficha-column-right .ficha-image-placeholder,
+.ficha-sin-impresion .ficha-column-right .ficha-mechanical-placeholder {
+    background-color: #FFFFFF;
+    color: #687789;
+    border: 0.6px solid #C5CFDA;
+}
