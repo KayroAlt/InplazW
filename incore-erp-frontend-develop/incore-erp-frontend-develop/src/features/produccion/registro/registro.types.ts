@@ -2,7 +2,7 @@
 import type { OperacionDetalle } from "../ejecucion/ejecucion.types";
 import type { FaseKg, IdBasico } from "../programacion/programacion.types";
 
-export type AreaRegistro = "extrusion" | "flexografia" | "confeccion";
+export type AreaRegistro = "extrusion" | "flexografia" | "refilado" | "confeccion";
 
 interface Renglon {
   id: number;
@@ -40,6 +40,13 @@ export interface BobinaConfeccionada extends Renglon {
   bobina: string;
   peso: string | null;
   unidades: number;
+}
+
+/** Refilado: bobina que entra y las que salen cortadas. `scrap_kg` lo calcula el servidor. */
+export interface Corte extends Renglon {
+  bobina: string;
+  peso: string;
+  piezas: Pieza[];
 }
 
 export interface DatosInsumo {
@@ -104,6 +111,7 @@ export interface Hoja extends Pick<IdBasico, "orden_produccion" | "pedido" | "pr
   };
   piezas: Pieza[];
   bobinas: BobinaConfeccionada[];
+  cortes: Corte[];
   paradas: Array<{ id: number; motivo: string; inicio: string; fin: string | null; minutos: number | null; usuario: string }>;
 }
 
@@ -127,6 +135,14 @@ export interface DatosPieza extends DatosRenglon {
   bobina_entrada: string;
   peso_entrada: string | null;
   metros: string | null;
+}
+
+export type DatosSalida = Pick<DatosPieza, "peso_bruto" | "peso_cono" | "peso_forro" | "etiquetado" | "conforme" | "defecto">;
+
+export interface DatosCorte extends Omit<DatosRenglon, "scrap_kg"> {
+  bobina: string;
+  peso: string;
+  salidas: DatosSalida[];
 }
 
 export interface DatosBobina extends DatosRenglon {

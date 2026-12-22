@@ -23,12 +23,14 @@ import {
   toNumber,
   type FilaId,
 } from "./pedidos-ids.model";
+import { editable } from "../registro/registro.model";
 import type { PedidoIdProduccion, PedidoIdsPedido, PedidoIdsProducto } from "../pedidos-ids.types";
 
 interface RutaProps {
   canCrearRuta: boolean;
   creandoRuta: boolean;
   onCrearRuta: (id: PedidoIdProduccion) => void;
+  onCorte: (producto: PedidoIdsProducto) => void;
 }
 
 export interface PedidosIdsTablaProps extends RutaProps {
@@ -161,7 +163,7 @@ export function PedidosIdsTabla(props: PedidosIdsTablaProps) {
   );
 }
 
-function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf, canCrearRuta, creandoRuta, onCrearRuta }: PedidosIdsTablaProps & { pedido: PedidoIdsPedido }) {
+function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf, canCrearRuta, creandoRuta, onCrearRuta, onCorte }: PedidosIdsTablaProps & { pedido: PedidoIdsPedido }) {
   const filas = filasIds(pedido);
   const riesgo = riesgoPedido(pedido);
   return (
@@ -204,7 +206,7 @@ function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf, can
                 onToggleArea={onToggleArea}
                 onAgregarId={onAgregarId}
                 onPdf={onPdf}
-                ruta={{ canCrearRuta, creandoRuta, onCrearRuta }}
+                ruta={{ canCrearRuta, creandoRuta, onCrearRuta, onCorte }}
               />
             ))}
           </tbody>
@@ -212,6 +214,16 @@ function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf, can
       </div>
     </div>
   );
+}
+
+function Corte({ producto, puedeEditar, onCorte }: { producto: PedidoIdsProducto; puedeEditar: boolean; onCorte: RutaProps["onCorte"] }) {
+  const { corte } = producto;
+  if (!corte) return null;
+  const texto = corte.ancho ? `Corte a medida: ${editable(corte.ancho)} cm` : "Cortar a medida";
+  if (corte.editable && puedeEditar) {
+    return <button type="button" className="pid-link pid-corte" onClick={() => onCorte(producto)}>{texto}</button>;
+  }
+  return corte.ancho ? <small>{texto}</small> : null;
 }
 
 function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, onAgregarId, onPdf, ruta }: {
@@ -230,6 +242,7 @@ function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, 
     <td className="pid-product" title={specs.join(" · ") || undefined}>
       <b>{producto.nombre}</b>
       <small>{medidaProducto(producto)}</small>
+      <Corte producto={producto} puedeEditar={ruta.canCrearRuta} onCorte={ruta.onCorte} />
     </td>
   );
 
@@ -301,7 +314,7 @@ function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, 
   );
 }
 
-export function AvanceAreas({ id, producto, onPdf, canCrearRuta, creandoRuta, onCrearRuta }: RutaProps & {
+export function AvanceAreas({ id, producto, onPdf, canCrearRuta, creandoRuta, onCrearRuta }: Omit<RutaProps, "onCorte"> & {
   id: PedidoIdProduccion;
   producto: PedidoIdsProducto;
   onPdf: () => void;

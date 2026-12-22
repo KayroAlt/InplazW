@@ -1161,6 +1161,10 @@ class PedidoDetalle(models.Model):
     numero_registro_lote = models.PositiveBigIntegerField(null=True, blank=True)
     lote = models.CharField(max_length=200, null=True, blank=True)
     peso_kg = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    ancho_corte = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text="Ancho final en cm si la bobina se corta a medida. Vacío: no pasa por Refilado.",
+    )
     fecha_entrega_comprometida = models.DateTimeField()
     observaciones = models.TextField(blank=True,)
     created_at = models.DateTimeField(auto_now_add=True)

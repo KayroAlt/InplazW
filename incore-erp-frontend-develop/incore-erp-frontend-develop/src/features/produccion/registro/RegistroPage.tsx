@@ -1,6 +1,6 @@
 /**
- * Registro por área — la hoja de trabajo que llena el operador en Extrusión, Flexografía y Confección.
- * A Flexografía solo llegan los ID con impresión: así lo decide su ruta.
+ * Registro por área — la hoja de trabajo que llena el operador en Extrusión, Flexografía, Refilado y Confección.
+ * A Flexografía solo llegan los ID con impresión y a Refilado los que se cortan a medida: así lo decide su ruta.
  */
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -48,7 +48,7 @@ export default function RegistroPage() {
       </nav>
       <div className="reg-cuerpo">
         {trabajos.length === 0 && (
-          <p className="pid-empty">No hay trabajos en {area.nombre}.{area.clave === "flexografia" ? " Aquí solo aparecen los ID con impresión." : ""}</p>
+          <p className="pid-empty">No hay trabajos en {area.nombre}.{area.clave === "flexografia" ? " Aquí solo aparecen los ID con impresión." : area.clave === "refilado" ? " Aquí solo aparecen los ID con «Cortar a medida» en el pedido." : ""}</p>
         )}
         <div className="reg-trabajos" role="group" aria-label={`Trabajos de ${area.nombre}`}>
           {trabajos.map(t => {

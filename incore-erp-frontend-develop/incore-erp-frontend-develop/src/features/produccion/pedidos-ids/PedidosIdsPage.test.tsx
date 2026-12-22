@@ -7,10 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { respuestaFixture } from "./__fixtures__/cartera.fixture";
 
 const obtenerCarteraCompleta = vi.fn();
+const definirCorte = vi.fn();
 
 vi.mock("../pedidos-ids.api", () => ({
   pedidosIdsApi: {
     obtenerCartera: vi.fn(),
+    definirCorte: (...args: unknown[]) => definirCorte(...args),
     obtenerCarteraCompleta: (...args: unknown[]) => obtenerCarteraCompleta(...args),
   },
 }));
@@ -130,6 +132,37 @@ describe("PedidosIdsPage (prototipo INCORE)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Generar ID" }));
     expect(await within(dialog).findByRole("status")).toHaveTextContent("Se generó el ID OP-050");
     expect(ordenesTrabajoApi.crearDesdePedido).toHaveBeenCalledWith(41, "ID creado desde Pedidos e IDs", 2250);
+  });
+
+  it("marca «Cortar a medida» con un ancho menor que el de la bobina", async () => {
+    const user = userEvent.setup();
+    const datos = respuestaFixture();
+    const pedido = datos.results.find(p => p.id === 3)!;
+    pedido.productos[0].corte = { ancho: null, ancho_bobina: "80.00", editable: true };
+    obtenerCarteraCompleta.mockResolvedValue(datos);
+    definirCorte.mockResolvedValue({ exito: true, mensaje: "Corte guardado." });
+    renderPage("/produccion/pedidos-ids/3");
+    await user.click((await screen.findAllByRole("button", { name: "Cortar a medida" }))[0]);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Cortar a medida" }));
+    await user.type(within(dialog).getByLabelText("Ancho final (cm)"), "80");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("menor que el de la bobina (80 cm)");
+    await user.clear(within(dialog).getByLabelText("Ancho final (cm)"));
+    await user.type(within(dialog).getByLabelText("Ancho final (cm)"), "30,5");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar" }));
+    expect(definirCorte).toHaveBeenCalledWith(pedido.productos[0].id, "30.50");
+    expect(await screen.findByText("Corte guardado.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("con la ruta creada el corte solo se consulta", async () => {
+    const datos = respuestaFixture();
+    datos.results.find(p => p.id === 3)!.productos[0].corte = { ancho: "30.00", ancho_bobina: "80.00", editable: false };
+    obtenerCarteraCompleta.mockResolvedValue(datos);
+    renderPage("/produccion/pedidos-ids/3");
+    expect((await screen.findAllByText("Corte a medida: 30 cm")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /corte a medida/i })).not.toBeInTheDocument();
   });
 
   it("con /:id muestra solo ese pedido expandido", async () => {

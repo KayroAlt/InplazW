@@ -1,4 +1,5 @@
 import { api } from "@/api/api.config";
+import type { Respuesta } from "./ejecucion/ejecucion.types";
 import type { PedidoIdsCarteraParams, PedidoIdsParams, PedidoIdsPedido, PedidoIdsResponse } from "./pedidos-ids.types";
 
 /** Máximo permitido por PaginacionERP en el backend. */
@@ -11,6 +12,9 @@ export const pedidosIdsApi = {
     api.get<PedidoIdsResponse>("/comercial/pedidos/seguimiento-produccion/", {
       params: { page_size: 20, ...params },
     }),
+
+  definirCorte: (detalleId: number, ancho: string | null) =>
+    api.post<Respuesta>(`/comercial/pedidos-detalles/${detalleId}/corte-a-medida/`, { ancho }),
 
   /**
    * Trae toda la cartera (todas las páginas) para que la vista pueda filtrar,

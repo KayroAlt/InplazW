@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from apps.produccion.permisos import EjecucionProduccionPermission
 from apps.produccion.serializers import (
     BobinaConfeccionadaInputSerializer,
+    CorteRefiladoInputSerializer,
     InsumoFlexografiaSerializer,
     MotivoRegistroInputSerializer,
     RegistrarPiezaInputSerializer,
@@ -81,6 +82,23 @@ class RegistroViewSet(viewsets.ViewSet):
         motivo = _validar(MotivoRegistroInputSerializer, request)["motivo"]
         return self._ejecutar(
             lambda: svc.anular_bobina(int(pk), int(bobina_id), request.user, motivo), lambda b: f"Bobina {b.bobina} anulada.",
+        )
+
+    @action(detail=True, methods=["post"])
+    def cortes(self, request, pk=None):
+        """Refilado: bobina que entra y las que salen."""
+        datos = _validar(CorteRefiladoInputSerializer, request)
+        return self._ejecutar(
+            lambda: svc.registrar_corte(int(pk), request.user, datos),
+            lambda c: f"Bobina {c.bobina} cortada en {len(datos['salidas'])}. Scrap: {c.scrap.cantidad if c.scrap else 0} kg.",
+            status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"], url_path=r"cortes/(?P<corte_id>\d+)/anular")
+    def anular_corte(self, request, pk=None, corte_id=None):
+        motivo = _validar(MotivoRegistroInputSerializer, request)["motivo"]
+        return self._ejecutar(
+            lambda: svc.anular_corte(int(pk), int(corte_id), request.user, motivo), lambda c: f"Corte de la bobina {c.bobina} anulado.",
         )
 
     @action(detail=True, methods=["post"])

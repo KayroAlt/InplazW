@@ -890,7 +890,7 @@ class RegistroAreaBase(models.Model):
 
 class RegistroPieza(RegistroAreaBase):
     """
-    Una bobina (Extrusión, Flexografía) o un paquete (Confección) que sale de la etapa.
+    Una bobina (Extrusión, Flexografía, Refilado) o un paquete (Confección) que sale de la etapa.
 
     Guarda el pesaje; los kg que cuentan en avances, cola y WIP son los de `resultado`. Una pieza
     anulada pierde ese resultado y conserva aquí lo que se había escrito.
@@ -914,7 +914,8 @@ class RegistroPieza(RegistroAreaBase):
     etiquetado = models.BooleanField(default=False,)
     conforme = models.BooleanField(default=True,)
     defecto = models.CharField(max_length=200,blank=True,default="",)
-    # Flexografía: la bobina que entra a imprimirse.
+    corte = models.ForeignKey("produccion.CorteRefilado",on_delete=models.PROTECT,related_name="piezas",null=True,blank=True,help_text="Refilado: corte del que salió la bobina")
+    # Flexografía: la bobina que entra a imprimirse. Refilado: la que se cortó, con su peso en el corte.
     bobina_entrada = models.CharField(max_length=30,blank=True,default="",)
     peso_entrada = models.DecimalField(max_digits=12,decimal_places=3,null=True,blank=True,)
     metros = models.DecimalField(max_digits=12,decimal_places=2,null=True,blank=True,)
@@ -945,6 +946,27 @@ class BobinaConfeccionada(RegistroAreaBase):
 
     def __str__(self):
         return f"{self.produccion_operacion} - bobina {self.bobina}"
+
+
+class CorteRefilado(RegistroAreaBase):
+    """
+    Bobina que entró a Refilado. Las que salieron son sus `piezas`.
+
+    El scrap no se escribe: es lo que entró menos lo que salió.
+    """
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="cortes",)
+    bobina = models.CharField(max_length=30,)
+    peso = models.DecimalField(max_digits=12,decimal_places=3,)
+
+    class Meta:
+        db_table = "corte_refilado"
+        verbose_name = "Corte de refilado"
+        verbose_name_plural = "Cortes de refilado"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"{self.produccion_operacion} - corte de {self.bobina}"
 
 
 class InsumoFlexografia(models.Model):

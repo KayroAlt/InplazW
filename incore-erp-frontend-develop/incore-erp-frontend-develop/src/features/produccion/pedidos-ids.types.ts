@@ -44,6 +44,14 @@ export interface PedidoIdProduccion {
   unidades_pendientes: string | null;
 }
 
+/** Corte a medida en Refilado, en cm. `ancho` null: no se corta. */
+export interface CorteAMedida {
+  ancho: string | null;
+  ancho_bobina: string;
+  /** false: algún ID ya tiene ruta. */
+  editable: boolean;
+}
+
 export interface PedidoIdsProducto {
   id: number;
   nombre: string;
@@ -67,6 +75,8 @@ export interface PedidoIdsProducto {
   ids: PedidoIdProduccion[];
   cantidad_ids: number;
   cantidad_ids_pendientes: string;
+  /** null: no es una bobina. */
+  corte: CorteAMedida | null;
 }
 
 export interface PedidoIdsPedido {

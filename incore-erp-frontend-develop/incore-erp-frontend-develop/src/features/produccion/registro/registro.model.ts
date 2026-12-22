@@ -5,6 +5,7 @@ import type { AreaRegistro } from "./registro.types";
 export const AREAS: Array<{ clave: AreaRegistro; nombre: string }> = [
   { clave: "extrusion", nombre: "Extrusión" },
   { clave: "flexografia", nombre: "Flexografía" },
+  { clave: "refilado", nombre: "Refilado" },
   { clave: "confeccion", nombre: "Confección" },
 ];
 

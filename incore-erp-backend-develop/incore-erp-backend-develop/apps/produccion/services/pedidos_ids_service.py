@@ -27,6 +27,7 @@ NOMBRES_FASE = {
     "extrusion": "Extrusión",
     "flexografia": "Flexografía",
     "confeccion": "Confección",
+    "refilado": "Refilado",
 }
 
 # Última fase del avance: kg de producto terminado que Almacenes aceptó (NEPA).
@@ -149,16 +150,33 @@ def _ruta_comercial(detalle):
     """Resolve the configured commercial route without creating production rows."""
     from apps.viabilidad.services.ruta_service import (
         EspecificacionComercialAmbigua,
-        determinar_ruta_producto,
+        ruta_de_pedido,
     )
 
     source = _fuente_tecnica(detalle)
     if source is None:
         return []
     try:
-        return determinar_ruta_producto(source)
+        return ruta_de_pedido(source, detalle.ancho_corte)
     except EspecificacionComercialAmbigua:
         return []
+
+
+def _corte_data(detalle, ordenes):
+    """Corte a medida del producto; None si no es una bobina y por lo tanto no se corta."""
+    from apps.viabilidad.services.refilado_service import ancho_bobina
+
+    bobina = ancho_bobina(_fuente_tecnica(detalle))
+    if bobina is None:
+        return None
+    return {
+        "ancho": str(detalle.ancho_corte) if detalle.ancho_corte is not None else None,
+        "ancho_bobina": str(bobina),
+        # Con la ruta creada ya no se puede agregar ni quitar Refilado.
+        "editable": not any(
+            ruta.estado != OrdenRuta.Estado.CANCELADA for orden in ordenes for ruta in orden.rutas.all()
+        ),
+    }
 
 
 def _detalle_producto(detalle):
@@ -461,6 +479,7 @@ def _pedido_data(pedido, hoy):
             "id": detalle.id,
             "nombre": nombre,
             "especificaciones": especificaciones,
+            "corte": _corte_data(detalle, ordenes),
             "cantidad_solicitada": str(objetivo),
             "unidad": unidad,
             "objetivo": str(objetivo),

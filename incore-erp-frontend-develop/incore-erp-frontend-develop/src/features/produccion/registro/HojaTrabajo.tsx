@@ -7,12 +7,12 @@ import { useAccionEjecucion } from "../ejecucion/ejecucion.hooks";
 import type { Respuesta } from "../ejecucion/ejecucion.types";
 import { Ventana } from "../programacion/components/Reportes";
 import { fmt, fmtPct, mensajeError, num } from "../programacion/programacion.model";
-import { Campo, FormBobina, FormPieza, Texto } from "./Formularios";
+import { Campo, FormBobina, FormCorte, FormPieza, Texto } from "./Formularios";
 import { Insumos } from "./Insumos";
-import { registroApi, useHoja } from "./registro.api";
+import { registroApi, useHoja, type TipoRenglon } from "./registro.api";
 import { fecha, hora } from "./registro.model";
 import type { AreaRegistro } from "./registro.types";
-import { TablaBobinas, TablaPiezas, Totales } from "./Tablas";
+import { TablaBobinas, TablaCortes, TablaPiezas, Totales } from "./Tablas";
 
 function FormMotivo({ boton, ocupado, onEnviar }: { boton: string; ocupado: boolean; onEnviar: (motivo: string) => void }) {
   const [motivo, setMotivo] = useState("");
@@ -33,9 +33,9 @@ export function HojaTrabajo({ etapa, area }: { etapa: number; area: AreaRegistro
   const accion = useAccionEjecucion();
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [anular, setAnular] = useState<{ tipo: "piezas" | "bobinas"; id: number; nombre: string } | null>(null);
+  const [anular, setAnular] = useState<{ tipo: TipoRenglon; id: number; nombre: string } | null>(null);
   // Cambia al guardar para dejar el formulario limpio con las sugerencias nuevas.
-  const [version, setVersion] = useState({ pieza: 0, bobina: 0 });
+  const [version, setVersion] = useState({ pieza: 0, bobina: 0, corte: 0 });
   const h = q.data;
 
   const ejecutar = async (fn: () => Promise<Respuesta>) => {
@@ -142,9 +142,18 @@ export function HojaTrabajo({ etapa, area }: { etapa: number; area: AreaRegistro
       )}
 
       <section className="pid-card prg-card" aria-label="Producción">
-        <div className="prg-card-head"><h2>{area === "confeccion" ? "Paquetes que salen" : area === "flexografia" ? "Bobinas impresas" : "Bobinas"}</h2></div>
-        {registra && <FormPieza key={version.pieza} area={area} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("pieza", () => registroApi.pieza(etapa, d))} />}
-        <TablaPiezas area={area} hoja={h} onAnular={enProceso && h.puede_ejecutar ? p => setAnular({ tipo: "piezas", id: p.id, nombre: `${area === "confeccion" ? "Paquete" : "Bobina"} ${p.numero} · ${fmt(p.peso_neto, 2)} kg` }) : null} />
+        <div className="prg-card-head"><h2>{area === "confeccion" ? "Paquetes que salen" : area === "flexografia" ? "Bobinas impresas" : area === "refilado" ? "Cortes a medida" : "Bobinas"}</h2></div>
+        {area === "refilado" ? (
+          <>
+            {registra && <FormCorte key={version.corte} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("corte", () => registroApi.corte(etapa, d))} />}
+            <TablaCortes hoja={h} onAnular={enProceso && h.puede_ejecutar ? c => setAnular({ tipo: "cortes", id: c.id, nombre: `Corte de la bobina ${c.bobina} · ${fmt(c.peso, 2)} kg` }) : null} />
+          </>
+        ) : (
+          <>
+            {registra && <FormPieza key={version.pieza} area={area} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("pieza", () => registroApi.pieza(etapa, d))} />}
+            <TablaPiezas area={area} hoja={h} onAnular={enProceso && h.puede_ejecutar ? p => setAnular({ tipo: "piezas", id: p.id, nombre: `${area === "confeccion" ? "Paquete" : "Bobina"} ${p.numero} · ${fmt(p.peso_neto, 2)} kg` }) : null} />
+          </>
+        )}
         <Totales area={area} totales={h.totales} />
         {num(h.totales.kg_neto) < num(o.kg_producidos) && (
           <p className="prg-note">Además hay {fmt(num(o.kg_producidos) - num(h.totales.kg_neto), 2)} kg registrados desde <Link className="pid-link" to={`/produccion/ejecucion?id=${h.orden_produccion.id}`}>Ejecución</Link>.</p>

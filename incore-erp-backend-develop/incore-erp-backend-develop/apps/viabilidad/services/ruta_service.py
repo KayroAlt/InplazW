@@ -79,8 +79,20 @@ def determinar_ruta_producto(especificacion_producto):
     return _ruta_por_tipo_y_impresion(es_bolsa, bool(impresion))
 
 
+def ruta_de_pedido(especificacion_producto, ancho_corte):
+    """Ruta de un producto dentro de un pedido: cortar a medida agrega Refilado al final.
+
+    Una bolsa no se refila: su última etapa es Confección.
+    """
+    ruta = determinar_ruta_producto(especificacion_producto)
+    return [*ruta, "refilado"] if ancho_corte and "confeccion" not in ruta else ruta
+
+
 def validar_ruta_completa(ruta):
-    """Validate one of the four supported commercial manufacturing routes."""
+    """Validate one of the four supported commercial manufacturing routes.
+
+    Refilado is not part of them: it is requested per order (see ``ruta_de_pedido``).
+    """
     rutas_validas = [
         ["extrusion"],
         ["extrusion", "flexografia"],

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
@@ -1207,6 +1208,10 @@ class PedidoSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+class CorteAMedidaInputSerializer(serializers.Serializer):
+    ancho = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"), allow_null=True)
+
+
 class PedidoDetalleSerializer(serializers.ModelSerializer):
     es_vigente = serializers.SerializerMethodField()
     es_historico = serializers.SerializerMethodField()
@@ -1297,6 +1302,7 @@ class PedidoDetalleSerializer(serializers.ModelSerializer):
             "lote",
             "peso_kg",
             "peso_unitario_kg",
+            "ancho_corte",
             "precio_unitario",
             "precio_total",
             "fecha_entrega_comprometida",

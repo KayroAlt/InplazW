@@ -337,7 +337,7 @@ class LecturasTests(ProgramacionBase):
         self.assertEqual([(c["numero"], c["ids"], c["kg_plan"]) for c in lista], [(100, 1, "100.00")])
         areas = self.api.get(URL + "areas/").data
         self.assertTrue(areas["puede_programar"])
-        self.assertEqual({a["nombre"]: len(a["maquinas"]) for a in areas["areas"]}, {"Extrusión": 2, "Flexografía": 1})
+        self.assertEqual({a["nombre"]: len(a["maquinas"]) for a in areas["areas"]}, {"Extrusión": 2, "Flexografía": 1, "Refilado": 0})
 
 
 class RutaComercialTests(ProgramacionBase):

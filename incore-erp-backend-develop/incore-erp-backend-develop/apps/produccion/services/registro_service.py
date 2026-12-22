@@ -1,12 +1,13 @@
 """
-Registro por área: la hoja que llena el operador en Extrusión, Flexografía y Confección.
+Registro por área: la hoja que llena el operador en Extrusión, Flexografía, Refilado y Confección.
 
 Sigue las hojas en papel de la planta. Cada bobina o paquete se pesa por separado y crea un
 resultado de producción, así que avances, cola, WIP y NEPA siguen saliendo de un solo sitio. El
 scrap del renglón es una merma de la etapa. Una pieza no conforme cuenta como producida y además
 como merma «producto no conforme», igual que en Ejecución.
 
-En Confección las bobinas que entran y los paquetes que salen son dos listas independientes.
+En Confección las bobinas que entran y los paquetes que salen son dos listas independientes. En
+Refilado cada corte une la bobina que entra con las que salen, y el scrap es la diferencia.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from django.utils import timezone
 
 from apps.produccion.models import (
     BobinaConfeccionada,
+    CorteRefilado,
     InsumoFlexografia,
     LoteProduccion,
     MermaProduccion,
@@ -30,7 +32,8 @@ from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import ejecucion_produccion_service as acciones
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
-from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
+from apps.produccion.services.pedidos_ids_service import _fase_key, _fuente_tecnica, es_unidad_kg
+from apps.viabilidad.services.refilado_service import ancho_bobina
 
 CERO = Decimal("0")
 CENTESIMA = Decimal("0.01")
@@ -38,7 +41,7 @@ NO_CONFORME = MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
 MAX_CAMARAS = 6
 # El reloj de la computadora de planta puede ir algo adelantado.
 TOLERANCIA_RELOJ = timedelta(minutes=5)
-AREAS = ("extrusion", "flexografia", "confeccion")
+AREAS = ("extrusion", "flexografia", "refilado", "confeccion")
 # La jornada va de 07:00 a 07:00; se parte en dos turnos de 12 horas.
 FIN_TURNO_DIURNO = time(19, 0)
 
@@ -81,6 +84,10 @@ def _texto(valor) -> str:
 
 def _instrucciones(orden, clave: str) -> list[dict]:
     """Parámetros de la OT que el operador necesita en su área; solo los que tienen dato."""
+    if clave == "refilado":
+        detalle = orden.pedido_detalle
+        anchos = [("Ancho de la bobina", ancho_bobina(_fuente_tecnica(detalle))), ("Cortar a", detalle.ancho_corte)]
+        return [{"label": label, "valor": f"{_texto(ancho)} cm"} for label, ancho in anchos if ancho is not None]
     p = getattr(orden, f"parametros_{clave}", None)
     if p is None:
         return []
@@ -148,6 +155,11 @@ def _bobina_json(b: BobinaConfeccionada) -> dict:
     return {**_renglon_json(b), "bobina": b.bobina, "peso": None if b.peso is None else str(b.peso), "unidades": b.unidades}
 
 
+def _corte_json(c: CorteRefilado) -> dict:
+    piezas = sorted(c.piezas.all(), key=lambda p: p.id)
+    return {**_renglon_json(c), "bobina": c.bobina, "peso": str(c.peso), "piezas": [_pieza_json(p) for p in piezas]}
+
+
 def _insumos(operacion, orden) -> list[dict]:
     """Cámaras ya anotadas; si no hay ninguna, las que prevé la OT."""
     filas = list(operacion.insumos_flexografia.all())
@@ -178,7 +190,9 @@ def _bobinas_disponibles(operacion) -> list[dict]:
         return []
     usadas = set(
         operacion.piezas.filter(anulada_en__isnull=True).exclude(bobina_entrada="").values_list("bobina_entrada", flat=True)
-    ) | set(operacion.bobinas_confeccionadas.filter(anulada_en__isnull=True).values_list("bobina", flat=True))
+    )
+    for entradas in (operacion.bobinas_confeccionadas, operacion.cortes):
+        usadas |= set(entradas.filter(anulada_en__isnull=True).values_list("bobina", flat=True))
     return [
         # Flexografía conserva el número con el que la bobina salió de Extrusión.
         {"bobina": numero, "peso": str(p.peso_neto), "usada": numero in usadas}
@@ -198,7 +212,7 @@ def _parada_json(p: ParadaMaquina) -> dict:
     }
 
 
-def _totales(clave: str, operacion, piezas, bobinas) -> dict:
+def _totales(clave: str, operacion, piezas, bobinas, cortes) -> dict:
     """Pie de la hoja. La diferencia es lo que entró y no aparece como producto ni como scrap."""
     neto = sum((p.peso_neto for p in piezas), CERO)
     scrap = sum(
@@ -208,6 +222,8 @@ def _totales(clave: str, operacion, piezas, bobinas) -> dict:
         entrada = sum((b.peso or CERO for b in bobinas), CERO)
     elif clave == "flexografia":
         entrada = sum((p.peso_entrada or CERO for p in piezas), CERO)
+    elif clave == "refilado":
+        entrada = sum((c.peso for c in cortes), CERO)
     else:
         entrada = None
     return {
@@ -243,6 +259,7 @@ def hoja(operacion_id: int, usuario) -> dict | None:
     clave = etapa["clave"]
     bobinas = list(operacion.bobinas_confeccionadas.select_related("usuario", "scrap"))
     bobinas_vigentes = [b for b in bobinas if b.anulada_en is None]
+    cortes = list(operacion.cortes.select_related("usuario", "scrap").prefetch_related("piezas__usuario", "piezas__scrap"))
     ultimas = [r for r in (ultima, bobinas_vigentes[0] if bobinas_vigentes else None) if r]
     operadores = max(ultimas, key=lambda r: r.created_at).operadores if ultimas else ""
     fases = datos["fases"]
@@ -271,9 +288,10 @@ def hoja(operacion_id: int, usuario) -> dict | None:
             "peso_forro": str(ultima.peso_forro) if ultima else "",
             "unidades": ultima.unidades if ultima else None,
         },
-        "totales": _totales(clave, operacion, vigentes, bobinas_vigentes),
+        "totales": _totales(clave, operacion, vigentes, bobinas_vigentes, [c for c in cortes if c.anulada_en is None]),
         "piezas": [_pieza_json(p) for p in piezas],
         "bobinas": [_bobina_json(b) for b in bobinas],
+        "cortes": [_corte_json(c) for c in cortes],
         "paradas": [_parada_json(p) for p in operacion.paradas.select_related("usuario")],
     }
 
@@ -337,19 +355,34 @@ def _comun(operacion, usuario, datos: dict) -> dict:
     }
 
 
+def _neto(datos: dict) -> Decimal:
+    neto = (datos["peso_bruto"] - datos["peso_cono"] - datos["peso_forro"]).quantize(CENTESIMA, ROUND_HALF_UP)
+    if neto <= 0:
+        raise RegistroError("El peso bruto debe ser mayor que conos y forros juntos.")
+    return neto
+
+
 @transaction.atomic
 def registrar_pieza(operacion_id: int, usuario, datos: dict) -> RegistroPieza:
     operacion = _bloquear_etapa(operacion_id)
     clave = _clave(operacion)
-    neto = (datos["peso_bruto"] - datos["peso_cono"] - datos["peso_forro"]).quantize(CENTESIMA, ROUND_HALF_UP)
-    if neto <= 0:
-        raise RegistroError("El peso bruto debe ser mayor que conos y forros juntos.")
+    if clave == "refilado":
+        raise RegistroError("En Refilado las bobinas se registran junto con la bobina que se cortó.")
+    neto = _neto(datos)
     unidades = datos["unidades"] if clave == "confeccion" else None
     por_unidades = _exige_unidades(clave, operacion.orden_ruta.orden_produccion.pedido_detalle)
     if por_unidades and not unidades:
         raise RegistroError("Indique las bolsas del paquete.")
 
-    comun = _comun(operacion, usuario, datos)
+    entrada = {k: datos[k] for k in ("bobina_entrada", "peso_entrada", "metros")} if clave == "flexografia" else {}
+    return _crear_pieza(
+        operacion, usuario, datos, neto, {**_comun(operacion, usuario, datos), **entrada, "unidades": unidades}, por_unidades,
+    )
+
+
+def _crear_pieza(operacion, usuario, datos: dict, neto: Decimal, campos: dict, por_unidades: bool = False) -> RegistroPieza:
+    """Suma la pieza a la producción de la etapa y guarda su pesaje. `campos`: los demás datos del renglón."""
+    unidades = campos.get("unidades")
     numero, codigo = _siguiente_numero(operacion)
     r = acciones.registrar_produccion(
         produccion_operacion_id=operacion.id,
@@ -357,8 +390,8 @@ def registrar_pieza(operacion_id: int, usuario, datos: dict) -> RegistroPieza:
         cantidad=unidades if por_unidades else neto,
         unidad_medida="unidad" if por_unidades else "kg",
         codigo_lote=codigo,
-        bobinas=[{"peso": neto}] if clave == "extrusion" else None,
-        observaciones=datos["observaciones"],
+        bobinas=[{"peso": neto}] if _clave(operacion) == "extrusion" else None,
+        observaciones=campos["observaciones"],
         datos_resultado={"peso_obtenido": neto} if por_unidades else None,
     )
     if not r["exito"]:
@@ -367,14 +400,30 @@ def registrar_pieza(operacion_id: int, usuario, datos: dict) -> RegistroPieza:
     if not datos["conforme"]:
         no_conforme = MermaProduccion.objects.create(
             produccion_operacion=operacion, clasificacion=NO_CONFORME, cantidad=neto, unidad_medida="kg",
-            usuario=usuario, fecha_merma=comun["hora_fin"], observaciones=f"{codigo}: {datos['defecto']}",
+            usuario=usuario, fecha_merma=campos["hora_fin"], observaciones=f"{codigo}: {datos['defecto']}",
         )
-    entrada = {k: datos[k] for k in ("bobina_entrada", "peso_entrada", "metros")} if clave == "flexografia" else {}
     return RegistroPieza.objects.create(
-        **comun, **entrada, **{k: datos[k] for k in ("peso_bruto", "peso_cono", "peso_forro", "etiquetado", "conforme", "defecto")},
+        **campos, **{k: datos[k] for k in ("peso_bruto", "peso_cono", "peso_forro", "etiquetado", "conforme", "defecto")},
         resultado_id=r["resultado_produccion"]["id"], no_conforme=no_conforme, numero=numero, codigo=codigo,
-        turno=turno_de(comun["hora_fin"]), peso_neto=neto, unidades=unidades,
+        turno=turno_de(campos["hora_fin"]), peso_neto=neto,
     )
+
+
+@transaction.atomic
+def registrar_corte(operacion_id: int, usuario, datos: dict) -> CorteRefilado:
+    """Bobina que entra a Refilado y las que salen. Lo que falta para el peso de entrada es scrap."""
+    operacion = _bloquear_etapa(operacion_id)
+    if _clave(operacion) != "refilado":
+        raise RegistroError("Los cortes solo se registran en Refilado.")
+    netos = [_neto(salida) for salida in datos["salidas"]]
+    scrap = datos["peso"].quantize(CENTESIMA, ROUND_HALF_UP) - sum(netos, CERO)
+    if scrap < 0:
+        raise RegistroError(f"Las bobinas que salen pesan {prog._q(-scrap)} kg más que la que entró: revise los pesos.")
+    comun = _comun(operacion, usuario, {**datos, "scrap_kg": scrap})
+    corte = CorteRefilado.objects.create(**comun, bobina=datos["bobina"], peso=datos["peso"])
+    for salida, neto in zip(datos["salidas"], netos):
+        _crear_pieza(operacion, usuario, salida, neto, {**comun, "scrap": None, "corte": corte, "bobina_entrada": corte.bobina})
+    return corte
 
 
 @transaction.atomic
@@ -428,26 +477,52 @@ def anular_bobina(operacion_id: int, bobina_id: int, usuario, motivo: str) -> Bo
     return bobina
 
 
-@transaction.atomic
-def anular_pieza(operacion_id: int, pieza_id: int, usuario, motivo: str) -> RegistroPieza:
-    """Quita la pieza de la producción. No se puede si sus kg ya salieron de la etapa."""
-    operacion = _bloquear_etapa(operacion_id)
-    pieza = _vigente(operacion.piezas, pieza_id)
-    if pieza.conforme:
-        ctx = prog.indice_cartera().get(operacion.orden_ruta.orden_produccion_id)
-        disponible = wip.saldo_etapa(operacion, wip._anterior(operacion) is None, ctx.ratio_kg if ctx else None).por_entregar
-        if disponible is None:
-            raise RegistroError("Hay registros en unidades sin peso: no se puede comprobar si la pieza ya se entregó.")
-        if pieza.peso_neto > disponible:
-            raise RegistroError(
-                f"Solo quedan {prog._q(disponible)} kg sin entregar en la etapa. Devuelva la entrega en WIP antes de anular."
-            )
+def _exigir_sin_entregar(operacion, kg: Decimal) -> None:
+    """No se quitan de la etapa kg que ya se entregaron."""
+    ctx = prog.indice_cartera().get(operacion.orden_ruta.orden_produccion_id)
+    disponible = wip.saldo_etapa(operacion, wip._anterior(operacion) is None, ctx.ratio_kg if ctx else None).por_entregar
+    if disponible is None:
+        raise RegistroError("Hay registros en unidades sin peso: no se puede comprobar si la pieza ya se entregó.")
+    if kg > disponible:
+        raise RegistroError(
+            f"Solo quedan {prog._q(disponible)} kg sin entregar en la etapa. Devuelva la entrega en WIP antes de anular."
+        )
+
+
+def _quitar_pieza(operacion, pieza: RegistroPieza, usuario, motivo: str) -> None:
     cantidad, lote = pieza.resultado.cantidad, pieza.resultado.lote
     _anular(pieza, usuario, motivo, "no_conforme", "resultado")
     lote.bobinas.all().delete()
     lote.delete()
     operacion.cantidad_producida -= cantidad
     operacion.save(update_fields=["cantidad_producida", "updated_at"])
+
+
+@transaction.atomic
+def anular_corte(operacion_id: int, corte_id: int, usuario, motivo: str) -> CorteRefilado:
+    """Anula la bobina que entró con todas las que salieron de ella."""
+    operacion = _bloquear_etapa(operacion_id)
+    corte = _vigente(operacion.cortes, corte_id)
+    piezas = list(corte.piezas.select_related("resultado__lote", "no_conforme"))
+    conformes = sum((p.peso_neto for p in piezas if p.conforme), CERO)
+    if conformes:
+        _exigir_sin_entregar(operacion, conformes)
+    for pieza in piezas:
+        _quitar_pieza(operacion, pieza, usuario, motivo)
+    _anular(corte, usuario, motivo)
+    return corte
+
+
+@transaction.atomic
+def anular_pieza(operacion_id: int, pieza_id: int, usuario, motivo: str) -> RegistroPieza:
+    """Quita la pieza de la producción. No se puede si sus kg ya salieron de la etapa."""
+    operacion = _bloquear_etapa(operacion_id)
+    pieza = _vigente(operacion.piezas, pieza_id)
+    if pieza.corte_id:
+        raise RegistroError("Esta bobina salió de un corte: anule el corte completo.")
+    if pieza.conforme:
+        _exigir_sin_entregar(operacion, pieza.peso_neto)
+    _quitar_pieza(operacion, pieza, usuario, motivo)
     return pieza
 
 
