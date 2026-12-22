@@ -27,6 +27,8 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
   const enviar = async (fn: () => Promise<Respuesta>) => {
     if (await ejecutar(fn)) cerrar();
   };
+  const eligeMaquina = o.estado === "pendiente" && gestiona && o.alternativas.length > 1;
+  const programadaViable = o.alternativas.some(a => a.id === o.maquina_programada?.id);
   const hecho = [
     o.kg_producidos !== null && `${fmt(o.kg_producidos)} kg`,
     o.unidades_producidas && `${fmt(o.unidades_producidas, 0)} unid.`,
@@ -46,8 +48,8 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
       </header>
 
       <div className="eje-datos">
-        <span><small>Máquina</small>
-          {o.estado === "pendiente" && gestiona && o.alternativas.length > 1 ? (
+        <span className={eligeMaquina ? "eje-maquina" : undefined}><small>Máquina</small>
+          {eligeMaquina ? (
             <select
               className="pid-select prg-input-sm"
               aria-label={`Máquina de ${o.etapa}`}
@@ -67,6 +69,9 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
       {o.maquina_programada && o.estado !== "completada" && (
         <div className="pid-banner prg-banner-edit">
           El cronograma publicado lo tiene en {o.maquina_programada.codigo}. La cola de producción no contará lo que se haga en {o.equipo.codigo}.
+          {o.estado === "pendiente" && gestiona && (programadaViable
+            ? ` Puedes elegir ${o.maquina_programada.codigo} en «Máquina».`
+            : ` ${o.maquina_programada.codigo} no figura como viable para este producto: reprograma el ID o revisa su viabilidad.`)}
         </div>
       )}
       {o.calidad_final && o.calidad_final.resultado !== "aprobado" && (

@@ -80,11 +80,20 @@ describe("EjecucionPage", () => {
       })],
     }));
     expect(await screen.findByText(/El cronograma publicado lo tiene en EXT-02/)).toBeInTheDocument();
+    expect(screen.getByText(/Puedes elegir EXT-02/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Máquina de Extrusión"), "12");
     expect(api.cambiarMaquina).toHaveBeenCalledWith(1, 12);
     await waitFor(() => expect(screen.getByRole("button", { name: "Aprobar ruta" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Aprobar ruta" }));
     expect(api.aprobarRuta).toHaveBeenCalledWith(5);
+  });
+
+  it("explica que la máquina programada no es viable", async () => {
+    abrir(id({
+      paso: "aprobar", paso_label: "Aprobar ruta",
+      operaciones: [operacion({ maquina_programada: maquina(13, "EXT-03"), alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true }] })],
+    }));
+    expect(await screen.findByText(/EXT-03 no figura como viable/)).toBeInTheDocument();
   });
 
   it("registra bobinas y envía el total", async () => {

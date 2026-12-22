@@ -70,6 +70,16 @@
   font-size: 12.5px;
 }
 
+/* El selector ocupa su propia fila: los códigos largos no caben en una columna. */
+.eje-maquina {
+  grid-column: 1 / -1;
+}
+
+.eje-maquina .pid-select {
+  width: 100%;
+  max-width: 280px;
+}
+
 .eje-datos small {
   display: block;
   font-size: 11px;
