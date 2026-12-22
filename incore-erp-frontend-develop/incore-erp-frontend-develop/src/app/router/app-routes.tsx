@@ -98,7 +98,7 @@ export const appRoutes: AppRoute[] = [
         element: <ProductosPage />,
       },
       {
-        path: "/wip",
+        path: "/produccion/wip",
         element: <WipPage />,
       },
       {

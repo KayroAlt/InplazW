@@ -108,6 +108,26 @@ class ReabrirEtapaInputSerializer(serializers.Serializer):
     motivo = serializers.CharField(max_length=1000)
 
 
+class FinalizarEtapaInputSerializer(serializers.Serializer):
+    motivo = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+
+class EntregarWipInputSerializer(serializers.Serializer):
+    operacion = serializers.IntegerField(min_value=1)
+    kg = CantidadPositivaField()
+    calidad_por = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    observaciones = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class RecibirWipInputSerializer(serializers.Serializer):
+    kg = CantidadPositivaField()
+    motivo = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class DevolverWipInputSerializer(serializers.Serializer):
+    motivo = serializers.CharField(max_length=255)
+
+
 class HomologarProductoSerializer(serializers.Serializer):
     decision = serializers.ChoiceField(choices=["homologar", "rechazar"])
     numero = serializers.CharField(required=False, allow_blank=True, default="", max_length=50)

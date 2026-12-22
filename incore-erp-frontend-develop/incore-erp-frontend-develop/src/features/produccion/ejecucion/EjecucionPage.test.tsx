@@ -17,6 +17,8 @@ import { leerCantidad } from "./ejecucion.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
+  paso: "iniciar", motivo_cierre: "",
+  wip: { destino: "Confección", recibido: null, por_recibir: "0.00", por_procesar: null, entregado: "0.00", en_transito: "0.00", por_entregar: "0.00", puede_entregar: false, requiere_visto_bueno: true },
   id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "pendiente", equipo: maquina(11, "EXT-01"), maquina_programada: null,
   iniciada_en: null, finalizada_en: null, unidad_sugerida: "kg", requiere_peso: false, registros: 0, kg_producidos: "0.00",
   unidades_producidas: null, kg_merma: "0.00", calidad_final: null, reaperturas: [], resultados: [], mermas: [], alternativas: [], ...extra,
@@ -31,7 +33,7 @@ const id = (extra: Partial<IdEjecucionDetalle> = {}): IdEjecucionDetalle => ({
   puede_gestionar: true, puede_ejecutar: true, ...extra,
 });
 const enProceso = (extra: Partial<OperacionDetalle> = {}, permisos = {}) => id({
-  paso: "producir", paso_label: "En producción", operacion_actual: 1, operaciones: [operacion({ estado: "en_proceso", ...extra })],
+  paso: "producir", paso_label: "En producción", operacion_actual: 1, operaciones: [operacion({ estado: "en_proceso", paso: "producir", ...extra })],
   fases: [{ etapa: "Extrusión", objetivo_kg: "200", hecho_kg: "50", pendiente_kg: "150", avance: 25, estado: "en_proceso" }], ...permisos,
 });
 
@@ -132,12 +134,16 @@ describe("EjecucionPage", () => {
     expect(api.finalizar).not.toHaveBeenCalled();
     expect(screen.getByText(/Faltan 150,0 kg/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirmar y finalizar" }));
-    expect(api.finalizar).toHaveBeenCalledWith(1);
+    expect(api.finalizar).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("menos del objetivo");
+    await user.type(screen.getByLabelText("Motivo"), "Se acabó la mezcla");
+    await user.click(screen.getByRole("button", { name: "Confirmar y finalizar" }));
+    expect(api.finalizar).toHaveBeenCalledWith(1, "Se acabó la mezcla");
   });
 
   it("la calidad final exige motivo si no se aprueba", async () => {
     const user = userEvent.setup();
-    abrir(id({ paso: "calidad", operacion_actual: 1, operaciones: [operacion({ estado: "completada", registros: 1 })] }));
+    abrir(id({ paso: "calidad", operacion_actual: 1, operaciones: [operacion({ estado: "completada", paso: "calidad", registros: 1 })] }));
     await user.selectOptions(await screen.findByLabelText("Calidad final"), "rechazado");
     await user.click(screen.getByRole("button", { name: "Registrar calidad" }));
     expect(api.calidadFinal).not.toHaveBeenCalled();
@@ -149,7 +155,7 @@ describe("EjecucionPage", () => {
   it("el jefe reabre una etapa rechazada con motivo", async () => {
     const user = userEvent.setup();
     const calidad_final = { resultado: "rechazado", observaciones: "Micraje", usuario: "Jefe", fecha: "2026-12-22T15:00:00Z" } as const;
-    const rechazada = { paso: "calidad", operacion_actual: 1, operaciones: [operacion({ estado: "completada", registros: 1, calidad_final })] } as const;
+    const rechazada = { paso: "calidad", operacion_actual: 1, operaciones: [operacion({ estado: "completada", paso: "calidad", registros: 1, calidad_final })] } as const;
     const { unmount } = abrir(id({ ...rechazada, operaciones: [...rechazada.operaciones] }));
     await user.click(await screen.findByRole("button", { name: "Reabrir etapa" }));
     expect(screen.getByRole("alert")).toHaveTextContent("qué se debe corregir");

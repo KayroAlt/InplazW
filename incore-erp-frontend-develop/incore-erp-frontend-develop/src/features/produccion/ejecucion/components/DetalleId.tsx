@@ -82,15 +82,17 @@ export function DetalleId({ id }: { id: number }) {
           operacion={o}
           fase={d.fases?.[i]}
           actual={o.id === d.operacion_actual}
-          paso={d.paso}
+          activa={!["crear_ruta", "aprobar", "completada"].includes(d.paso)}
+          orden={d.orden_produccion}
           bloqueada={d.bloqueo !== null}
           gestiona={d.puede_gestionar}
           ejecuta={d.puede_ejecutar}
           ocupado={ocupado}
           ejecutar={ejecutar}
+          onHecho={texto => setMensaje({ tipo: "ok", texto })}
         />
       ))}
-      {d.pedido && <p className="prg-note"><Link className="pid-link" to={`/produccion/pedidos-ids/${d.pedido.id}`}>Ver el pedido</Link></p>}
+      {d.pedido && <p className="prg-note"><Link className="pid-link" to={`/produccion/pedidos-ids/${d.pedido.id}`}>Ver el pedido</Link> · <Link className="pid-link" to={`/produccion/wip?vista=kardex&id=${id}`}>Kardex del ID</Link></p>}
     </>
   );
 }

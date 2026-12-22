@@ -125,6 +125,40 @@ export function FormMerma({ ocupado, onEnviar }: { ocupado: boolean; onEnviar: (
   );
 }
 
+export function FormFinalizar({ etapa, pendienteKg, incompleta, ocupado, onEnviar }: {
+  etapa: string;
+  pendienteKg: number;
+  incompleta: boolean;
+  ocupado: boolean;
+  onEnviar: (motivo: string) => void;
+}) {
+  const [motivo, setMotivo] = useState("");
+  const [error, setError] = useState("");
+
+  const enviar = (e: FormEvent) => {
+    e.preventDefault();
+    if (incompleta && !motivo.trim()) return setError("Indica por qué termina con menos del objetivo.");
+    setError("");
+    onEnviar(motivo.trim());
+  };
+
+  return (
+    <form className="eje-form" aria-label="Finalizar etapa" onSubmit={enviar}>
+      <p>
+        {pendienteKg > 0 && <b>Faltan {fmt(pendienteKg)} kg para el objetivo. </b>}
+        Al finalizar no se podrá registrar más producción en {etapa}.
+      </p>
+      {incompleta && (
+        <div className="eje-campos">
+          <Campo label="Motivo"><input className="pid-input" maxLength={1000} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>
+        </div>
+      )}
+      {error && <p className="eje-error" role="alert">{error}</p>}
+      <button type="submit" className="pid-btn blue" disabled={ocupado}>Confirmar y finalizar</button>
+    </form>
+  );
+}
+
 export function FormCalidad({ ocupado, onEnviar }: {
   ocupado: boolean;
   onEnviar: (datos: { resultado: ResultadoCalidad; observaciones: string }) => void;

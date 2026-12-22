@@ -150,6 +150,20 @@ class EjecucionBase(TestCase):
         self.assertEqual(r.status_code, 200, r.data)
         return r
 
+    def finalizar(self, operacion, motivo="Se cerró con lo producido"):
+        r = self.accion(operacion, "finalizar", {"motivo": motivo})
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def wip(self, ruta, datos, cliente=None):
+        return (cliente or self.op).post(f"{API}wip/{ruta}/", datos, format="json")
+
+    def pasar(self, operacion, kg, recibidos=None):
+        """Entrega kg a la etapa siguiente y los recibe."""
+        r = self.wip("entregar", {"operacion": operacion.id, "kg": str(kg), "calidad_por": "Ana"})
+        self.assertEqual(r.status_code, 201, r.data)
+        r = self.wip(f"{r.data['entrega']}/recibir", {"kg": str(recibidos or kg), "motivo": "Merma en traslado" if recibidos else ""})
+        self.assertEqual(r.status_code, 200, r.data)
+
     def fases(self, orden=None):
         orden = orden or self.orden
         for producto in obtener_cartera_pedidos_ids({})["results"][0]["productos"]:
@@ -232,6 +246,9 @@ class EjecucionTests(EjecucionBase):
         self.assertEqual(self.ver()["paso"], "calidad")
         self.assertEqual(self.accion(confeccion, "iniciar").status_code, 400)
         self.assertEqual(self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api).status_code, 201)
+        self.assertEqual(self.accion(confeccion, "iniciar").status_code, 400)
+        self.assertEqual(self.ver()["paso"], "entregar")
+        self.pasar(extrusion, 200)
         self.assertEqual(self.accion(confeccion, "iniciar").status_code, 200)
         r = self.accion(confeccion, "registrar-produccion", {"cantidad": "10000", "unidad_medida": "bolsas", "peso_kg": "196"})
         self.assertEqual(r.status_code, 200, r.data)
@@ -309,7 +326,7 @@ class EjecucionTests(EjecucionBase):
         extrusion, confeccion = self.en_proceso()
         self.extruir(extrusion, 50)
         self.assertEqual(self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api).status_code, 400)
-        self.accion(extrusion, "finalizar")
+        self.finalizar(extrusion)
         self.assertEqual(self.accion(extrusion, "calidad-final", {"resultado": "rechazado"}, self.api).status_code, 400)
         r = self.accion(extrusion, "calidad-final", {"resultado": "rechazado", "observaciones": "Micraje"}, self.api)
         self.assertEqual(r.status_code, 201)
@@ -317,7 +334,7 @@ class EjecucionTests(EjecucionBase):
         self.assertEqual(self.ver()["paso"], "calidad")
 
     def rechazar(self, operacion, motivo="Micraje"):
-        self.assertEqual(self.accion(operacion, "finalizar").status_code, 200)
+        self.finalizar(operacion)
         r = self.accion(operacion, "calidad-final", {"resultado": "rechazado", "observaciones": motivo}, self.api)
         self.assertEqual(r.status_code, 201, r.data)
 
@@ -334,12 +351,15 @@ class EjecucionTests(EjecucionBase):
         self.assertEqual([(a["motivo"], a["rechazo"], a["usuario"]) for a in fila["reaperturas"]],
                          [("Repetir con 40 micras", "Micraje", "jefe")])
         self.extruir(extrusion, 30)
-        self.accion(extrusion, "finalizar")
+        self.finalizar(extrusion)
         # El rechazo atendido no vuelve a abrir la etapa ni cuenta como inspección.
         self.assertEqual((self.ver()["paso"], self.ver()["operaciones"][0]["calidad_final"]), ("calidad", None))
         self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "x"}, self.api).status_code, 400)
         self.assertEqual(self.accion(confeccion, "iniciar").status_code, 400)
         self.assertEqual(self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api).status_code, 201)
+        self.assertEqual(self.accion(confeccion, "iniciar").status_code, 400)
+        self.assertEqual(self.ver()["paso"], "entregar")
+        self.pasar(extrusion, 80)
         self.assertEqual(self.accion(confeccion, "iniciar").status_code, 200)
 
     def test_se_puede_reabrir_por_cada_rechazo(self):
@@ -355,7 +375,7 @@ class EjecucionTests(EjecucionBase):
         self.extruir(extrusion, 50)
         motivo = {"motivo": "Corregir"}
         self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.api).status_code, 400)
-        self.accion(extrusion, "finalizar")
+        self.finalizar(extrusion)
         self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.api).status_code, 400)
         self.accion(extrusion, "calidad-final", {"resultado": "observado", "observaciones": "Color"}, self.api)
         self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.api).status_code, 400)
@@ -382,7 +402,7 @@ class EjecucionTests(EjecucionBase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("OT-2", r.data["mensaje"])
         self.extruir(otra, 10)
-        self.accion(otra, "finalizar")
+        self.finalizar(otra)
         self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "Corregir"}, self.api).status_code, 200)
 
     def test_lectura_antes_de_la_ruta_y_bloqueo_comercial(self):
@@ -444,8 +464,9 @@ class AvanceUnidadesTests(EjecucionBase):
         orden = self.crear_orden("OT-3", 100, "kilo", None)
         extrusion, confeccion = self.en_proceso(orden)
         self.extruir(extrusion, 100)
-        self.accion(extrusion, "finalizar")
+        self.finalizar(extrusion)
         self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api)
+        self.pasar(extrusion, 100)
         self.accion(confeccion, "iniciar")
         datos = {"cantidad": "4000", "unidad_medida": "unidad"}
         self.assertEqual(self.accion(confeccion, "registrar-produccion", datos).status_code, 400)
