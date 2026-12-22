@@ -15,7 +15,8 @@ class AlmacenSerializer(serializers.ModelSerializer):
 class MateriaPrimaSerializer(serializers.ModelSerializer):
     class Meta:
         model = MateriaPrima
-        fields = "__all__"
+        # El costo se lee y se cambia solo en mezclado/materias-primas, con su propio permiso.
+        exclude = ["costo_kg"]
 class PinturaSerializer(serializers.ModelSerializer):
     class Meta:
         model = Pintura

@@ -40,6 +40,7 @@ const RevisionTecnicaPage = lazy(() => import("../../features/produccion/Revisio
 const OrdenesTrabajoPage = lazy(() => import("@/features/produccion/OrdenesTrabajoPage"));
 const EjecucionPage = lazy(() => import("@/features/produccion/ejecucion/EjecucionPage"));
 const LiberacionPage = lazy(() => import("@/features/produccion/liberacion/LiberacionPage"));
+const MaterialesPage = lazy(() => import("@/features/produccion/materiales/MaterialesPage"));
 const PedidosIdsPage = lazy(() => import("@/features/produccion/PedidosIdsPage"));
 const ColaProduccionPage = lazy(() => import("@/features/produccion/programacion/ColaProduccionPage"));
 const ProgramacionPage = lazy(() => import("@/features/produccion/programacion/ProgramacionPage"));
@@ -123,6 +124,10 @@ export const appRoutes: AppRoute[] = [
       {
         path: "/produccion/cola",
         element: <ColaProduccionPage />,
+      },
+      {
+        path: "/produccion/materiales",
+        element: <MaterialesPage />,
       },
       {
         path: "/produccion/liberacion",
