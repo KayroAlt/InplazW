@@ -358,7 +358,7 @@ class RevisionTecnicaServiceTests(TestCase):
         self.assertEqual(orden.numero_registro_lote, detalle.numero_registro_lote)
 
     def test_aceptacion_individual_de_ot_notifica_a_almacenes(self):
-        grupo_almacenes = Group.objects.create(name="Almacenes")
+        grupo_almacenes, _ = Group.objects.get_or_create(name="Almacenes")
         usuario_almacen = User.objects.create_user(
             username="revision-almacen", email="revision-almacen@example.test", password="test"
         )

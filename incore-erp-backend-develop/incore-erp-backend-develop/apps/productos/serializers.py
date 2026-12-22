@@ -149,8 +149,14 @@ class ProductoSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+        # La homologación solo cambia con `homologar_producto_de_orden`, que exige su permiso.
         read_only_fields = [
             "id",
+            "estado_homologacion",
+            "numero_homologacion",
+            "homologado_por",
+            "fecha_homologacion",
+            "observaciones_homologacion",
             "created_at",
             "updated_at",
         ]

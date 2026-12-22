@@ -54,6 +54,7 @@ class Producto(models.Model):
         db_table = "producto"
         verbose_name = "Producto"
         verbose_name_plural = "Productos"
+        permissions = [("homologar_producto", "Puede homologar productos")]
         ordering = ["codigo"]
 
     def __str__(self):

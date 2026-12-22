@@ -367,7 +367,8 @@ def _rutas_comerciales(detalle_ids: Iterable[int]) -> dict[int, list[str]]:
     if not ids:
         return {}
     detalles = PedidoDetalle.objects.filter(id__in=ids).select_related(
-        "producto_version", "especificacion_producto_solicitado_version",
+        "producto_version__especificacion_bolsa", "producto_version__especificacion_bobina",
+        "especificacion_producto_solicitado_version",
     )
     rutas: dict[int, list[str]] = {}
     for detalle in detalles:

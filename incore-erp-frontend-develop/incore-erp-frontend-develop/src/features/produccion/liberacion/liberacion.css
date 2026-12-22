@@ -1,0 +1,29 @@
+/* Aceptar y homologar. Usa las variables y clases de ../pedidos-ids, ../programacion y ../ejecucion. */
+
+.lib-rechazo {
+  margin-top: 8px;
+}
+
+.lib-ficha {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+}
+
+.lib-ficha dt {
+  font-size: 11px;
+  color: var(--pid-muted-2);
+}
+
+.lib-ficha dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pid-badge.rechazado {
+  color: var(--pid-red);
+  background: color-mix(in srgb, var(--pid-red) 14%, transparent);
+}

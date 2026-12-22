@@ -54,7 +54,7 @@ export function DetalleId({ id }: { id: number }) {
       {mensaje && (
         <div className={`pid-banner ${mensaje.tipo}`} role={mensaje.tipo === "error" ? "alert" : "status"}>{mensaje.texto}</div>
       )}
-      {d.bloqueo && <div className="pid-banner prg-banner-edit">Todavía no se puede iniciar. {d.bloqueo}</div>}
+      {d.bloqueo && <div className="pid-banner prg-banner-edit">Todavía no se puede iniciar. {d.bloqueo} <Link className="pid-link" to={`/produccion/liberacion?id=${id}`}>Aceptar y homologar</Link></div>}
       {d.sin_kg_objetivo && (
         <div className="pid-banner">El producto no tiene peso: el avance de las etapas en kg se muestra como «—» hasta que se cargue.</div>
       )}

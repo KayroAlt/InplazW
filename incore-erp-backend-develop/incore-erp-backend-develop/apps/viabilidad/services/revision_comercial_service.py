@@ -45,7 +45,10 @@ def _notificar_grupo_jefe_rechazo(orden, observaciones):
     for usuario in destinatarios:
         crear_notificacion_unica(
             usuario=usuario,
-            clave_evento=f"orden-produccion:{orden.id}:rechazada-comercial:jefe:{usuario.id}",
+            clave_evento=(
+                f"orden-produccion:{orden.id}:rechazada-comercial:jefe:{usuario.id}"
+                f":{orden.fecha_revision_comercial:%Y%m%d%H%M%S%f}"
+            ),
             tipo="orden_trabajo_rechazada_comercial",
             titulo="Orden de trabajo observada por Comercial",
             mensaje=(
@@ -133,4 +136,47 @@ def revisar_orden_produccion_comercial(
         "estado_revision_comercial": orden.estado_revision_comercial,
         "notificacion_almacenes_enviada": notificacion_almacenes,
         "notificacion_jefe_produccion_enviada": notificacion_jefe,
+    }
+
+
+@transaction.atomic
+def reenviar_revision_comercial(orden_produccion_id, usuario):
+    """Devuelve a Comercial una OT rechazada, cuando el Jefe de Producción ya la corrigió."""
+    orden = (
+        OrdenProduccion.objects.select_for_update(of=("self",))
+        .select_related("pedido_detalle__pedido__cuenta_comercial__ejecutivo_asignado")
+        .get(id=orden_produccion_id)
+    )
+    if orden.estado_revision_comercial != OrdenProduccion.EstadoRevisionComercial.RECHAZADA:
+        return {"exito": False, "mensaje": "Solo se reenvían órdenes rechazadas por Comercial."}
+    if orden.estado in (OrdenProduccion.Estado.CANCELADA, OrdenProduccion.Estado.COMPLETADA):
+        return {"exito": False, "mensaje": "La orden de trabajo ya está cancelada o completada."}
+
+    # El motivo del rechazo se conserva: Comercial lo ve al revisar de nuevo.
+    orden.estado_revision_comercial = OrdenProduccion.EstadoRevisionComercial.PENDIENTE
+    orden.save(update_fields=["estado_revision_comercial", "updated_at"])
+
+    ejecutivo = orden.pedido_detalle.pedido.cuenta_comercial.ejecutivo_asignado
+    if ejecutivo is not None and ejecutivo.is_active:
+        crear_notificacion_unica(
+            usuario=ejecutivo,
+            clave_evento=(
+                f"orden-produccion:{orden.id}:reenviada-comercial:{ejecutivo.id}"
+                f":{timezone.now():%Y%m%d%H%M%S%f}"
+            ),
+            tipo="orden_trabajo_revision_comercial",
+            titulo="Orden de trabajo corregida: revisar de nuevo",
+            mensaje=(
+                f"{usuario.get_full_name() or usuario.username} reenvió la orden {orden.numero} "
+                f"del pedido {orden.pedido_detalle.pedido.numero}. Revísela y acéptela o rechácela."
+            ),
+            prioridad="media",
+            entidad_tipo="orden_produccion",
+            entidad_id=orden.id,
+        )
+    return {
+        "exito": True,
+        "mensaje": f"La orden {orden.numero} volvió a Comercial para su revisión.",
+        "orden_produccion": orden.id,
+        "estado_revision_comercial": orden.estado_revision_comercial,
     }

@@ -495,7 +495,8 @@ def habilitar_pedido_produccion(pedido_id, usuario, observaciones=""):
     detalles_vigentes = list(
         pedido.detalles.filter(version_aceptada__vigente=True).select_related(
             "producto_version__producto",
-            "especificacion_producto_solicitado_version__producto_version_creado__producto",
+            "especificacion_producto_solicitado_version__especificacion_producto_solicitado"
+            "__producto_version_creado__producto",
         )
     )
     if not detalles_vigentes:
