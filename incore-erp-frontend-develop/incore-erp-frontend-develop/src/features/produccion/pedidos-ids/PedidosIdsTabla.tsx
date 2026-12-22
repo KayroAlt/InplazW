@@ -312,7 +312,7 @@ export function AvanceAreas({ id, producto, onPdf, canCrearRuta, creandoRuta, on
     <section className="pid-areas" aria-label={`Avance por áreas del ID ${id.numero}`}>
       <div className="pid-areas-head">
         <h3>Avance por áreas · ID {id.numero}</h3>
-        <span>Según registros de producción{material ? ` · ${material.toUpperCase()}` : ""}</span>
+        <span>Según registros de producción y entregas a Almacenes{material ? ` · ${material.toUpperCase()}` : ""}</span>
       </div>
       {id.fases.length === 0 ? (
         <p className="pid-filter-note">Ruta productiva aún sin definir. No hay avance por área para mostrar.</p>

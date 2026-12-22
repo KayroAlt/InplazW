@@ -1,7 +1,8 @@
 """
 API de la pantalla WIP: /api/v1/produccion/wip/
 
-Lectura: cualquier usuario autenticado. Entregar, recibir y devolver: Operador o Jefe de Producción.
+Lectura: cualquier usuario autenticado. Entregar, recibir, devolver y aclarar: Operador o Jefe de
+Producción. La última etapa entrega a Almacenes (NEPA) con las mismas acciones.
 """
 from datetime import date
 
@@ -14,6 +15,7 @@ from rest_framework.response import Response
 from apps.produccion.models import EntregaProduccion
 from apps.produccion.permisos import EjecucionProduccionPermission
 from apps.produccion.serializers import (
+    AclararDiferenciaInputSerializer,
     DevolverWipInputSerializer,
     EntregarWipInputSerializer,
     RecibirWipInputSerializer,
@@ -54,17 +56,25 @@ class WipViewSet(viewsets.ViewSet):
         return Response(consulta.entregas(request.user))
 
     @action(detail=False, methods=["get"])
+    def nepa(self, request):
+        """Producto terminado: por entregar a Almacenes, por recibir y diferencias por aclarar."""
+        return Response(consulta.nepa(request.user))
+
+    @action(detail=False, methods=["get"])
     def movimientos(self, request):
         estado = request.query_params.get("estado", "")
         if estado and estado not in EntregaProduccion.Estado.values:
             raise ValidationError({"estado": "Estado no válido."})
+        tipo = request.query_params.get("tipo", "")
+        if tipo and tipo not in consulta.TIPOS:
+            raise ValidationError({"tipo": "Tipo no válido."})
         try:
             pagina = max(int(request.query_params.get("pagina", 1)), 1)
         except ValueError:
             raise ValidationError({"pagina": "Debe ser un número."})
         return Response(consulta.movimientos(
             estado, _fecha(request, "desde"), _fecha(request, "hasta"),
-            request.query_params.get("busqueda", "").strip(), pagina,
+            request.query_params.get("busqueda", "").strip(), pagina, tipo,
         ))
 
     @action(detail=False, methods=["get"], url_path=r"kardex/(?P<orden_id>\d+)")
@@ -81,7 +91,7 @@ class WipViewSet(viewsets.ViewSet):
             lambda: svc.entregar(
                 request.user, datos["operacion"], datos["kg"], datos["calidad_por"], datos["observaciones"],
             ),
-            lambda e: f"{e.numero}: {e.kg} kg en tránsito a {svc.nombre_etapa(e.operacion_destino)}.",
+            lambda e: f"{e.numero}: {e.kg} kg en tránsito a {svc.nombre_destino(e)}.",
             status.HTTP_201_CREATED,
         )
 
@@ -90,7 +100,7 @@ class WipViewSet(viewsets.ViewSet):
         datos = _validar(RecibirWipInputSerializer, request)
         return self._ejecutar(
             lambda: svc.recibir(request.user, int(pk), datos["kg"], datos["motivo"]),
-            lambda e: f"{e.numero}: {e.kg_recibidos} kg recibidos en {svc.nombre_etapa(e.operacion_destino)}.",
+            lambda e: f"{e.numero}: {e.kg_recibidos} kg recibidos en {svc.nombre_destino(e)}.",
         )
 
     @action(detail=True, methods=["post"])
@@ -99,4 +109,13 @@ class WipViewSet(viewsets.ViewSet):
         return self._ejecutar(
             lambda: svc.devolver(request.user, int(pk), datos["motivo"]),
             lambda e: f"{e.numero}: los {e.kg} kg vuelven a {svc.nombre_etapa(e.operacion_origen)}.",
+        )
+
+    @action(detail=True, methods=["post"])
+    def aclarar(self, request, pk=None):
+        datos = _validar(AclararDiferenciaInputSerializer, request)
+        return self._ejecutar(
+            lambda: svc.aclarar_diferencia(request.user, int(pk), datos["resultado"], datos["nota"]),
+            lambda e: f"{e.numero}: {e.kg - e.kg_recibidos} kg "
+            + (f"vuelven a {svc.nombre_etapa(e.operacion_origen)}." if e.diferencia_estado == "retornada" else "dados de baja."),
         )

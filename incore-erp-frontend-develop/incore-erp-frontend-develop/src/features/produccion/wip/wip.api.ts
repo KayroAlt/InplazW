@@ -2,24 +2,27 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/api/api.config";
 import type { Respuesta } from "../ejecucion/ejecucion.types";
-import type { DatosEntrega, Entregas, FiltroMovimientos, KardexId, Movimientos } from "./wip.types";
+import type { DatosEntrega, Entregas, FiltroMovimientos, KardexId, Movimientos, NepaPendientes } from "./wip.types";
 
 const BASE = "/produccion/wip/";
 
 export const wipApi = {
   entregas: () => api.get<Entregas>(BASE),
+  nepa: () => api.get<NepaPendientes>(`${BASE}nepa/`),
   movimientos: (filtro: FiltroMovimientos) => api.get<Movimientos>(`${BASE}movimientos/`, { params: { ...filtro } }),
   kardex: (orden: number) => api.get<KardexId>(`${BASE}kardex/${orden}/`),
 
   entregar: (datos: DatosEntrega) => api.post<Respuesta>(`${BASE}entregar/`, datos),
   recibir: (id: number, kg: string, motivo: string) => api.post<Respuesta>(`${BASE}${id}/recibir/`, { kg, motivo }),
   devolver: (id: number, motivo: string) => api.post<Respuesta>(`${BASE}${id}/devolver/`, { motivo }),
+  aclarar: (id: number, resultado: "retornada" | "baja", nota: string) => api.post<Respuesta>(`${BASE}${id}/aclarar/`, { resultado, nota }),
 };
 
 // Bajo «produccion»: useAccionEjecucion refresca a la vez WIP y Ejecución.
 const KEY = ["produccion", "wip"] as const;
 
 export const useEntregas = () => useQuery({ queryKey: [...KEY, "entregas"], queryFn: wipApi.entregas, refetchInterval: 30_000 });
+export const useNepa = () => useQuery({ queryKey: [...KEY, "nepa"], queryFn: wipApi.nepa, refetchInterval: 30_000 });
 export const useMovimientos = (filtro: FiltroMovimientos) =>
   useQuery({ queryKey: [...KEY, "movimientos", filtro], queryFn: () => wipApi.movimientos(filtro), placeholderData: previo => previo });
 export const useKardexId = (orden: number | null) =>

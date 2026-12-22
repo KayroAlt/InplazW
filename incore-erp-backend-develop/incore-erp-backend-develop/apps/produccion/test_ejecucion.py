@@ -257,8 +257,11 @@ class EjecucionTests(EjecucionBase):
         self.assertTrue(r.data["orden_completada"])
         self.orden.refresh_from_db()
         self.assertEqual(self.orden.estado, "completada")
+        # Producción terminó, pero el ID se completa cuando Almacenes acepta el producto.
+        self.assertEqual((self.fases()[0]["avance"], self.ver()["paso"]), (66.67, "entregar"))
+        self.pasar(confeccion, 196)
         id_data, producto = self.fases()
-        self.assertEqual((id_data["avance"], id_data["unidades_terminadas"], producto["estado"]), (100.0, "10000.00", "finalizado"))
+        self.assertEqual((id_data["avance"], id_data["unidades_terminadas"], producto["estado"]), (100.0, "10000", "finalizado"))
         self.assertEqual(self.ver()["paso"], "completada")
         # Con otro ID sin empezar, el pedido sigue en curso: ni pendiente ni finalizado.
         self.crear_orden("OT-2", 100, "kilo", 100)
@@ -445,7 +448,7 @@ class AvanceUnidadesTests(EjecucionBase):
         self.assertEqual((fase["producido"], fase["avance"], fase["producido_kg"]), ("5000", 50.0, "100.00"))
         self.extruir(extrusion, 100)
         id_data, producto = self.fases()
-        self.assertEqual((id_data["fases"][0]["avance"], id_data["avance"]), (100.0, 50.0))
+        self.assertEqual((id_data["fases"][0]["avance"], id_data["avance"]), (100.0, 33.33))
         self.assertEqual(producto["fases"][0]["avance"], 100.0)
         self.assertEqual(self.ver()["fases"][0]["hecho_kg"], "200.00")
 
@@ -455,7 +458,7 @@ class AvanceUnidadesTests(EjecucionBase):
         self.assertEqual(self.fases(orden)[0]["fases"][0]["avance"], 0.0)
         self.extruir(extrusion, 30)
         id_data, producto = self.fases(orden)
-        self.assertEqual([(f["producido"], f["avance"]) for f in id_data["fases"]], [(None, None), ("0", 0.0)])
+        self.assertEqual([(f["producido"], f["avance"]) for f in id_data["fases"]], [(None, None), ("0", 0.0), ("0", 0.0)])
         self.assertIsNone(producto["fases"][0]["avance"])
         fase = self.ver(orden)["fases"][0]
         self.assertEqual((fase["hecho_kg"], fase["avance"]), ("30.00", None))
@@ -471,7 +474,7 @@ class AvanceUnidadesTests(EjecucionBase):
         datos = {"cantidad": "4000", "unidad_medida": "unidad"}
         self.assertEqual(self.accion(confeccion, "registrar-produccion", datos).status_code, 400)
         self.assertEqual(self.accion(confeccion, "registrar-produccion", {**datos, "peso_kg": "80"}).status_code, 200)
-        self.assertEqual([f["avance"] for f in self.fases(orden)[0]["fases"]], [100.0, 80.0])
+        self.assertEqual([f["avance"] for f in self.fases(orden)[0]["fases"]], [100.0, 80.0, 0.0])
 
 
 class MigracionRutasTests(TestCase):

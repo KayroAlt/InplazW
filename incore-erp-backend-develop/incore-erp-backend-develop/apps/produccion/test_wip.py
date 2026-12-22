@@ -50,9 +50,9 @@ class EntregasTests(WipBase):
         self.assertEqual(r.status_code, 200, r.data)
         extrusion, confeccion = (o["wip"] for o in self.ver()["operaciones"])
         self.assertEqual((extrusion["entregado"], extrusion["por_entregar"]), ("80.00", "120.00"))
-        self.assertEqual((confeccion["recibido"], confeccion["por_procesar"], confeccion["puede_entregar"]), ("80.00", "20.00", False))
-        # El avance no depende de las entregas: 100 % y 30 %.
-        self.assertEqual([f["avance"] for f in self.ver()["fases"]], [100.0, 30.0])
+        self.assertEqual((confeccion["recibido"], confeccion["por_procesar"], confeccion["puede_entregar"]), ("80.00", "20.00", True))
+        # El avance de las áreas no depende de las entregas entre ellas; Almacenes aún no aceptó nada.
+        self.assertEqual([f["avance"] for f in self.ver()["fases"]], [100.0, 30.0, 0.0])
 
     def test_llega_menos_y_exige_motivo(self):
         self.extruir(self.extrusion, 80)
@@ -133,8 +133,8 @@ class EntregasTests(WipBase):
         self.assertEqual(self.entregar(20).status_code, 400)
         self.assertEqual(self.lista()["listos"], [])
         self.aprobar(self.confeccion)
-        self.assertEqual(self.ver()["paso"], "completada")
-        self.assertEqual(self.entregar(5, self.confeccion).status_code, 400)
+        # Falta entregar el producto terminado a Almacenes: ver test_nepa.py.
+        self.assertEqual(self.ver()["paso"], "entregar")
 
     def test_permisos_y_filtros(self):
         self.extruir(self.extrusion, 80)

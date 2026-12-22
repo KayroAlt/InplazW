@@ -163,7 +163,7 @@ def registrar_calidad_final(produccion_operacion_id, usuario, resultado, observa
     return {
         "exito": True,
         "mensaje": (
-            "Calidad final aprobada. El ID quedó completado." if orden_completada
+            "Calidad final aprobada. El producto ya se puede entregar a Almacenes." if orden_completada
             else f"Calidad final registrada: {control.get_resultado_display().lower()}."
         ),
         "control_calidad": control.id,

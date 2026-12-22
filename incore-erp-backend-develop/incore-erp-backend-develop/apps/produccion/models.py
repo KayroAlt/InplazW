@@ -930,8 +930,8 @@ class DetalleTransferenciaProduccion(models.Model):
 
 class EntregaProduccion(models.Model):
     """
-    Kg que una etapa entrega a otra (transacción WIP). Puede ser parcial: la etapa que
-    recibe trabaja con lo confirmado sin esperar a que la anterior termine el ID.
+    Kg que una etapa entrega a otra (WIP) o, si es la última, a Almacenes (NEPA). Puede ser
+    parcial: quien recibe trabaja con lo confirmado sin esperar a que se termine el ID.
 
     en_transito → recibida, con los kg reales, o devuelta, y los kg vuelven al origen.
     """
@@ -941,9 +941,14 @@ class EntregaProduccion(models.Model):
         RECIBIDA = "recibida", "Recibida"
         DEVUELTA = "devuelta", "Devuelta"
 
+    class Diferencia(models.TextChoices):
+        PENDIENTE = "pendiente", "Por aclarar"
+        RETORNADA = "retornada", "Volvió a producción"
+        BAJA = "baja", "Dada de baja"
+
     numero = models.CharField(max_length=20,unique=True,)
     operacion_origen = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="entregas_emitidas",)
-    operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="entregas_recibidas",)
+    operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,null=True,blank=True,related_name="entregas_recibidas",help_text="Vacío: entrega de producto terminado a Almacenes (NEPA)")
     kg = models.DecimalField(max_digits=12,decimal_places=2,)
     estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.EN_TRANSITO,)
     calidad_por = models.CharField(max_length=150,blank=True,help_text="Quién dio el visto bueno de Calidad a esta entrega")
@@ -956,6 +961,11 @@ class EntregaProduccion(models.Model):
     cerrada_en = models.DateTimeField(null=True,blank=True,)
     motivo = models.CharField(max_length=255,blank=True,help_text="Motivo de la diferencia al recibir o de la devolución")
     es_apertura = models.BooleanField(default=False,help_text="Saldo de apertura de un ID que ya estaba en curso al activar el WIP")
+    # Solo en una NEPA que Almacenes recibió con menos kg.
+    diferencia_estado = models.CharField(max_length=20,choices=Diferencia.choices,blank=True,default="",)
+    diferencia_nota = models.CharField(max_length=255,blank=True,default="",)
+    diferencia_por = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,null=True,blank=True,related_name="diferencias_entrega_aclaradas",)
+    diferencia_en = models.DateTimeField(null=True,blank=True,)
 
     class Meta:
         db_table = "entrega_produccion"
@@ -968,6 +978,11 @@ class EntregaProduccion(models.Model):
                 condition=Q(estado="recibida",kg_recibidos__gt=0,kg_recibidos__lte=models.F("kg"))
                 | (~Q(estado="recibida") & Q(kg_recibidos__isnull=True)),
                 name="entrega_produccion_kg_recibidos",
+            ),
+            models.CheckConstraint(
+                condition=Q(diferencia_estado="")
+                | Q(operacion_destino__isnull=True,estado="recibida",kg_recibidos__lt=models.F("kg")),
+                name="entrega_produccion_diferencia",
             ),
         ]
 

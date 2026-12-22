@@ -2,6 +2,8 @@
 import type { IdBasico } from "../programacion/programacion.types";
 
 export type EstadoEntrega = "en_transito" | "recibida" | "devuelta";
+/** Kg que faltaron en una NEPA; vacío si no faltó nada. */
+export type EstadoDiferencia = "" | "pendiente" | "retornada" | "baja";
 
 /** Lo que una etapa tiene conforme y todavía no entregó. */
 export interface Listo {
@@ -9,7 +11,8 @@ export interface Listo {
   orden_produccion: { id: number; numero: string };
   origen: string;
   destino: string;
-  kg: string;
+  /** null solo hacia Almacenes, si el producto no tiene peso por unidad: se pesa al entregar. */
+  kg: string | null;
   /** false cuando la etapa ya tiene la calidad final aprobada. */
   requiere_visto_bueno: boolean;
 }
@@ -21,6 +24,8 @@ export interface Entrega {
   cliente: string;
   origen: string;
   destino: string;
+  /** Entrega de producto terminado a Almacenes. */
+  es_nepa: boolean;
   kg: string;
   kg_recibidos: string | null;
   kg_diferencia: string | null;
@@ -35,6 +40,10 @@ export interface Entrega {
   entregada_en: string;
   cerrada_por: string;
   cerrada_en: string | null;
+  diferencia_estado: EstadoDiferencia;
+  diferencia_label: string;
+  diferencia_nota: string;
+  diferencia_por: string;
 }
 
 export interface Entregas {
@@ -43,7 +52,25 @@ export interface Entregas {
   en_transito: Entrega[];
 }
 
+export interface ListoNepa extends Listo {
+  cliente: string;
+  producto: string;
+  pedido: string;
+  fecha_entrega: string | null;
+  kg_objetivo: string | null;
+  kg_aceptados: string;
+  kg_en_transito: string;
+}
+
+export interface NepaPendientes {
+  puede_ejecutar: boolean;
+  listos: ListoNepa[];
+  en_transito: Entrega[];
+  diferencias: Entrega[];
+}
+
 export interface FiltroMovimientos {
+  tipo?: "areas" | "nepa";
   estado?: EstadoEntrega;
   desde?: string;
   hasta?: string;
@@ -85,6 +112,8 @@ export interface AreaKardex {
 
 export interface KardexId extends IdBasico {
   areas: AreaKardex[];
+  /** Producto terminado aceptado; null si el ID no tiene ruta. */
+  almacenes: Pick<AreaKardex, "lineas"> & { aceptado: string; por_recibir: string; por_aclarar: string } | null;
 }
 
 export interface DatosEntrega {

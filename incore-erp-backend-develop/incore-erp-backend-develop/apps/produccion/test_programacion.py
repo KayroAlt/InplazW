@@ -357,7 +357,7 @@ class RutaComercialTests(ProgramacionBase):
             r = self.api.get(URL + "pendientes/", {"area": self.ext.id})
             fila = next(f for f in r.data if f["orden_produccion"]["numero"] == "OT-00016")
             self.assertEqual(fila["ruta_origen"], "comercial")
-            self.assertEqual([f["etapa"] for f in fila["fases"]], ["Extrusión", "Confección"])
+            self.assertEqual([f["etapa"] for f in fila["fases"]], ["Extrusión", "Confección", "Almacenes"])
             self.assertEqual(fila["fases"][0]["pendiente_kg"], "6500.00")
             self.assertEqual(fila["kg_libre"], "6500.00")
             self.assertEqual(self.crear([self.linea(self.o4, kg="3000")]).status_code, 201)

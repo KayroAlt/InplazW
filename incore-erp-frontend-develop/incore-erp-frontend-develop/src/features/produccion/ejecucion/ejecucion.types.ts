@@ -32,7 +32,13 @@ export interface Operacion {
   paso: PasoEtapa | null;
   /** Material que recibe y entrega. null en kg: hay registros sin peso, o no aplica a la etapa. */
   wip: {
-    destino: string | null;
+    /** Área que sigue o, en la última etapa, Almacenes. */
+    destino: string;
+    a_almacenes: boolean;
+    /** Kg que Almacenes aceptó y kg que faltaron al recibir, sin aclarar. */
+    aceptado: string;
+    por_aclarar: string;
+    falta_entregar: boolean;
     recibido: string | null;
     por_recibir: string;
     por_procesar: string | null;

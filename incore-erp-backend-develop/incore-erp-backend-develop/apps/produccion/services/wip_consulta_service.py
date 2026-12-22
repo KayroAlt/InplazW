@@ -1,4 +1,4 @@
-"""Lectura para la pantalla WIP: entregas pendientes, movimientos y kardex por ID."""
+"""Lectura para la pantalla WIP: entregas pendientes, NEPA, movimientos y kardex por ID."""
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
@@ -13,7 +13,9 @@ from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
 
 POR_PAGINA = 50
+TIPOS = ("areas", "nepa")
 Estado = EntregaProduccion.Estado
+Diferencia = EntregaProduccion.Diferencia
 
 
 def _entregas():
@@ -21,7 +23,7 @@ def _entregas():
         "operacion_origen__orden_ruta__orden_produccion__pedido_detalle__pedido__cuenta_comercial",
         "operacion_origen__ruta_operacion__ruta_paso",
         "operacion_destino__ruta_operacion__ruta_paso",
-        "entregada_por", "cerrada_por",
+        "entregada_por", "cerrada_por", "diferencia_por",
     )
 
 
@@ -35,7 +37,8 @@ def entrega_json(e: EntregaProduccion) -> dict:
         "orden_produccion": {"id": orden.id, "numero": orden.numero},
         "cliente": pedido.cuenta_comercial.razon_social if pedido and pedido.cuenta_comercial_id else "",
         "origen": wip.nombre_etapa(e.operacion_origen),
-        "destino": wip.nombre_etapa(e.operacion_destino),
+        "destino": wip.nombre_destino(e),
+        "es_nepa": e.operacion_destino_id is None,
         "kg": prog._q(e.kg),
         "kg_recibidos": prog._q(e.kg_recibidos),
         "kg_diferencia": prog._q(diferencia) if diferencia else None,
@@ -49,29 +52,67 @@ def entrega_json(e: EntregaProduccion) -> dict:
         "entregada_en": e.entregada_en,
         "cerrada_por": wip.nombre_usuario(e.cerrada_por),
         "cerrada_en": e.cerrada_en,
+        "diferencia_estado": e.diferencia_estado,
+        "diferencia_label": e.get_diferencia_estado_display(),
+        "diferencia_nota": e.diferencia_nota,
+        "diferencia_por": wip.nombre_usuario(e.diferencia_por),
     }
+
+
+def _listo_json(fila: dict, operacion: dict) -> dict:
+    return {
+        "operacion": operacion["id"],
+        "orden_produccion": fila["orden_produccion"],
+        "cliente": (fila["pedido"] or {}).get("cliente", ""),
+        "producto": (fila["producto"] or {}).get("nombre") or "",
+        "origen": operacion["etapa"],
+        "destino": operacion["wip"]["destino"],
+        "kg": operacion["wip"]["por_entregar"],
+        "requiere_visto_bueno": operacion["wip"]["requiere_visto_bueno"],
+    }
+
+
+def _en_transito(es_nepa: bool) -> list[dict]:
+    qs = _entregas().filter(estado=Estado.EN_TRANSITO, operacion_destino__isnull=es_nepa)
+    return [entrega_json(e) for e in qs.order_by("entregada_en", "id")]
 
 
 def entregas(usuario) -> dict:
     """Lo que cada etapa tiene listo para entregar y lo que está por recibir."""
+    return {
+        "puede_ejecutar": puede_ejecutar(usuario),
+        "listos": [
+            _listo_json(fila, operacion)
+            for fila in ejecucion.listar(usuario)["ids"]
+            for operacion in fila["operaciones"]
+            if operacion["wip"]["puede_entregar"] and not operacion["wip"]["a_almacenes"]
+        ],
+        "en_transito": _en_transito(es_nepa=False),
+    }
+
+
+def nepa(usuario) -> dict:
+    """Producto terminado de cada ID: por entregar, por recibir en Almacenes y por aclarar."""
     listos = []
     for fila in ejecucion.listar(usuario)["ids"]:
-        for operacion in fila["operaciones"]:
-            if operacion["wip"]["puede_entregar"]:
-                listos.append({
-                    "operacion": operacion["id"],
-                    "orden_produccion": fila["orden_produccion"],
-                    "cliente": (fila["pedido"] or {}).get("cliente", ""),
-                    "producto": (fila["producto"] or {}).get("nombre") or "",
-                    "origen": operacion["etapa"],
-                    "destino": operacion["wip"]["destino"],
-                    "kg": operacion["wip"]["por_entregar"],
-                    "requiere_visto_bueno": operacion["wip"]["requiere_visto_bueno"],
-                })
+        ultima = fila["operaciones"][-1] if fila["operaciones"] else None
+        if ultima and ultima["wip"]["puede_entregar"] and ultima["wip"]["falta_entregar"]:
+            listos.append({
+                **_listo_json(fila, ultima),
+                "pedido": (fila["pedido"] or {}).get("numero", ""),
+                "fecha_entrega": (fila["pedido"] or {}).get("fecha_entrega"),
+                "kg_objetivo": fila["kg_objetivo"],
+                "kg_aceptados": ultima["wip"]["aceptado"],
+                "kg_en_transito": ultima["wip"]["en_transito"],
+            })
+    # Primero lo que vence antes; sin fecha, al final.
+    listos.sort(key=lambda x: (x["fecha_entrega"] is None, x["fecha_entrega"] or "", x["orden_produccion"]["id"]))
+    diferencias = _entregas().filter(diferencia_estado=Diferencia.PENDIENTE).order_by("cerrada_en", "id")
     return {
         "puede_ejecutar": puede_ejecutar(usuario),
         "listos": listos,
-        "en_transito": [entrega_json(e) for e in _entregas().filter(estado=Estado.EN_TRANSITO).order_by("entregada_en", "id")],
+        "en_transito": _en_transito(es_nepa=True),
+        "diferencias": [entrega_json(e) for e in diferencias],
     }
 
 
@@ -79,8 +120,10 @@ def _inicio(dia: date) -> datetime:
     return timezone.make_aware(datetime.combine(dia, time.min))
 
 
-def movimientos(estado="", desde: date | None = None, hasta: date | None = None, busqueda="", pagina=1) -> dict:
+def movimientos(estado="", desde: date | None = None, hasta: date | None = None, busqueda="", pagina=1, tipo="") -> dict:
     qs = _entregas()
+    if tipo:
+        qs = qs.filter(operacion_destino__isnull=tipo == "nepa")
     if estado:
         qs = qs.filter(estado=estado)
     if desde:
@@ -124,6 +167,27 @@ def _lineas(operacion, saldo: wip.SaldoEtapa, ratio) -> list[dict]:
         filas.append((e.entregada_en, "Saldo de apertura" if e.es_apertura else "Entrega", e.numero, e.kg, -1, e.observaciones))
         if e.estado == Estado.DEVUELTA:
             filas.append((e.cerrada_en, "Devolución", e.numero, e.kg, 1, e.motivo))
+        if e.diferencia_estado == Diferencia.RETORNADA:
+            filas.append((e.diferencia_en, "Diferencia devuelta", e.numero, e.kg - e.kg_recibidos, 1, e.diferencia_nota))
+    return _con_saldo(filas)
+
+
+def _almacenes(operacion, saldo: wip.SaldoEtapa) -> dict:
+    """Producto terminado que Almacenes aceptó del ID."""
+    lineas = _con_saldo([
+        (e.cerrada_en, "Saldo de apertura" if e.es_apertura else "Recepción", e.numero, e.kg_recibidos, 1, e.motivo)
+        for e in operacion.entregas_emitidas.all() if e.estado == Estado.RECIBIDA and e.operacion_destino_id is None
+    ])
+    return {
+        "aceptado": prog._q(saldo.aceptado),
+        "por_recibir": prog._q(saldo.en_transito),
+        "por_aclarar": prog._q(saldo.por_aclarar),
+        "lineas": lineas,
+    }
+
+
+def _con_saldo(filas) -> list[dict]:
+    """Líneas de kardex en orden de fecha con su saldo acumulado."""
     filas.sort(key=lambda f: f[0])
     acumulado, salida = wip.CERO, []
     for fecha, tipo, referencia, kg, signo, nota in filas:
@@ -145,7 +209,7 @@ def kardex(orden_id: int) -> dict | None:
     if orden is None:
         return None
     ruta = next(iter(orden.rutas.all()), None)
-    areas = []
+    areas, almacenes = [], None
     for i, operacion in enumerate(ruta.operaciones.all() if ruta else []):
         saldo = wip.saldo_etapa(operacion, i == 0, ctx.ratio_kg)
         lineas = _lineas(operacion, saldo, ctx.ratio_kg)
@@ -163,4 +227,5 @@ def kardex(orden_id: int) -> dict | None:
             "saldo": lineas[-1]["saldo"] if lineas else "0.00",
             "lineas": lineas,
         })
-    return {**ctx.json_basico(), "areas": areas}
+        almacenes = _almacenes(operacion, saldo)  # Queda el de la última etapa.
+    return {**ctx.json_basico(), "areas": areas, "almacenes": almacenes}

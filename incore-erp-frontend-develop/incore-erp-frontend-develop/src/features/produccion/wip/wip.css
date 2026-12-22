@@ -1,0 +1,44 @@
+/* WIP y NEPA. Usa las variables de ../pedidos-ids. */
+
+.wip-aceptado {
+  display: grid;
+  gap: 4px;
+  min-width: 180px;
+}
+
+.wip-aceptado small {
+  color: var(--pid-muted-2);
+}
+
+.wip-opciones {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wip-opciones legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.wip-opciones label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--pid-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.wip-opciones label:has(input:checked) {
+  border-color: var(--pid-blue);
+}
+
+.wip-opciones small {
+  display: block;
+  color: var(--pid-muted-2);
+}

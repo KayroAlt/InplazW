@@ -1,10 +1,12 @@
 """
-WIP: kg que cada etapa produce, entrega y recibe.
+WIP: kg que cada etapa produce, entrega y recibe. La última etapa entrega a Almacenes (NEPA).
 
 Reglas aún por confirmar con la planta, reunidas aquí para cambiarlas en un solo lugar:
 - `destino_de`: el material pasa directo a la etapa siguiente, sin custodia de Almacenes.
 - `EXIGE_VISTO_BUENO`: cada entrega lleva el nombre de quien la aprobó por Calidad, salvo
   que la etapa ya tenga la calidad final aprobada.
+- NEPA: siempre en kg y por partes. Si Almacenes recibe menos, la diferencia queda por aclarar
+  (`aclarar_diferencia`); si rechaza, los kg vuelven a la última etapa.
 """
 from __future__ import annotations
 
@@ -28,8 +30,10 @@ from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 CERO = Decimal("0")
 CENTESIMA = Decimal("0.01")
 EXIGE_VISTO_BUENO = True
+ALMACENES = "Almacenes"
 
 Estado = EntregaProduccion.Estado
+Diferencia = EntregaProduccion.Diferencia
 EstadoEtapa = ProduccionOperacion.Estado
 
 
@@ -44,6 +48,10 @@ class WipError(ValueError):
 def nombre_etapa(operacion) -> str:
     paso = operacion.ruta_operacion.ruta_paso.nombre
     return prog.NOMBRES_FASE.get(_fase_key(paso), paso)
+
+
+def nombre_destino(entrega: EntregaProduccion) -> str:
+    return nombre_etapa(entrega.operacion_destino) if entrega.operacion_destino_id else ALMACENES
 
 
 def nombre_usuario(usuario) -> str:
@@ -82,6 +90,9 @@ class SaldoEtapa:
     por_recibir: Decimal
     entregado: Decimal
     en_transito: Decimal
+    aceptado: Decimal
+    """Kg que recibió Almacenes; solo en la última etapa."""
+    por_aclarar: Decimal
 
     @property
     def por_entregar(self) -> Decimal | None:
@@ -97,6 +108,11 @@ class SaldoEtapa:
         return self.recibido - self.producido - self.merma
 
 
+def kg_entregados(entrega: EntregaProduccion) -> Decimal:
+    """Kg que salieron de la etapa: lo que faltó al recibir y volvió a producción no cuenta."""
+    return entrega.kg_recibidos if entrega.diferencia_estado == Diferencia.RETORNADA else entrega.kg
+
+
 def saldo_etapa(operacion, es_primera: bool, ratio: Decimal | None) -> SaldoEtapa:
     no_conforme = MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
     mermas = list(operacion.mermas.all())
@@ -109,8 +125,30 @@ def saldo_etapa(operacion, es_primera: bool, ratio: Decimal | None) -> SaldoEtap
         merma=_sumar([m for m in mermas if m.clasificacion != no_conforme], ratio),
         recibido=sum((e.kg_recibidos for e in recibidas if e.estado == Estado.RECIBIDA), CERO),
         por_recibir=sum((e.kg for e in recibidas if e.estado == Estado.EN_TRANSITO), CERO),
-        entregado=sum((e.kg for e in emitidas if e.estado == Estado.RECIBIDA), CERO),
+        entregado=sum((kg_entregados(e) for e in emitidas if e.estado == Estado.RECIBIDA), CERO),
         en_transito=sum((e.kg for e in emitidas if e.estado == Estado.EN_TRANSITO), CERO),
+        aceptado=sum(
+            (e.kg_recibidos for e in emitidas if e.estado == Estado.RECIBIDA and e.operacion_destino_id is None), CERO,
+        ),
+        por_aclarar=sum((e.kg - e.kg_recibidos for e in emitidas if e.diferencia_estado == Diferencia.PENDIENTE), CERO),
+    )
+
+
+def falta_entregar_a_almacenes(orden, saldo: SaldoEtapa) -> bool:
+    """La última etapa todavía tiene, o puede llegar a tener, kg por entregar."""
+    if orden.estado != OrdenProduccion.Estado.COMPLETADA:
+        return True
+    if saldo.por_entregar is None:
+        # Sin peso por unidad no se sabe cuánto queda: basta una entrega con el ID terminado.
+        return saldo.aceptado + saldo.en_transito <= 0
+    return saldo.por_entregar > 0
+
+
+def nepa_cerrada(orden, saldo: SaldoEtapa) -> bool:
+    """Almacenes aceptó todo lo que el ID produjo y no queda nada por aclarar."""
+    return (
+        saldo.aceptado > 0 and saldo.en_transito <= 0 and saldo.por_aclarar <= 0
+        and not falta_entregar_a_almacenes(orden, saldo)
     )
 
 
@@ -119,7 +157,7 @@ def _ruta(operacion):
 
 
 def destino_de(operacion) -> ProduccionOperacion | None:
-    """Etapa que recibe lo que produce `operacion`; None si es la última."""
+    """Etapa que recibe lo que produce `operacion`; None si es la última y entrega a Almacenes."""
     return _ruta(operacion).filter(numero_operacion__gt=operacion.numero_operacion).order_by("numero_operacion").first()
 
 
@@ -178,13 +216,13 @@ def _bloquear_orden(**filtro) -> OrdenProduccion:
     return OrdenProduccion.objects.select_for_update(of=("self",)).get(**filtro)
 
 
-def _siguiente_numero() -> str:
+def _siguiente_numero(es_nepa: bool) -> str:
     secuencia, _ = SecuenciaOrdenProduccion.objects.select_for_update().get_or_create(
-        clave="entrega_wip", defaults={"ultimo_numero": 0},
+        clave="entrega_nepa" if es_nepa else "entrega_wip", defaults={"ultimo_numero": 0},
     )
     secuencia.ultimo_numero += 1
     secuencia.save(update_fields=["ultimo_numero"])
-    return f"WIP-{secuencia.ultimo_numero:05d}"
+    return f"{'NEPA' if es_nepa else 'WIP'}-{secuencia.ultimo_numero:05d}"
 
 
 @transaction.atomic
@@ -194,12 +232,14 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
     except OrdenProduccion.DoesNotExist:
         raise WipError("La etapa no existe.") from None
     operacion = ProduccionOperacion.objects.select_related("ruta_operacion__ruta_paso").get(id=operacion_id)
-    if orden.estado != OrdenProduccion.Estado.EN_PROCESO:
-        raise WipError("La orden de trabajo no está en proceso.")
     destino = destino_de(operacion)
-    if destino is None:
-        raise WipError("Es la última etapa: no tiene otra área a la que entregar.")
-    if destino.estado == EstadoEtapa.COMPLETADA:
+    es_nepa = destino is None
+    # La OT se completa con la calidad final de la última etapa, antes de entregar a Almacenes.
+    if orden.estado != OrdenProduccion.Estado.EN_PROCESO and not (
+        es_nepa and orden.estado == OrdenProduccion.Estado.COMPLETADA
+    ):
+        raise WipError("La orden de trabajo no está en proceso.")
+    if destino and destino.estado == EstadoEtapa.COMPLETADA:
         raise WipError(f"{nombre_etapa(destino)} ya terminó y no recibe más material.")
 
     control = control_final(operacion)
@@ -213,23 +253,28 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
 
     ctx = prog.indice_cartera().get(orden.id)
     disponible = saldo_etapa(operacion, _anterior(operacion) is None, ctx.ratio_kg if ctx else None).por_entregar
-    if disponible is None:
+    # Sin peso por unidad, a Almacenes se entregan los kg que marque la balanza.
+    if disponible is None and not es_nepa:
         raise WipError("Hay registros en unidades sin peso: no se conocen los kg disponibles.")
-    if kg > disponible:
+    if disponible is not None and kg > disponible:
         raise WipError(f"Solo hay {prog._q(disponible)} kg listos para entregar.")
 
     return EntregaProduccion.objects.create(
-        numero=_siguiente_numero(), operacion_origen=operacion, operacion_destino=destino, kg=kg,
+        numero=_siguiente_numero(es_nepa), operacion_origen=operacion, operacion_destino=destino, kg=kg,
         calidad_por=calidad_por, observaciones=observaciones, entregada_por=usuario,
     )
 
 
-def _entrega_en_transito(entrega_id: int) -> EntregaProduccion:
+def _bloquear_entrega(entrega_id: int) -> EntregaProduccion:
     try:
         _bloquear_orden(rutas__operaciones__entregas_emitidas=entrega_id)
     except OrdenProduccion.DoesNotExist:
         raise WipError("La entrega no existe.") from None
-    entrega = EntregaProduccion.objects.get(id=entrega_id)
+    return EntregaProduccion.objects.get(id=entrega_id)
+
+
+def _entrega_en_transito(entrega_id: int) -> EntregaProduccion:
+    entrega = _bloquear_entrega(entrega_id)
     if entrega.estado != Estado.EN_TRANSITO:
         raise WipError(f"La entrega {entrega.numero} ya está {entrega.get_estado_display().lower()}.")
     return entrega
@@ -241,7 +286,7 @@ def _cerrar(entrega, usuario, estado, motivo, kg_recibidos=None) -> EntregaProdu
     entrega.motivo = motivo
     entrega.cerrada_por = usuario
     entrega.cerrada_en = timezone.now()
-    entrega.save(update_fields=["estado", "kg_recibidos", "motivo", "cerrada_por", "cerrada_en"])
+    entrega.save(update_fields=["estado", "kg_recibidos", "motivo", "cerrada_por", "cerrada_en", "diferencia_estado"])
     return entrega
 
 
@@ -250,11 +295,32 @@ def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "") -> EntregaP
     entrega = _entrega_en_transito(entrega_id)
     if kg > entrega.kg:
         raise WipError(f"Se entregaron {prog._q(entrega.kg)} kg: no se puede recibir más. Si llegó de más, devuelva la entrega.")
-    if kg < entrega.kg and not motivo:
+    falta = kg < entrega.kg
+    if falta and not motivo:
         raise WipError("Indique por qué llegaron menos kg.")
-    return _cerrar(entrega, usuario, Estado.RECIBIDA, motivo if kg < entrega.kg else "", kg)
+    if entrega.operacion_destino_id is None:
+        control = control_final(entrega.operacion_origen)
+        if control is not None and control.resultado != ControlCalidad.Resultado.APROBADO:
+            raise WipError("Calidad no aprobó el producto después de esta entrega: rechácela para que vuelva a producción.")
+        if falta:
+            entrega.diferencia_estado = Diferencia.PENDIENTE
+    return _cerrar(entrega, usuario, Estado.RECIBIDA, motivo if falta else "", kg)
 
 
 @transaction.atomic
 def devolver(usuario, entrega_id: int, motivo: str) -> EntregaProduccion:
     return _cerrar(_entrega_en_transito(entrega_id), usuario, Estado.DEVUELTA, motivo)
+
+
+@transaction.atomic
+def aclarar_diferencia(usuario, entrega_id: int, resultado: str, nota: str) -> EntregaProduccion:
+    """Cierra los kg que faltaron en una NEPA: vuelven a la última etapa o se dan de baja."""
+    entrega = _bloquear_entrega(entrega_id)
+    if entrega.diferencia_estado != Diferencia.PENDIENTE:
+        raise WipError(f"La entrega {entrega.numero} no tiene una diferencia por aclarar.")
+    entrega.diferencia_estado = resultado
+    entrega.diferencia_nota = nota
+    entrega.diferencia_por = usuario
+    entrega.diferencia_en = timezone.now()
+    entrega.save(update_fields=["diferencia_estado", "diferencia_nota", "diferencia_por", "diferencia_en"])
+    return entrega

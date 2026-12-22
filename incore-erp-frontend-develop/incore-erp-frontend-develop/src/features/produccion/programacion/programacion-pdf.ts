@@ -268,7 +268,7 @@ export function construirPdfAvance(l: IdBasico, consulta: string): DocumentoPdf 
   );
   pdf.subtitulo("Resumen comercial");
   pdf.linea(`Importe esperado: ${l.importe_bs ? fmtBs(l.importe_bs) : "Sin precio en la cotización"}`);
-  pdf.nota("Avance integral: promedio del avance de las etapas de la ruta. Cumplimiento PT: producto terminado aceptado sobre el objetivo.");
+  pdf.nota("Avance integral: promedio del avance de las etapas de la ruta y de lo aceptado por Almacenes. Cumplimiento PT: producto terminado aceptado sobre el objetivo.");
   pdf.pie(`Generado ${ahora()}`);
   return pdf;
 }
