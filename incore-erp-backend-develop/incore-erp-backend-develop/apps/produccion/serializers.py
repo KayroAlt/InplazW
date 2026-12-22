@@ -104,6 +104,19 @@ class CalidadFinalInputSerializer(serializers.Serializer):
         return attrs
 
 
+class HomologarProductoSerializer(serializers.Serializer):
+    decision = serializers.ChoiceField(choices=["homologar", "rechazar"])
+    numero = serializers.CharField(required=False, allow_blank=True, default="", max_length=50)
+    observaciones = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        if attrs["decision"] == "homologar" and not attrs["numero"]:
+            raise serializers.ValidationError({"numero": "Indique el número de homologación."})
+        if attrs["decision"] == "rechazar" and not attrs["observaciones"]:
+            raise serializers.ValidationError({"observaciones": "Indique el motivo del rechazo."})
+        return attrs
+
+
 class OrdenProduccionSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):

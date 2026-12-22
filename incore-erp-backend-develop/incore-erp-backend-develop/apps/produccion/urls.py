@@ -22,6 +22,7 @@ from apps.produccion.views import (
     ResultadoProduccionViewSet,
 )
 from apps.produccion.ejecucion_views import EjecucionViewSet
+from apps.produccion.liberacion_views import LiberacionViewSet
 from apps.produccion.programacion_views import CronogramaViewSet
 from apps.produccion.revision_tecnica_views import (
     RevisionTecnicaOfertaViewSet,
@@ -52,5 +53,6 @@ router.register(r"revision-tecnica-productos", RevisionTecnicaProductoViewSet, b
 router.register(r"cronogramas", CronogramaViewSet, basename="cronograma")
 # Ejecución: lectura de rutas, etapas y registros por ID.
 router.register(r"ejecucion", EjecucionViewSet, basename="ejecucion")
+router.register(r"liberacion", LiberacionViewSet, basename="liberacion")
 
 urlpatterns = router.urls

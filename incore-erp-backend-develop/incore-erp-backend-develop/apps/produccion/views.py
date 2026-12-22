@@ -59,6 +59,7 @@ from apps.produccion.serializers import (
     RegistrarMermaInputSerializer,
     RegistrarScrapInputSerializer,
     CalidadFinalInputSerializer,
+    HomologarProductoSerializer,
     ParametrosExtrusionOTSerializer,
     ParametrosFlexografiaOTSerializer,
     ParametrosConfeccionOTSerializer,
@@ -104,7 +105,9 @@ from apps.viabilidad.services.produccion_service import (
 from apps.produccion.services.orden_produccion_service import (
     completar_orden_produccion,
 )
+from apps.produccion.services.liberacion_service import homologar_producto_de_orden
 from apps.viabilidad.services.revision_comercial_service import (
+    reenviar_revision_comercial,
     revisar_orden_produccion_comercial,
 )
 
@@ -424,6 +427,31 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
         if resultado.get("exito"):
             return Response(resultado, status=status.HTTP_200_OK)
         return Response(resultado, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(
+        detail=True, methods=["post"], url_path="reenviar-revision-comercial",
+        permission_classes=[IsAuthenticated, GestionProduccionPermission])
+    def reenviar_revision_comercial(self, request, pk=None):
+        """El Jefe de Producción devuelve a Comercial una OT rechazada y ya corregida."""
+        resultado = reenviar_revision_comercial(self.get_object().id, request.user)
+        return Response(
+            resultado,
+            status=status.HTTP_200_OK if resultado["exito"] else status.HTTP_400_BAD_REQUEST,
+        )
+
+    @action(detail=True, methods=["post"])
+    def homologar(self, request, pk=None):
+        """Almacenes homologa o rechaza el producto de una OT aceptada por Comercial."""
+        if not request.user.has_perm("productos.homologar_producto"):
+            raise PermissionDenied("Solo Almacenes puede homologar productos.")
+        entrada = HomologarProductoSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        resultado = homologar_producto_de_orden(self.get_object().id, request.user, **entrada.validated_data)
+        return Response(
+            resultado,
+            status=status.HTTP_200_OK if resultado["exito"] else status.HTTP_400_BAD_REQUEST,
+        )
+
     @action(
         detail=True, methods=["post"], url_path="crear-ruta",
         permission_classes=[IsAuthenticated, GestionProduccionPermission])

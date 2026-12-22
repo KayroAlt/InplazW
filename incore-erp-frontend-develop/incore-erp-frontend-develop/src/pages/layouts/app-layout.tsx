@@ -35,6 +35,8 @@ export function AppLayout() {
     if (!notification.read) markRead.mutate(Number(notification.id));
     if (notification.entityType === "revision_tecnica" && notification.entityId) {
       navigate(`/produccion/revisiones-tecnicas?revision=${notification.entityId}`);
+    } else if (notification.entityType === "orden_produccion" && notification.entityId) {
+      navigate(`/produccion/liberacion?id=${notification.entityId}`);
     } else if (
       notification.entityType === "pedido" &&
       notification.entityId &&
