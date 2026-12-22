@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from django.db import models
+from django.db.models import Q
 from django.conf import settings
 # Create your models here.
 class Almacen(models.Model):
@@ -24,11 +27,27 @@ class MateriaPrima(models.Model):
     unidad_medida = models.CharField(max_length=30)
     descripcion = models.TextField(blank=True)
     activo = models.BooleanField(default=True)
+    # Ficha del Excel de materias primas. La categoría clasifica para el sufijo R/MB de las mezclas.
+    categoria = models.CharField(max_length=60, blank=True, default="")
+    subcategoria = models.CharField(max_length=60, blank=True, default="")
+    color = models.CharField(max_length=60, blank=True, default="")
+    marca = models.CharField(max_length=100, blank=True, default="")
+    proveedor = models.CharField(max_length=150, blank=True, default="")
+    unidad_compra = models.CharField(max_length=30, blank=True, default="")
+    unidad_venta = models.CharField(max_length=30, blank=True, default="")
+    granel = models.CharField(max_length=30, blank=True, default="")
+    # Referencias del catálogo: no son existencias ni las mueve Mezclado.
+    cantidad_referencia = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    inventario_minimo = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    inventario_maximo = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    # Bs por kg. Vacío mientras no se conozca; solo lo cambia quien tiene `cambiar_costo_materiaprima`.
+    costo_kg = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
 
     class Meta:
         db_table = "materia_prima"
         verbose_name = "Materia prima"
         verbose_name_plural = "Materias primas"
+        permissions = [("cambiar_costo_materiaprima", "Puede cambiar el costo de las materias primas")]
 
     def __str__(self):
         return f"{self.codigo} - {self.nombre}"
@@ -137,3 +156,163 @@ class Tesa(models.Model):
 
     def __str__(self):
         return f"{self.codigo} - {self.nombre}"
+
+
+class Mezcla(models.Model):
+    """Fórmula reutilizable: materias primas en porcentajes que suman 100."""
+
+    codigo = models.CharField(max_length=20, unique=True)
+    nombre = models.CharField(max_length=150)
+    activo = models.BooleanField(default=True)
+    # Sube cuando cambia la composición; las órdenes guardan la suya.
+    version = models.PositiveIntegerField(default=1)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="mezclas_creadas")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "mezcla"
+        verbose_name = "Mezcla"
+        verbose_name_plural = "Mezclas"
+        ordering = ["codigo"]
+
+    def __str__(self):
+        return f"{self.codigo} - {self.nombre}"
+
+
+class MezclaComponente(models.Model):
+    mezcla = models.ForeignKey(Mezcla, on_delete=models.CASCADE, related_name="componentes")
+    materia_prima = models.ForeignKey(MateriaPrima, on_delete=models.PROTECT, related_name="mezclas")
+    porcentaje = models.DecimalField(max_digits=6, decimal_places=3)
+    posicion = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = "mezcla_componente"
+        ordering = ["posicion", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["mezcla", "materia_prima"], name="mezcla_componente_unico"),
+            models.CheckConstraint(condition=Q(porcentaje__gt=0, porcentaje__lte=100), name="mezcla_porcentaje_valido"),
+        ]
+
+
+class MezclaDeOrden(models.Model):
+    """Mezcla elegida para abastecer un ID (OrdenProduccion) en Extrusión."""
+
+    orden_produccion = models.OneToOneField("produccion.OrdenProduccion", on_delete=models.CASCADE, related_name="mezcla_asignada")
+    mezcla = models.ForeignKey(Mezcla, on_delete=models.PROTECT, related_name="ordenes_asignadas")
+    asignado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "mezcla_de_orden"
+
+
+class OrdenMezclado(models.Model):
+    """Orden de preparada: kg de una mezcla para una fecha, divididos en cargas de hasta 250 kg."""
+
+    numero = models.CharField(max_length=20, unique=True)
+    mezcla = models.ForeignKey(Mezcla, on_delete=models.PROTECT, related_name="ordenes")
+    # Copia de la fórmula al crear la orden, junto con `materiales`.
+    mezcla_nombre = models.CharField(max_length=180)
+    mezcla_version = models.PositiveIntegerField()
+    kg_previstos = models.DecimalField(max_digits=12, decimal_places=3)
+    fecha_programada = models.DateField()
+    observaciones = models.CharField(max_length=255, blank=True, default="")
+    motivo_anulacion = models.CharField(max_length=255, blank=True, default="")
+    anulado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="ordenes_mezclado")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "orden_mezclado"
+        verbose_name = "Orden de preparada"
+        verbose_name_plural = "Órdenes de preparada"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return self.numero
+
+
+class OrdenMezcladoMaterial(models.Model):
+    orden = models.ForeignKey(OrdenMezclado, on_delete=models.CASCADE, related_name="materiales")
+    materia_prima = models.ForeignKey(MateriaPrima, on_delete=models.PROTECT, related_name="ordenes_mezclado")
+    porcentaje = models.DecimalField(max_digits=6, decimal_places=3)
+    posicion = models.PositiveSmallIntegerField(default=0)
+    # Costo vigente al crear la orden. Si no había, lo completa el primer costo que se registre.
+    costo_kg = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+
+    class Meta:
+        db_table = "orden_mezclado_material"
+        ordering = ["posicion", "id"]
+
+
+class Preparada(models.Model):
+    """Una carga de la mezcladora."""
+
+    CAPACIDAD_KG = Decimal("250")
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        FINALIZADA = "finalizada", "Finalizada"
+        ANULADA = "anulada", "Anulada"
+
+    orden = models.ForeignKey(OrdenMezclado, on_delete=models.CASCADE, related_name="preparadas")
+    numero = models.PositiveSmallIntegerField()
+    kg_previstos = models.DecimalField(max_digits=12, decimal_places=3)
+    kg_reales = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
+    alistados = models.ManyToManyField(OrdenMezcladoMaterial, blank=True, related_name="+", db_table="preparada_alistado")
+    observaciones = models.CharField(max_length=255, blank=True, default="")
+    finalizada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="preparadas_finalizadas")
+    finalizada_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "preparada"
+        ordering = ["orden_id", "numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["orden", "numero"], name="preparada_numero_unico"),
+            models.CheckConstraint(condition=Q(kg_previstos__gt=0, kg_previstos__lte=250), name="preparada_carga_maxima"),
+            models.CheckConstraint(
+                condition=Q(kg_reales__isnull=True) | Q(kg_reales__gt=0, kg_reales__lte=250),
+                name="preparada_peso_maximo",
+            ),
+        ]
+
+    @property
+    def codigo(self):
+        return f"{self.orden.numero}-{self.numero}"
+
+
+class MovimientoMezcla(models.Model):
+    """Kardex de mezclas. Los importes se calculan al leerlo, en orden de registro."""
+
+    class Tipo(models.TextChoices):
+        ENTRADA = "entrada", "Ingreso · mezcla preparada"
+        SALIDA = "salida", "Salida · entrega a ID"
+        ANULACION = "anulacion", "Ingreso · salida anulada"
+
+    mezcla = models.ForeignKey(Mezcla, on_delete=models.PROTECT, related_name="movimientos")
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    referencia = models.CharField(max_length=30)
+    kg = models.DecimalField(max_digits=12, decimal_places=3)
+    preparada = models.OneToOneField(Preparada, on_delete=models.PROTECT, null=True, blank=True, related_name="movimiento")
+    orden_produccion = models.ForeignKey("produccion.OrdenProduccion", on_delete=models.PROTECT, null=True, blank=True, related_name="movimientos_mezcla")
+    anula = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True, related_name="anulacion")
+    observaciones = models.CharField(max_length=255, blank=True, default="")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="movimientos_mezcla")
+    fecha = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "movimiento_mezcla"
+        verbose_name = "Movimiento de mezcla"
+        verbose_name_plural = "Movimientos de mezcla"
+        ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(kg__gt=0), name="movimiento_mezcla_kg_positivo"),
+            models.CheckConstraint(
+                condition=Q(tipo="entrada", preparada__isnull=False, orden_produccion__isnull=True, anula__isnull=True)
+                | Q(tipo="salida", preparada__isnull=True, orden_produccion__isnull=False, anula__isnull=True)
+                | Q(tipo="anulacion", preparada__isnull=True, orden_produccion__isnull=False, anula__isnull=False),
+                name="movimiento_mezcla_origen",
+            ),
+        ]

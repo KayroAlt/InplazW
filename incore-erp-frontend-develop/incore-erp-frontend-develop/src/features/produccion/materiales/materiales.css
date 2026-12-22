@@ -1,0 +1,166 @@
+/* Materiales y mezclas. Usa las variables y clases de ../pedidos-ids, ../programacion y ../ejecucion. */
+
+.mat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.mat-bloque {
+  margin-top: 12px;
+}
+
+.mat-falta {
+  color: var(--pid-yellow);
+  font-weight: 600;
+}
+
+.mat-form {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.mat-form > .eje-campo,
+.mat-form > .pid-banner,
+.mat-form > table {
+  width: 100%;
+}
+
+.mat-form p {
+  margin: 0;
+}
+
+/* .pid-modal .pid-input es angosto y alineado a la derecha; aquí son textos. */
+.pid-modal .mat-form .eje-campo .pid-input {
+  width: 100%;
+  text-align: left;
+}
+
+.mat-formula .pid-select {
+  width: 100%;
+}
+
+.mat-errores {
+  max-height: 160px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+  overflow-y: auto;
+}
+
+.mat-componentes span {
+  display: block;
+}
+
+.mat-select {
+  max-width: 360px;
+  min-height: 32px;
+  padding: 4px 8px;
+}
+
+.mat-linea {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--pid-border);
+  border-radius: 8px;
+}
+
+.mat-linea header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.mat-linea header small {
+  display: block;
+  color: var(--pid-muted-2);
+}
+
+.mat-reparto .mat-total {
+  background: var(--pid-badge-open-bg);
+  font-weight: 700;
+}
+
+.mat-cols {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+}
+
+.mat-alistar {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.mat-alistar li + li {
+  border-top: 1px solid var(--pid-border-2);
+}
+
+.mat-alistar label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 2px;
+  cursor: pointer;
+}
+
+.mat-alistar input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--pid-blue);
+}
+
+.mat-alistar span {
+  flex: 1;
+}
+
+.mat-alistar small {
+  display: block;
+  color: var(--pid-muted-2);
+}
+
+.mat-pesar {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.mat-pesar p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.mat-resumen {
+  align-self: center;
+}
+
+@media (max-width: 1100px) {
+  .mat-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .mat-pesar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mat-archivo::file-selector-button {
+  margin-right: 10px;
+  padding: 7px 12px;
+  border: 1px solid var(--pid-border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mat .pid-table td.pid-empty {
+  text-align: center;
+}
