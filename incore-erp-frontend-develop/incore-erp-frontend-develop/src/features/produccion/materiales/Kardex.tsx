@@ -1,65 +1,15 @@
 /** Kardex de mezclas: existencias, movimientos y salida a un ID. */
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
 import { LoadingState } from "@/components/ui/States";
-import { Ventana } from "../programacion/components/Reportes";
 import { fmt, num } from "../programacion/programacion.model";
-import { materialesApi, useAccion, useKardex, useNecesidades } from "./materiales.api";
-import { fechaHora, leerNumero } from "./materiales.model";
+import { FormSalida } from "./FormSalida";
+import { materialesApi, useAccion, useKardex } from "./materiales.api";
+import { fechaHora } from "./materiales.model";
 import type { Existencia, FiltroKardex, Movimiento } from "./materiales.types";
 import { Aviso, Campo, PedirMotivo } from "./partes";
 
 const kg = (n: number | string | null) => fmt(n, 3);
-
-function FormSalida({ existencia, onCerrar }: { existencia: Existencia; onCerrar: () => void }) {
-  const accion = useAccion();
-  const q = useNecesidades();
-  const [id, setId] = useState("");
-  const [cantidad, setCantidad] = useState("");
-  const [observaciones, setObservaciones] = useState("");
-  const ids = (q.data?.ids ?? []).filter(i => i.mezcla === existencia.mezcla.id && num(i.kg_por_suministrar) > 0);
-  const elegido = ids.find(i => String(i.orden_produccion.id) === id);
-  const maximo = elegido ? Math.min(num(elegido.kg_por_suministrar), num(existencia.saldo_kg)) : 0;
-  const valor = leerNumero(cantidad);
-  const excede = valor !== null && elegido !== undefined && valor > maximo;
-
-  const enviar = (e: FormEvent) => {
-    e.preventDefault();
-    accion.mutate(() => materialesApi.salida(Number(id), String(valor), observaciones.trim()), { onSuccess: onCerrar });
-  };
-
-  return (
-    <Ventana abierta onCerrar={onCerrar} titulo={`Salida de ${existencia.mezcla.nombre}`} subtitulo={`${existencia.mezcla.codigo} · saldo ${kg(existencia.saldo_kg)} kg`}>
-      <form className="mat-form" onSubmit={enviar}>
-        <Aviso error={accion.error ?? q.error} />
-        {q.isLoading ? <p>Cargando…</p> : ids.length === 0 ? (
-          <p>Ningún ID con esta mezcla necesita material hoy según la cola de Extrusión.</p>
-        ) : (
-          <>
-            <Campo label="ID que recibe">
-              <select
-                className="pid-select"
-                value={id}
-                onChange={e => {
-                  setId(e.target.value);
-                  const i = ids.find(x => String(x.orden_produccion.id) === e.target.value);
-                  setCantidad(i ? String(Math.min(num(i.kg_por_suministrar), num(existencia.saldo_kg))) : "");
-                }}
-              >
-                <option value="">Elegir ID…</option>
-                {ids.map(i => <option key={i.orden_produccion.id} value={i.orden_produccion.id}>{i.orden_produccion.numero} · {i.producto?.nombre ?? "Producto"} · necesita {kg(i.kg_por_suministrar)} kg</option>)}
-              </select>
-            </Campo>
-            <Campo label="Kg"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
-            <Campo label="Observaciones"><input className="pid-input" maxLength={255} value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
-            {excede && <p className="eje-error">Máximo para este ID: {kg(maximo)} kg.</p>}
-            <button type="submit" className="pid-btn blue" disabled={!elegido || !valor || excede || accion.isPending}>Registrar salida</button>
-          </>
-        )}
-      </form>
-    </Ventana>
-  );
-}
 
 export function KardexMezclas() {
   const [filtro, setFiltro] = useState<FiltroKardex>({});
@@ -129,6 +79,7 @@ export function KardexMezclas() {
                   <td>{kg(m.saldo_kg)}</td>{veCostos && <td>{fmt(m.saldo_bs, 2)}</td>}
                   <td>
                     {m.anulada ? <span className="pid-badge neutral">Anulada</span>
+                      : m.recibida ? <span className="pid-badge finalizado">Recibida</span>
                       : m.tipo === "salida" && d.puede_gestionar && <button type="button" className="pid-btn mini danger" aria-label={`Anular ${m.referencia}`} onClick={() => { accion.reset(); setAnular(m); }}>Anular</button>}
                   </td>
                 </tr>
@@ -144,7 +95,7 @@ export function KardexMezclas() {
           </div>
         )}
       </section>
-      {salida && <FormSalida existencia={salida} onCerrar={() => setSalida(null)} />}
+      {salida && <FormSalida mezcla={salida.mezcla} saldo={num(salida.saldo_kg)} onCerrar={() => setSalida(null)} />}
       {anular && (
         <PedirMotivo
           titulo={`Anular ${anular.referencia}`}

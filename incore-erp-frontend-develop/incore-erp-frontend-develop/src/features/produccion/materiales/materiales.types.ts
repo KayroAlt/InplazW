@@ -2,6 +2,11 @@ export interface Permisos {
   puede_gestionar: boolean;
   puede_ver_costos: boolean;
   puede_cambiar_costos: boolean;
+  /** Confirma en Extrusión las entregas de mezcla. */
+  puede_recibir: boolean;
+  puede_devolver: boolean;
+  /** Recibe en Almacenes lo que devuelve Extrusión. */
+  puede_recibir_devolucion: boolean;
 }
 
 /** Datos editables de la ficha; el costo va aparte porque tiene su propio permiso. */
@@ -154,7 +159,7 @@ export interface Movimiento {
   id: number;
   fecha: string;
   mezcla: MezclaRef;
-  tipo: "entrada" | "salida" | "anulacion";
+  tipo: "entrada" | "salida" | "anulacion" | "devolucion";
   tipo_label: string;
   referencia: string;
   orden_produccion: { id: number; numero: string } | null;
@@ -165,6 +170,8 @@ export interface Movimiento {
   saldo_kg: string;
   saldo_bs: string | null;
   anulada: boolean;
+  /** Solo salidas: Extrusión ya confirmó la recepción. */
+  recibida: boolean;
   usuario: string | null;
   observaciones: string;
 }
@@ -183,4 +190,61 @@ export interface FiltroKardex {
   desde?: string;
   hasta?: string;
   pagina?: number;
+}
+
+export interface Entrega {
+  id: number;
+  referencia: string;
+  orden_produccion: { id: number; numero: string };
+  mezcla: MezclaRef;
+  kg: string;
+  fecha: string;
+  entregado_por: string | null;
+  observaciones: string;
+  /** null: en tránsito. */
+  recepcion: {
+    kg_recibidos: string;
+    diferencia: string;
+    motivo_diferencia: string;
+    recibido_por: string | null;
+    recibido_en: string;
+  } | null;
+}
+
+export interface Devolucion {
+  id: number;
+  numero: string;
+  orden_produccion: { id: number; numero: string };
+  mezcla: MezclaRef;
+  kg: string;
+  motivo: string;
+  estado: "pendiente" | "recibida" | "anulada";
+  kg_recibidos: string | null;
+  diferencia: string | null;
+  nota_cierre: string;
+  emitida_por: string | null;
+  emitida_en: string;
+  cerrada_por: string | null;
+  cerrada_en: string | null;
+}
+
+export interface ConsumoId {
+  orden_produccion: { id: number; numero: string };
+  mezcla: MezclaRef;
+  kg_entregado: string;
+  kg_en_transito: string;
+  kg_recibido: string;
+  kg_devuelto: string;
+  /** Recibido − devuelto. */
+  kg_consumo_real: string;
+  /** Producción más merma registradas en Extrusión. */
+  kg_registrado: string;
+  /** Recibido que todavía se puede devolver. */
+  kg_en_area: string;
+}
+
+export interface Distribucion extends Permisos {
+  entregas: Entrega[];
+  devoluciones: Devolucion[];
+  consumos: ConsumoId[];
 }

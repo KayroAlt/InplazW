@@ -3,6 +3,7 @@ API de Materiales y mezclas: /api/v1/inventario/mezclado/
 
 Lectura: cualquier usuario autenticado, sin importes salvo con permiso de verlos.
 Escritura: Jefe de Producción. Costos: permiso inventario.cambiar_costo_materiaprima.
+Recepción de entregas: Operador de Producción. Devolución: Operador o Jefe; la recibe Almacenes.
 """
 from datetime import date
 
@@ -17,25 +18,38 @@ from apps.inventario.mezclado_serializers import (
     AlistarSerializer,
     CostoSerializer,
     CrearOrdenesSerializer,
+    DevolucionEntradaSerializer,
     FinalizarSerializer,
     ImportarSerializer,
     MateriaPrimaMezcladoSerializer,
     MezclaEntradaSerializer,
     MotivoSerializer,
     NecesidadEntradaSerializer,
+    RecepcionSerializer,
     SalidaSerializer,
+    consumo_json,
+    devolucion_json,
+    entrega_json,
     mezcla_json,
     movimiento_json,
     orden_json,
 )
-from apps.inventario.models import MateriaPrima, Mezcla, MovimientoMezcla, OrdenMezclado, Preparada
+from apps.inventario.models import (
+    DevolucionMezcla,
+    MateriaPrima,
+    Mezcla,
+    MovimientoMezcla,
+    OrdenMezclado,
+    Preparada,
+)
 from apps.inventario.services import mezclado_service as svc
 from apps.inventario.services.importar_materias_service import importar
-from apps.produccion.permisos import GestionProduccionPermission
+from apps.produccion.permisos import EjecucionProduccionPermission, GestionProduccionPermission
 from apps.produccion.services import programacion_service as prog_svc
 
 ORDENES_RECIENTES = 100
 MOVIMIENTOS_POR_PAGINA = 100
+DOCUMENTOS_RECIENTES = 100
 
 
 class CostosPermission(BasePermission):
@@ -43,6 +57,20 @@ class CostosPermission(BasePermission):
 
     def has_permission(self, request, view):
         return svc.puede_cambiar_costos(request.user)
+
+
+class RecepcionPermission(BasePermission):
+    message = "La recepción la confirma el Operador de Producción."
+
+    def has_permission(self, request, view):
+        return svc.puede_recibir(request.user)
+
+
+class RecepcionDevolucionPermission(BasePermission):
+    message = "Las devoluciones las recibe Almacenes."
+
+    def has_permission(self, request, view):
+        return svc.puede_recibir_devolucion(request.user)
 
 
 def _fecha(request, nombre: str, defecto: date | None = None) -> date | None:
@@ -259,3 +287,58 @@ class KardexMezclaViewSet(MezcladoBase):
             raise NotFound()
         m = svc.anular_salida(request.user, int(pk), self.entrada(MotivoSerializer)["motivo"])
         return Response({"mensaje": f"Salida {m.referencia} anulada. La mezcla volvió al saldo."})
+
+
+class DistribucionMezclaViewSet(MezcladoBase):
+    """Entregas a Extrusión, devoluciones a Almacenes y consumo por ID."""
+
+    queryset = MovimientoMezcla.objects.filter(
+        tipo=MovimientoMezcla.Tipo.SALIDA, anulacion__isnull=True,
+    ).select_related("recepcion__recibido_por", "orden_produccion", "mezcla", "usuario").order_by("-id")
+
+    def list(self, request):
+        """Todo lo pendiente y lo más reciente. El consumo cubre los IDs de esos documentos."""
+        def recientes(consulta, pendientes):
+            ids = list(consulta.values_list("id", flat=True)[:DOCUMENTOS_RECIENTES])
+            return list(consulta.filter(Q(pk__in=ids) | pendientes))
+
+        entregas = recientes(self.get_queryset(), Q(recepcion__isnull=True))
+        devoluciones = recientes(
+            DevolucionMezcla.objects.select_related("orden_produccion", "mezcla", "emitida_por", "cerrada_por"),
+            Q(estado=DevolucionMezcla.Estado.PENDIENTE),
+        )
+        ids = {d.orden_produccion_id for d in (*entregas, *devoluciones)}
+        flujos = svc.flujo_por_id(ids, prog_svc.indice_cartera())
+        return Response({
+            **svc.permisos(request.user),
+            "entregas": [entrega_json(m) for m in entregas],
+            "devoluciones": [devolucion_json(d) for d in devoluciones],
+            "consumos": [consumo_json(f) for f in sorted(flujos.values(), key=lambda f: f.orden_produccion.numero, reverse=True)],
+        })
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, RecepcionPermission])
+    def recibir(self, request, pk=None):
+        salida, datos = self.get_object(), self.entrada(RecepcionSerializer)
+        svc.recibir_salida(request.user, salida.pk, datos["kg_recibidos"], datos["motivo"])
+        return Response(entrega_json(self.get_queryset().get(pk=salida.pk)))
+
+
+class DevolucionMezclaViewSet(MezcladoBase):
+    permission_classes = [IsAuthenticated, EjecucionProduccionPermission]
+    queryset = DevolucionMezcla.objects.all()
+
+    def create(self, request):
+        datos = self.entrada(DevolucionEntradaSerializer)
+        d = svc.emitir_devolucion(request.user, datos["orden_produccion"], datos["kg"], datos["motivo"])
+        return Response(devolucion_json(d), status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, RecepcionDevolucionPermission])
+    def recibir(self, request, pk=None):
+        datos = self.entrada(RecepcionSerializer)
+        d = svc.recibir_devolucion(request.user, self.get_object().pk, datos["kg_recibidos"], datos["motivo"])
+        return Response(devolucion_json(d))
+
+    @action(detail=True, methods=["post"])
+    def anular(self, request, pk=None):
+        d = svc.anular_devolucion(request.user, self.get_object().pk, self.entrada(MotivoSerializer)["motivo"])
+        return Response(devolucion_json(d))

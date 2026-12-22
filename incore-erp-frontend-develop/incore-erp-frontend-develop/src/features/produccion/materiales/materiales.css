@@ -164,3 +164,8 @@
 .mat .pid-table td.pid-empty {
   text-align: center;
 }
+
+.mat-nota {
+  display: block;
+  color: var(--pid-muted-2);
+}

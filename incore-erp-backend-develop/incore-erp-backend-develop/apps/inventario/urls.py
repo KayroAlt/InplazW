@@ -10,6 +10,8 @@ from apps.inventario.views import (
     DisolventeViewSet,
 )
 from apps.inventario.mezclado_views import (
+    DevolucionMezclaViewSet,
+    DistribucionMezclaViewSet,
     KardexMezclaViewSet,
     MateriaPrimaMezcladoViewSet,
     MezclaViewSet,
@@ -32,5 +34,7 @@ router.register(r"mezclado/necesidades", NecesidadesMezclaViewSet, basename="mez
 router.register(r"mezclado/ordenes", OrdenMezcladoViewSet, basename="mezclado-orden")
 router.register(r"mezclado/preparadas", PreparadaViewSet, basename="mezclado-preparada")
 router.register(r"mezclado/kardex", KardexMezclaViewSet, basename="mezclado-kardex")
+router.register(r"mezclado/distribucion", DistribucionMezclaViewSet, basename="mezclado-distribucion")
+router.register(r"mezclado/devoluciones", DevolucionMezclaViewSet, basename="mezclado-devolucion")
 
 urlpatterns = router.urls

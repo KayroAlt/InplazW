@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/api/api.config";
 import type {
-  FichaMateria, FiltroKardex, Kardex, MateriaPrima, Mezcla, MezclaEntrada, Necesidades, OrdenPreparada, Permisos,
+  Devolucion, Distribucion, Entrega, FichaMateria, FiltroKardex, Kardex, MateriaPrima, Mezcla, MezclaEntrada, Necesidades, OrdenPreparada, Permisos,
   ResultadoImportacion,
 } from "./materiales.types";
 
@@ -45,6 +45,15 @@ export const materialesApi = {
   salida: (orden_produccion: number, kg: string, observaciones: string) =>
     api.post<{ mensaje: string }>(`${BASE}kardex/salida/`, { orden_produccion, kg, observaciones }),
   anularSalida: (id: number, motivo: string) => api.post<{ mensaje: string }>(`${BASE}kardex/${id}/anular/`, { motivo }),
+
+  distribucion: () => api.get<Distribucion>(`${BASE}distribucion/`),
+  recibirEntrega: (id: number, kg_recibidos: string, motivo: string) =>
+    api.post<Entrega>(`${BASE}distribucion/${id}/recibir/`, { kg_recibidos, motivo }),
+  devolver: (orden_produccion: number, kg: string, motivo: string) =>
+    api.post<Devolucion>(`${BASE}devoluciones/`, { orden_produccion, kg, motivo }),
+  recibirDevolucion: (id: number, kg_recibidos: string, motivo: string) =>
+    api.post<Devolucion>(`${BASE}devoluciones/${id}/recibir/`, { kg_recibidos, motivo }),
+  anularDevolucion: (id: number, motivo: string) => api.post<Devolucion>(`${BASE}devoluciones/${id}/anular/`, { motivo }),
 };
 
 const KEY = ["produccion", "materiales"] as const;
@@ -54,6 +63,8 @@ export const useMezclas = () => useQuery({ queryKey: [...KEY, "mezclas"], queryF
 export const useNecesidades = (fecha = "") =>
   useQuery({ queryKey: [...KEY, "necesidades", fecha], queryFn: () => materialesApi.necesidades(fecha), refetchInterval: 60_000 });
 export const useOrdenes = () => useQuery({ queryKey: [...KEY, "ordenes"], queryFn: materialesApi.ordenes, refetchInterval: 30_000 });
+export const useDistribucion = () =>
+  useQuery({ queryKey: [...KEY, "distribucion"], queryFn: materialesApi.distribucion, refetchInterval: 30_000 });
 export const useKardex = (filtro: FiltroKardex) =>
   useQuery({ queryKey: [...KEY, "kardex", filtro], queryFn: () => materialesApi.kardex(filtro), placeholderData: previo => previo });
 
