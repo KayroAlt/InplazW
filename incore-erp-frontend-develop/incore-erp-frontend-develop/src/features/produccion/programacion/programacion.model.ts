@@ -19,6 +19,23 @@ export const MESES = [
 export const DIAS_CORTOS = ["LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"];
 
 /* ------------------------------------------------------------------ */
+/* Áreas                                                               */
+/* ------------------------------------------------------------------ */
+
+export const normalizar = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Orden del proceso productivo; las áreas nuevas van al final, por nombre. */
+const ORDEN_PROCESO = ["extrus", "flexo", "refil", "confec"];
+
+export function ordenarAreas<T extends { nombre: string }>(areas: T[]): T[] {
+  const rango = (nombre: string) => {
+    const i = ORDEN_PROCESO.findIndex(k => normalizar(nombre).includes(k));
+    return i === -1 ? ORDEN_PROCESO.length : i;
+  };
+  return [...areas].sort((a, b) => rango(a.nombre) - rango(b.nombre) || a.nombre.localeCompare(b.nombre));
+}
+
+/* ------------------------------------------------------------------ */
 /* Fechas                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -29,6 +46,11 @@ export function parseIso(iso: string): Date {
 
 export function toIso(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** Fecha AAAA-MM-DD que existe en el calendario. */
+export function esFechaIso(valor: string | null): valor is string {
+  return valor !== null && /^\d{4}-\d{2}-\d{2}$/.test(valor) && toIso(parseIso(valor)) === valor;
 }
 
 export function addDays(iso: string, days: number): string {

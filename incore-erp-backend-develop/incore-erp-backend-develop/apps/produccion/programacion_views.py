@@ -18,6 +18,7 @@ from apps.produccion.programacion_serializers import (
     CronogramaEditarSerializer,
     CronogramaReprogramarSerializer,
     HabilitarJornadaSerializer,
+    ReordenarColaSerializer,
     RetirarHabilitacionSerializer,
 )
 from apps.produccion.services import cola_trabajo_service as cola_svc
@@ -209,13 +210,14 @@ class CronogramaViewSet(viewsets.GenericViewSet):
 
     @action(detail=True, methods=["get"])
     def cola(self, request, pk=None):
-        """Cola de trabajo. Parámetros opcionales: jornada, equipo, version."""
+        """Cola de trabajo. Parámetros opcionales: jornada, equipo, version, historial (1)."""
         try:
             return Response(cola_svc.cola(
                 self.get_object(),
                 jornada=_fecha_param(request.query_params.get("jornada"), "jornada"),
                 equipo_id=_entero_param(request.query_params.get("equipo"), "equipo"),
                 version=_entero_param(request.query_params.get("version"), "version"),
+                con_historial=request.query_params.get("historial", "").lower() in {"1", "true"},
             ))
         except svc.ProgramacionError as exc:
             return _error(exc)
@@ -249,6 +251,19 @@ class CronogramaViewSet(viewsets.GenericViewSet):
             return _error(exc)
         datos["mensaje"] = f"Saldo de {h.referencia} retirado. Lo hecho se conserva."
         return Response(datos)
+
+    @action(detail=True, methods=["post"], url_path="reordenar-cola")
+    def reordenar_cola(self, request, pk=None):
+        """Orden de los trabajos abiertos de una máquina: todos sus ids, del primero al último."""
+        entrada = ReordenarColaSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        plan = self.get_object()
+        datos = entrada.validated_data
+        try:
+            cola_svc.reordenar(plan, request.user, datos["jornada"], datos["equipo"], datos["habilitaciones"])
+            return Response(cola_svc.cola(plan, jornada=datos["jornada"]))
+        except svc.ProgramacionError as exc:
+            return _error(exc)
 
     # ------------------------------------------------------------ colecciones
 

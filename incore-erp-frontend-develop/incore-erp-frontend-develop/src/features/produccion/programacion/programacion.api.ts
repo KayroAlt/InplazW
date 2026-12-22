@@ -60,6 +60,9 @@ export const programacionApi = {
   habilitar: (id: number, data: { jornada: string; lineas: Array<{ orden_produccion: number; kg: string }> }) =>
     api.post<ColaTrabajo>(`${BASE}${id}/habilitar/`, data),
 
+  reordenarCola: (id: number, data: { jornada: string; equipo: number; habilitaciones: number[] }) =>
+    api.post<ColaTrabajo>(`${BASE}${id}/reordenar-cola/`, data),
+
   retirarHabilitacion: (id: number, data: { habilitacion: number; motivo: string }, jornada?: string) =>
     api.post<ColaTrabajo>(`${BASE}${id}/retirar-habilitacion/`, data, { params: jornada ? { jornada } : {} }),
 };

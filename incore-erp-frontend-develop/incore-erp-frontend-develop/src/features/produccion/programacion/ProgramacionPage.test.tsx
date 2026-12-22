@@ -90,7 +90,7 @@ const trabajo = {
   id: 5, referencia: "COLA-00001", jornada: HOY, version: 0, equipo: maquinas[0],
   orden_produccion: { id: 7, numero: "OT-7", estado: "aprobada_jefe" }, pedido: null, producto: null,
   kg_habilitados: "30.00", kg_hechos: "10.00", kg_saldo: "20.00", estado: "parcial" as const, estado_label: "Parcial",
-  arrastre: false, puede_retirar: true, creado_por: "jefe", creado_en: HOY, liberado_en: null, motivo_liberacion: "",
+  arrastre: false, posicion: 1, puede_retirar: true, creado_por: "jefe", creado_en: HOY, liberado_en: null, motivo_liberacion: "",
 };
 
 function renderPage() {

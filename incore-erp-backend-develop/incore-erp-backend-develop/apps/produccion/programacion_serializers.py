@@ -45,6 +45,12 @@ class HabilitarJornadaSerializer(serializers.Serializer):
     lineas = HabilitarLineaSerializer(many=True, allow_empty=False)
 
 
+class ReordenarColaSerializer(serializers.Serializer):
+    jornada = serializers.DateField()
+    equipo = serializers.IntegerField()
+    habilitaciones = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+
+
 class RetirarHabilitacionSerializer(serializers.Serializer):
     habilitacion = serializers.IntegerField()
     motivo = serializers.CharField()
