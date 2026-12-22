@@ -247,13 +247,12 @@ export function AvanceProductivoModal({ linea, hoy, onCerrar }: {
 
 /* ------------------------------------------------------------------ Evaluación */
 
-export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronograma, onCerrarSemana, onSiguienteCiclo }: {
+export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronograma, onSiguienteCiclo }: {
   planId: number | null;
   puede: boolean;
   ocupado: boolean;
   onCerrar: () => void;
   onVerCronograma: (id: number) => void;
-  onCerrarSemana: (c: Cronograma, kgSaldo: string) => void;
   onSiguienteCiclo: (c: Cronograma) => void;
 }) {
   const q = useEvaluacion(planId);
@@ -272,7 +271,6 @@ export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronogr
           <button type="button" className="pid-btn" onClick={() => construirPdfEvaluacion(e).guardar(`Evaluacion_N${c.numero}_${c.area?.nombre ?? ""}`)}>
             <FileDown /> Imprimir / PDF
           </button>
-          {puede && c.puede_cerrar && <button type="button" className="pid-btn blue" disabled={ocupado} onClick={() => onCerrarSemana(c, e.resumen.kg_saldo)}>Cerrar semana</button>}
           {puede && c.estado === "cerrado" && !e.cierre.siguiente && (
             <button type="button" className="pid-btn blue" disabled={ocupado} onClick={() => onSiguienteCiclo(c)}>Preparar siguiente cronograma</button>
           )}
@@ -330,12 +328,12 @@ export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronogr
           </p>
           {e.cierre.cerrado_en ? (
             <div className="pid-banner ok">
-              Cerrado el {new Date(e.cierre.cerrado_en).toLocaleString("es-BO")}{e.cierre.cerrado_por ? ` por ${e.cierre.cerrado_por}` : ""}.
-              {e.cierre.siguiente ? ` Siguiente ciclo: cronograma N° ${e.cierre.siguiente.numero}.` : " Los saldos pueden pasar a la semana siguiente."}
+              Cerrado {c.cierre_automatico ? "automáticamente " : ""}el {new Date(e.cierre.cerrado_en).toLocaleString("es-BO", { timeZone: "America/La_Paz" })}{e.cierre.cerrado_por ? ` por ${e.cierre.cerrado_por}` : ""}.
+              {e.cierre.siguiente ? ` Siguiente ciclo: cronograma N° ${e.cierre.siguiente.numero}.` : " Los saldos se sugieren al programar la semana siguiente."}
             </div>
           ) : (
             <div className="pid-banner">
-              {c.puede_cerrar ? "La semana terminó: ya se puede cerrar." : `El cierre se habilita al terminar la semana (${c.fecha_fin ? addDays(c.fecha_fin, 1) : "—"} 07:00).`}
+              Se cierra solo el {c.fecha_fin ? addDays(c.fecha_fin, 1) : "—"} a las 07:00. Lo que no se termine queda disponible para la semana siguiente.
             </div>
           )}
         </>

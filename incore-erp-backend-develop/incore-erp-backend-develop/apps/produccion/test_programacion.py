@@ -47,6 +47,10 @@ def fase(nombre, producido):
 
 class ProgramacionBase(TestCase):
     def setUp(self):
+        # Las semanas vencidas se cierran solas: las pruebas no deben depender de la fecha real.
+        congelado = reloj(momento(LUNES))
+        congelado.__enter__()
+        self.addCleanup(congelado.__exit__, None, None, None)
         User = get_user_model()
         self.jefe = User.objects.create_user(username="jefe", email="jefe@inplaz.test", password="x")
         self.jefe.groups.add(Group.objects.get_or_create(name="Jefe de Producción")[0])
@@ -252,17 +256,19 @@ class CicloDeVidaTests(ProgramacionBase):
         self.procesado[(self.o1.id, "Extrusión", LUNES)] = 80
         with reloj(momento(LUNES + timedelta(days=7), 8)):
             tablero = self.api.get(f"{URL}{plan_id}/tablero/").data
-            self.assertEqual(tablero["cronograma"]["estado_visual"], "pendiente_cierre")
+            self.assertEqual(tablero["cronograma"]["estado_visual"], "cerrado")
             ext1 = tablero["maquinas"][0]
             self.assertEqual(ext1["lineas"][0]["kg_procesados"], "80.00")
             self.assertEqual(ext1["lineas"][0]["kg_saldo"], "40.00")
             self.assertEqual(ext1["totales"]["cumplimiento"], 36.36)
 
+            # Cerrarlo a mano después del corte no cambia nada.
             r = self.api.post(f"{URL}{plan_id}/cerrar/")
             self.assertEqual(r.status_code, 200, r.data)
-            self.assertEqual(r.data["cronograma"]["estado"], "cerrado")
+            self.assertTrue(r.data["cronograma"]["cierre_automatico"])
             plan = PlanProduccion.objects.get(pk=plan_id)
-            self.assertEqual(plan.cerrado_por, self.jefe)
+            self.assertIsNone(plan.cerrado_por)
+            self.assertEqual(plan.cerrado_en, momento(LUNES + timedelta(days=7), 7))
             self.assertEqual(len(plan.evaluacion_cierre["lineas"]), 2)
 
             # En la cartera, Extrusión del ID 1 ahora suma 130 kg (50 previos + 80).
@@ -292,6 +298,103 @@ class CicloDeVidaTests(ProgramacionBase):
         with reloj(momento(LUNES)):
             r = self.api.post(f"{URL}{plan_id}/publicar/")
         self.assertEqual(r.data["cronograma"]["estado_visual"], "publicado_futuro")
+
+
+class CierreAutomaticoTests(ProgramacionBase):
+    SIGUIENTE = LUNES + timedelta(days=7)
+
+    def publicado(self, *lineas):
+        plan_id = self.crear(list(lineas)).data["cronograma"]["id"]
+        self.assertEqual(self.api.post(f"{URL}{plan_id}/publicar/").status_code, 200)
+        return plan_id
+
+    def producir(self, kg):
+        """Registra kg del ID 1 en la semana cerrada (partía de 50 kg hechos)."""
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = kg
+        self.cartera["results"][0]["productos"][0]["ids"][0]["fases"][0]["producido"] = str(50 + kg)
+
+    def pendientes(self, **params):
+        r = self.api.get(URL + "pendientes/", {"area": self.ext.id, **params})
+        self.assertEqual(r.status_code, 200, r.data)
+        return {f["orden_produccion"]["numero"]: f for f in r.data}
+
+    def test_cierra_a_las_7_del_lunes_y_no_antes(self):
+        plan_id = self.publicado(self.linea(self.o1))
+        with reloj(momento(self.SIGUIENTE, 6)):
+            self.api.get(URL)
+            self.assertEqual(PlanProduccion.objects.get(pk=plan_id).estado, "publicado")
+        operador = APIClient()
+        operador.force_authenticate(self.operador)
+        with reloj(momento(self.SIGUIENTE, 7)):
+            # Basta con que cualquiera abra Programación, aunque solo consulte.
+            self.assertEqual(operador.get(URL).data[0]["estado_visual"], "cerrado")
+        plan = PlanProduccion.objects.get(pk=plan_id)
+        self.assertEqual((plan.estado, plan.cerrado_en), ("cerrado", momento(self.SIGUIENTE, 7)))
+
+    def test_lo_no_terminado_vuelve_como_saldo_sugerido(self):
+        self.publicado(self.linea(self.o1, kg="120"), self.linea(self.o2, self.ext2, kg="60"))
+        self.assertIsNone(self.pendientes()["OT-00001"]["arrastre"])
+        self.producir(80)
+        with reloj(momento(self.SIGUIENTE, 8)):
+            filas = self.pendientes()
+        a_medias, sin_empezar = filas["OT-00001"], filas["OT-00002"]
+        self.assertEqual((a_medias["arrastre"]["kg_saldo"], a_medias["kg_libre"]), ("40.00", "70.00"))
+        self.assertEqual((a_medias["arrastre"]["cronograma"]["numero"], a_medias["arrastre"]["equipo"]), (100, self.ext1.id))
+        self.assertEqual((sin_empezar["arrastre"]["kg_saldo"], sin_empezar["kg_libre"]), ("60.00", "100.00"))
+        self.assertEqual(sin_empezar["arrastre"]["equipo"], self.ext2.id)
+
+    def test_no_sugiere_lo_ya_reprogramado_ni_lo_producido_despues(self):
+        self.publicado(self.linea(self.o1, kg="120"), self.linea(self.o2, kg="60"))
+        self.producir(80)
+        with reloj(momento(self.SIGUIENTE, 8)):
+            self.procesado[(self.o2.id, "Extrusión", self.SIGUIENTE)] = 45
+            nuevo = self.crear([self.linea(self.o1, kg="40")], fecha=self.SIGUIENTE).data["cronograma"]["id"]
+            filas = self.pendientes()
+            self.assertIsNone(filas["OT-00001"]["arrastre"])
+            self.assertEqual(filas["OT-00002"]["arrastre"]["kg_saldo"], "15.00")
+            # Desde el propio cronograma nuevo se sigue viendo de dónde viene.
+            self.assertEqual(self.pendientes(cronograma=nuevo)["OT-00001"]["arrastre"]["kg_saldo"], "40.00")
+
+    def test_id_terminado_no_vuelve(self):
+        self.publicado(self.linea(self.o1, kg="120"))
+        self.producir(120)
+        with reloj(momento(self.SIGUIENTE, 8)):
+            self.assertIsNone(self.pendientes()["OT-00001"]["arrastre"])
+
+    def test_borrador_vencido_no_retiene_kg_ni_se_cierra(self):
+        plan_id = self.crear([self.linea(self.o1, kg="150")]).data["cronograma"]["id"]
+        self.assertEqual(self.pendientes()["OT-00001"]["kg_libre"], "0.00")
+        with reloj(momento(self.SIGUIENTE, 8)):
+            fila = self.pendientes()["OT-00001"]
+        self.assertEqual((fila["kg_libre"], fila["arrastre"]), ("150.00", None))
+        self.assertEqual(PlanProduccion.objects.get(pk=plan_id).estado, "borrador")
+
+    def test_siguiente_ciclo_con_semana_ya_creada_orienta(self):
+        plan_id = self.publicado(self.linea(self.o1, kg="100"))
+        with reloj(momento(self.SIGUIENTE, 8)):
+            self.crear([self.linea(self.o2, kg="10")], fecha=self.SIGUIENTE)
+            r = self.api.post(f"{URL}{plan_id}/siguiente-ciclo/")
+            cierre = self.api.get(f"{URL}{plan_id}/evaluacion/").data["cierre"]
+        self.assertEqual(cierre["siguiente"]["numero"], 101)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Añadir saldos", r.data["detail"])
+
+    def test_un_cronograma_danado_no_bloquea_a_los_demas(self):
+        malo = self.publicado(self.linea(self.o1, kg="100"))
+        bueno = self.crear([self.linea(self.o1, self.flex1, kg="100")], area=self.flex).data["cronograma"]["id"]
+        self.api.post(f"{URL}{bueno}/publicar/")
+        original = svc.tablero
+
+        def tablero(plan, **kwargs):
+            if plan.pk == malo:
+                raise RuntimeError("datos dañados")
+            return original(plan, **kwargs)
+
+        with reloj(momento(self.SIGUIENTE, 8)), patch.object(svc, "tablero", side_effect=tablero), \
+                self.assertLogs(svc.logger, "ERROR"):
+            self.assertEqual(self.api.get(URL).status_code, 200)
+        self.assertEqual(PlanProduccion.objects.get(pk=malo).estado, "publicado")
+        self.assertEqual(PlanProduccion.objects.get(pk=bueno).estado, "cerrado")
 
 
 class LecturasTests(ProgramacionBase):

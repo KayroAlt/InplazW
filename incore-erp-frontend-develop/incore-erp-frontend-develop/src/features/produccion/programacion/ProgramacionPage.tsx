@@ -25,11 +25,13 @@ import {
 import {
   ESTADO_LABEL,
   addDays,
+  agregarSaldos,
   asignar,
   borradorDesdeTablero,
   cronogramaDeSemana,
   erroresBorrador,
   etiquetaCronograma,
+  fmt,
   lineasParaGuardar,
   lunesDe,
   mensajeError,
@@ -121,6 +123,11 @@ export default function ProgramacionPage() {
     : implicita;
   const destinoActual = destino !== null && area?.maquinas.some(m => m.id === destino) ? destino : area?.maquinas[0]?.id ?? null;
 
+  /* Lo que quedó sin terminar en cronogramas cerrados y aún no está en el programa. */
+  const saldosAnteriores = activa
+    ? (pendQ.data ?? []).filter(p => p.arrastre && !activa.lineas.some(l => l.orden_produccion === p.orden_produccion.id))
+    : [];
+
   const ocupado = Object.values(acciones).some(m => m.isPending);
 
   /* ------------------------------------------------------------ navegación */
@@ -161,6 +168,12 @@ export default function ProgramacionPage() {
   function agregar(ids: IdPendiente[], equipo: number) {
     if (!activa) return;
     actualizar(asignar(activa.lineas, ids, equipo));
+    setSeleccion(new Set());
+  }
+
+  function agregarSaldosAnteriores() {
+    if (!activa || !area || destinoActual === null) return;
+    actualizar(agregarSaldos(activa.lineas, saldosAnteriores, area.maquinas, destinoActual));
     setSeleccion(new Set());
   }
 
@@ -240,14 +253,6 @@ export default function ProgramacionPage() {
     });
   };
 
-  const cerrarCronograma = (c: Cronograma, kgSaldo: string) => {
-    if (!window.confirm(`¿Cerrar el cronograma ${etiquetaCronograma(c)}? Saldo de carga: ${kgSaldo} kg. Se liberan los saldos habilitados en la cola; los resultados registrados no cambian.`)) return;
-    void ejecutar(async () => {
-      await acciones.cerrar.mutateAsync(c.id);
-      return `Cronograma N° ${c.numero} cerrado. Usa «Siguiente ciclo» para pasar los saldos a la semana siguiente.`;
-    });
-  };
-
   const siguienteCicloDe = (c: Cronograma) => {
     void ejecutar(async () => {
       const r = await acciones.siguienteCiclo.mutateAsync(c.id);
@@ -261,10 +266,6 @@ export default function ProgramacionPage() {
       setVistaMes(mesDe(lunes));
       return `Se creó el borrador N° ${r.cronograma.numero} con los saldos pendientes.`;
     });
-  };
-
-  const cerrar = () => {
-    if (cronograma && tablero) cerrarCronograma(cronograma, tablero.totales.kg_saldo);
   };
 
   const siguienteCiclo = () => {
@@ -342,6 +343,7 @@ export default function ProgramacionPage() {
   } else if (cronograma) {
     titulo = `Cronograma ${etiquetaCronograma(cronograma)}`;
     subtitulo = ESTADO_LABEL[cronograma.estado_visual];
+    if (cronograma.cierre_automatico) subtitulo += ` automáticamente el ${addDays(semana, 7)} a las 07:00`;
     if (activa?.modo === "reprogramar") {
       titulo = `Cronograma N° ${cronograma.numero} · V${cronograma.version + 1}`;
       subtitulo = "Reprogramación en edición";
@@ -387,7 +389,7 @@ export default function ProgramacionPage() {
         </div>
       </header>
 
-      {!puede && <div className="pid-banner">Modo consulta: solo el Jefe de Producción puede crear, publicar, reprogramar o cerrar cronogramas.</div>}
+      {!puede && <div className="pid-banner">Modo consulta: solo el Jefe de Producción puede crear, publicar o reprogramar cronogramas.</div>}
       {mensaje && (
         <div className={`pid-banner ${mensaje.tipo === "error" ? "error" : "ok"}`} role={mensaje.tipo === "error" ? "alert" : "status"}>
           {mensaje.texto}{" "}
@@ -477,9 +479,6 @@ export default function ProgramacionPage() {
                 {cronograma?.puede_reprogramar && activa?.modo !== "reprogramar" && (
                   <button type="button" className="pid-btn blue prg-btn-lg" disabled={!tablero || ocupado} onClick={reprogramar}>Reprogramar</button>
                 )}
-                {cronograma?.puede_cerrar && (
-                  <button type="button" className="pid-btn blue prg-btn-lg" disabled={!tablero || ocupado} onClick={cerrar}>Cerrar cronograma</button>
-                )}
                 {cronograma?.estado === "cerrado" && (
                   <button type="button" className="pid-btn blue prg-btn-lg" disabled={ocupado} onClick={siguienteCiclo}>Siguiente ciclo</button>
                 )}
@@ -509,6 +508,15 @@ export default function ProgramacionPage() {
                 : activa.modo === "nuevo"
                   ? "Semana sin cronograma: añade IDs desde «ID pendientes» a una máquina y guarda el borrador o publícalo."
                   : "Borrador en edición: los cambios no afectan a producción hasta que publiques."}
+            </div>
+          )}
+          {saldosAnteriores.length > 0 && !version && (
+            <div className="pid-banner prg-banner-saldos" role="note">
+              <span>
+                <b>Ya estaba en tu cronograma anterior:</b> {saldosAnteriores.length} ID sin terminar ·{" "}
+                {fmt(saldosAnteriores.reduce((s, p) => s + num(p.arrastre!.kg_saldo), 0))} kg. Se añaden a la máquina que tenían y puedes cambiarla.
+              </span>
+              <button type="button" className="pid-btn blue" disabled={destinoActual === null} onClick={agregarSaldosAnteriores}>Añadir saldos al programa</button>
             </div>
           )}
           <div className={`prg-cols${maximizado ? " max" : ""}`}>
@@ -606,7 +614,6 @@ export default function ProgramacionPage() {
           ocupado={ocupado}
           onCerrar={() => setEvaluacionId(null)}
           onVerCronograma={id => setDocumento({ planId: id, version: null })}
-          onCerrarSemana={cerrarCronograma}
           onSiguienteCiclo={siguienteCicloDe}
         />
       )}

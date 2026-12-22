@@ -138,6 +138,30 @@ describe("ProgramacionPage", () => {
     expect(await screen.findByText(/publicado\./)).toBeInTheDocument();
   });
 
+  it("sugiere los saldos del cronograma anterior y los añade a la máquina que tenían", async () => {
+    const user = userEvent.setup();
+    const saldo = (equipo: number, hecho: string, kg: string) => ({
+      cronograma: { id: 49, numero: 99 }, semana_iso: 51, equipo, kg_plan: "100", kg_procesados: hecho, kg_saldo: kg,
+    });
+    api.pendientes.mockResolvedValue([
+      { ...pendiente(1, "OT-1", "120"), arrastre: saldo(12, "60", "40") },
+      { ...pendiente(2, "OT-2", "80"), arrastre: saldo(999, "0", "50") },
+      { ...pendiente(3, "OT-3", "70"), arrastre: null },
+    ]);
+    renderPage();
+    const aviso = await screen.findByRole("note");
+    expect(aviso).toHaveTextContent("Ya estaba en tu cronograma anterior: 2 ID sin terminar · 90,0 kg");
+    expect(screen.getByText(/Ya estaba en el N° 99 · faltan 40,0 kg/)).toBeInTheDocument();
+    expect(screen.getByText(/Ya estaba en el N° 99 · sin empezar, 50,0 kg/)).toBeInTheDocument();
+    await user.click(within(aviso).getByRole("button", { name: "Añadir saldos al programa" }));
+    expect(screen.getByLabelText("Kg plan del ID OT-1")).toHaveValue("40");
+    expect(screen.getByLabelText("Máquina del ID OT-1")).toHaveValue("12");
+    // Su máquina ya no está en el área: va a la máquina destino.
+    expect(screen.getByLabelText("Máquina del ID OT-2")).toHaveValue("11");
+    expect(screen.queryByLabelText("Kg plan del ID OT-3")).not.toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("muestra el error del backend al guardar", async () => {
     const user = userEvent.setup();
     api.crear.mockRejectedValue({ details: { detail: "Línea 1: excede el saldo libre del ID OT-1." } });

@@ -45,8 +45,6 @@ export const programacionApi = {
   reprogramar: (id: number, data: { motivo: string; lineas: LineaInput[]; observaciones?: string }) =>
     api.post<Tablero>(`${BASE}${id}/reprogramar/`, data),
 
-  cerrar: (id: number) => api.post<Tablero>(`${BASE}${id}/cerrar/`, {}),
-
   siguienteCiclo: (id: number) => api.post<Tablero>(`${BASE}${id}/siguiente-ciclo/`, {}),
 
   documento: (id: number, version?: number | null) =>

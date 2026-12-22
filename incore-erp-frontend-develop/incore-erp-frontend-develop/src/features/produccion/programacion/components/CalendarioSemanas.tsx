@@ -57,7 +57,6 @@ export function CalendarioSemanas({ anio, mes, semanas, hoy, seleccion, onMes, o
       <div className="prg-legend">
         <span><i className="pub" />Publicado</span>
         <span><i className="draft" />Borrador</span>
-        <span><i className="close" />Pend. cierre</span>
         <span><i className="closed" />Cerrado</span>
         <span><i className="now" />Semana actual</span>
         <span><i className="sel" />Selección</span>

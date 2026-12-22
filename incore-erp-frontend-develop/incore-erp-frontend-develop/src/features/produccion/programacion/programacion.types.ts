@@ -43,6 +43,8 @@ export interface Cronograma {
   publicado_en: string | null;
   cerrado_por: string | null;
   cerrado_en: string | null;
+  /** Lo cerró el corte del lunes 07:00, no una persona. */
+  cierre_automatico?: boolean;
   puede_cerrar: boolean;
   puede_reprogramar: boolean;
   puede_editar: boolean;
@@ -146,12 +148,24 @@ export interface TableroIntegral {
   areas: Tablero[];
 }
 
+/** Lo que el ID dejó sin terminar en su último cronograma cerrado del área. */
+export interface SaldoArrastre {
+  cronograma: { id: number; numero: number | null };
+  semana_iso: number;
+  /** Máquina en la que estaba programado. */
+  equipo: number | null;
+  kg_plan: string;
+  kg_procesados: string;
+  kg_saldo: string;
+}
+
 export interface IdPendiente extends IdBasico {
   kg_hechos_area: string | null;
   kg_saldo_area: string | null;
   kg_reservado_otros: string;
   kg_libre: string | null;
   en_cronograma: boolean;
+  arrastre?: SaldoArrastre | null;
   ruta: string[];
 }
 

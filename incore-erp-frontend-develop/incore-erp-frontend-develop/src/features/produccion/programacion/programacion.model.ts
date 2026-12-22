@@ -200,7 +200,8 @@ export function borradorDesdeTablero(tablero: Tablero): LineaBorrador[] {
 
 export function lineaDesdePendiente(p: IdPendiente, equipo: number): LineaBorrador {
   const libre = p.kg_libre === null ? null : num(p.kg_libre);
-  const sugerido = libre ?? num(p.kg_saldo_area ?? p.kg_objetivo);
+  // Si viene de un cronograma anterior se propone solo lo que quedó sin terminar.
+  const sugerido = p.arrastre ? num(p.arrastre.kg_saldo) : libre ?? num(p.kg_saldo_area ?? p.kg_objetivo);
   return {
     key: `${p.orden_produccion.id}`,
     orden_produccion: p.orden_produccion.id,
@@ -218,6 +219,15 @@ export function lineaDesdePendiente(p: IdPendiente, equipo: number): LineaBorrad
 export function asignar(borrador: LineaBorrador[], pendientes: IdPendiente[], equipo: number): LineaBorrador[] {
   const existentes = new Set(borrador.map(l => l.orden_produccion));
   return [...borrador, ...pendientes.filter(p => !existentes.has(p.orden_produccion.id)).map(p => lineaDesdePendiente(p, equipo))];
+}
+
+/** Añade los saldos de cronogramas anteriores, cada uno a la máquina que tenía (o a `respaldo` si ya no está en el área). */
+export function agregarSaldos(borrador: LineaBorrador[], pendientes: IdPendiente[], maquinas: Maquina[], respaldo: number): LineaBorrador[] {
+  const validas = new Set(maquinas.map(m => m.id));
+  return pendientes.filter(p => p.arrastre).reduce((lineas, p) => {
+    const equipo = p.arrastre!.equipo;
+    return asignar(lineas, [p], equipo !== null && validas.has(equipo) ? equipo : respaldo);
+  }, borrador);
 }
 
 /** Mueve una línea dentro de su máquina (−1 arriba, +1 abajo). */

@@ -351,7 +351,7 @@ export function construirPdfEvaluacion(e: EvaluacionCronograma): DocumentoPdf {
     })),
   );
   pdf.nota(`Plan inicial: primera versión publicada. Plan final: versión vigente (${e.versiones} versión/es). Cumplimiento = procesado dentro del plan final ÷ plan final. Saldo real área: pendiente del ID en el área al momento de la consulta.`);
-  if (e.cierre.cerrado_en) pdf.nota(`Cerrado el ${new Date(e.cierre.cerrado_en).toLocaleString("es-BO")}${e.cierre.cerrado_por ? ` por ${e.cierre.cerrado_por}` : ""}${e.cierre.siguiente ? ` · siguiente ciclo N° ${e.cierre.siguiente.numero}` : ""}.`);
+  if (e.cierre.cerrado_en) pdf.nota(`Cerrado ${e.cronograma.cierre_automatico ? "automáticamente " : ""}el ${new Date(e.cierre.cerrado_en).toLocaleString("es-BO", { timeZone: "America/La_Paz" })}${e.cierre.cerrado_por ? ` por ${e.cierre.cerrado_por}` : ""}${e.cierre.siguiente ? ` · siguiente ciclo N° ${e.cierre.siguiente.numero}` : ""}.`);
   pdf.pie(`Generado ${ahora()}`);
   return pdf;
 }
