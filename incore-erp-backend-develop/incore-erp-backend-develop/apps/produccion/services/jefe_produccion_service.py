@@ -93,8 +93,10 @@ def modificar_maquina_operacion(produccion_operacion_id, equipo_id, usuario, obs
         }
 
     orden = operacion.orden_ruta.orden_produccion
-    if orden.estado != OrdenProduccion.Estado.PLANIFICADA:
-        return {"exito": False, "mensaje": "La máquina sólo puede cambiarse durante la revisión de una orden planificada."}
+    # Las etapas posteriores se programan cuando la orden ya está en marcha: la máquina
+    # puede cambiarse mientras la operación siga pendiente.
+    if orden.estado in (OrdenProduccion.Estado.COMPLETADA, OrdenProduccion.Estado.CANCELADA):
+        return {"exito": False, "mensaje": "La orden ya está cerrada: no se puede cambiar la máquina."}
     
     equipo = Equipo.objects.filter(id=equipo_id).first()
     if not equipo:

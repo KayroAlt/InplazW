@@ -2,7 +2,9 @@ from decimal import Decimal
 from django.db import transaction
 
 from rest_framework import serializers
+from apps.inventario.models import MateriaPrima
 from apps.produccion.models import(
+    MermaProduccion,
     OrdenProduccion,
     OrdenProduccionDetalle,
     PlanProduccion,
@@ -27,14 +29,79 @@ from apps.produccion.models import(
 )
 
 
-class RegistrarProduccionInputSerializer(serializers.Serializer):
-    """Valida el dato decimal enviado a la acción HTTP de producción."""
+class CantidadPositivaField(serializers.DecimalField):
+    def __init__(self, **kwargs):
+        kwargs.setdefault("max_digits", 12)
+        kwargs.setdefault("decimal_places", 2)
+        kwargs.setdefault("min_value", Decimal("0.01"))
+        super().__init__(**kwargs)
 
-    cantidad = serializers.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        min_value=Decimal("0.01"),
-    )
+
+class UnidadProduccionField(serializers.CharField):
+    """Acepta las variantes habituales y devuelve «kg» o «unidad»."""
+
+    UNIDADES = {"unidad", "unidades", "und", "bolsa", "bolsas", "bobina", "bobinas", "pieza", "piezas"}
+
+    def to_internal_value(self, data):
+        from apps.produccion.services.pedidos_ids_service import es_unidad_kg
+
+        valor = super().to_internal_value(data)
+        if es_unidad_kg(valor):
+            return "kg"
+        if valor.strip().lower() in self.UNIDADES:
+            return "unidad"
+        raise serializers.ValidationError("La unidad debe ser «kg» o «unidad».")
+
+
+class BobinaInputSerializer(serializers.Serializer):
+    codigo = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    peso = CantidadPositivaField()
+    ancho = CantidadPositivaField(max_digits=10, required=False, allow_null=True)
+    diametro = CantidadPositivaField(max_digits=10, required=False, allow_null=True)
+    diametro_nucleo = CantidadPositivaField(max_digits=10, required=False, allow_null=True)
+    longitud = CantidadPositivaField(required=False, allow_null=True)
+    observaciones = serializers.CharField(required=False, allow_blank=True)
+
+
+class RegistrarProduccionInputSerializer(serializers.Serializer):
+    """Datos de un registro de producción. El lote y las bobinas sin código se numeran solos."""
+
+    cantidad = CantidadPositivaField()
+    unidad_medida = UnidadProduccionField(default="kg")
+    # Kg de lo producido cuando se cuenta en unidades.
+    peso_kg = CantidadPositivaField(required=False, allow_null=True)
+    # «RES-» + lote debe caber en los 50 caracteres del código de resultado.
+    codigo_lote = serializers.CharField(max_length=46, required=False, allow_blank=True, allow_null=True)
+    bobinas = BobinaInputSerializer(many=True, required=False, allow_null=True)
+    producto_version = serializers.IntegerField(required=False, allow_null=True)
+    observaciones = serializers.CharField(required=False, allow_blank=True, default="")
+    datos_resultado = serializers.DictField(required=False, default=dict)
+
+
+class RegistrarMermaInputSerializer(serializers.Serializer):
+    cantidad = CantidadPositivaField()
+    unidad_medida = UnidadProduccionField(default="kg")
+    clasificacion = serializers.ChoiceField(choices=MermaProduccion.Clasificacion.choices)
+    observaciones = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class RegistrarScrapInputSerializer(serializers.Serializer):
+    materia_prima_id = serializers.PrimaryKeyRelatedField(queryset=MateriaPrima.objects.all())
+    cantidad_entregada = CantidadPositivaField(min_value=Decimal("0"))
+    cantidad_utilizada = CantidadPositivaField(min_value=Decimal("0"))
+    cantidad_scrap = CantidadPositivaField(min_value=Decimal("0"))
+    unidad_medida = serializers.CharField(max_length=30, default="kg")
+    observaciones = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class CalidadFinalInputSerializer(serializers.Serializer):
+    resultado = serializers.ChoiceField(choices=["aprobado", "observado", "rechazado"])
+    observaciones = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        if attrs["resultado"] != "aprobado" and not attrs["observaciones"].strip():
+            raise serializers.ValidationError({"observaciones": "Indique el motivo si no se aprueba."})
+        return attrs
 
 
 class OrdenProduccionSerializer(serializers.ModelSerializer):

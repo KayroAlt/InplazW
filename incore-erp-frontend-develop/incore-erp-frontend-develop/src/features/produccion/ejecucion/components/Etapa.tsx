@@ -1,0 +1,140 @@
+import { useState } from "react";
+
+import { fmt, fmtPct, num } from "../../programacion/programacion.model";
+import type { FaseKg } from "../../programacion/programacion.types";
+import { ejecucionApi } from "../ejecucion.api";
+import { fechaHora } from "../ejecucion.model";
+import type { OperacionDetalle, PasoId, Respuesta } from "../ejecucion.types";
+import { FormCalidad, FormMerma, FormProduccion } from "./Formularios";
+
+const ESTADO = { pendiente: "Pendiente", en_proceso: "En proceso", completada: "Terminada" } as const;
+const TONO = { pendiente: "neutral", en_proceso: "en_curso", completada: "finalizado" } as const;
+const CALIDAD = { aprobado: "aprobada", observado: "observada", rechazado: "rechazada" } as const;
+
+export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, ejecuta, ocupado, ejecutar }: {
+  operacion: OperacionDetalle;
+  fase?: FaseKg;
+  actual: boolean;
+  paso: PasoId;
+  bloqueada: boolean;
+  gestiona: boolean;
+  ejecuta: boolean;
+  ocupado: boolean;
+  ejecutar: (fn: () => Promise<Respuesta>) => Promise<boolean>;
+}) {
+  const [form, setForm] = useState<"produccion" | "merma" | "finalizar" | null>(null);
+  const cerrar = () => setForm(null);
+  const enviar = async (fn: () => Promise<Respuesta>) => {
+    if (await ejecutar(fn)) cerrar();
+  };
+  const eligeMaquina = o.estado === "pendiente" && gestiona && o.alternativas.length > 1;
+  const programadaViable = o.alternativas.some(a => a.id === o.maquina_programada?.id);
+  const hecho = [
+    o.kg_producidos !== null && `${fmt(o.kg_producidos)} kg`,
+    o.unidades_producidas && `${fmt(o.unidades_producidas, 0)} unid.`,
+  ].filter(Boolean).join(" · ") || "—";
+  const pendienteKg = num(fase?.pendiente_kg);
+
+  return (
+    <article className={`eje-etapa${actual ? " actual" : ""}`} aria-label={`Etapa ${o.etapa}`}>
+      <header>
+        <h3>{o.numero}. {o.etapa}</h3>
+        <span className={`pid-badge ${TONO[o.estado]}`}>{ESTADO[o.estado]}</span>
+        {o.calidad_final && (
+          <span className={`pid-badge ${o.calidad_final.resultado === "aprobado" ? "finalizado" : "pendiente"}`}>
+            Calidad {CALIDAD[o.calidad_final.resultado]}
+          </span>
+        )}
+      </header>
+
+      <div className="eje-datos">
+        <span className={eligeMaquina ? "eje-maquina" : undefined}><small>Máquina</small>
+          {eligeMaquina ? (
+            <select
+              className="pid-select prg-input-sm"
+              aria-label={`Máquina de ${o.etapa}`}
+              value={o.equipo.id}
+              disabled={ocupado}
+              onChange={e => { const equipo = Number(e.target.value); void ejecutar(() => ejecucionApi.cambiarMaquina(o.id, equipo)); }}
+            >
+              {o.alternativas.map(a => <option key={a.id} value={a.id}>{a.codigo}{a.recomendada ? " (recomendada)" : ""}</option>)}
+            </select>
+          ) : <b>{o.equipo.codigo}</b>}
+        </span>
+        <span><small>Hecho</small><b>{hecho}</b></span>
+        <span><small>Merma</small><b>{fmt(o.kg_merma)} kg</b></span>
+        <span><small>Avance</small><b>{fmtPct(fase?.avance ?? null)}</b></span>
+      </div>
+
+      {o.maquina_programada && o.estado !== "completada" && (
+        <div className="pid-banner prg-banner-edit">
+          El cronograma publicado lo tiene en {o.maquina_programada.codigo}. La cola de producción no contará lo que se haga en {o.equipo.codigo}.
+          {o.estado === "pendiente" && gestiona && (programadaViable
+            ? ` Puedes elegir ${o.maquina_programada.codigo} en «Máquina».`
+            : ` ${o.maquina_programada.codigo} no figura como viable para este producto: reprograma el ID o revisa su viabilidad.`)}
+        </div>
+      )}
+      {o.calidad_final && o.calidad_final.resultado !== "aprobado" && (
+        <div className="pid-banner error">
+          Calidad {CALIDAD[o.calidad_final.resultado]} por {o.calidad_final.usuario}: {o.calidad_final.observaciones}
+        </div>
+      )}
+
+      {actual && paso === "iniciar" && (ejecuta
+        ? <button type="button" className="pid-btn blue" disabled={ocupado || bloqueada} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa}</button>
+        : <p className="prg-note">La inicia un Operador de Producción.</p>)}
+
+      {actual && paso === "producir" && (ejecuta ? (
+        <>
+          <div className="prg-row">
+            <button type="button" className={`pid-btn mini${form === "produccion" ? " sel" : ""}`} aria-expanded={form === "produccion"} onClick={() => setForm(form === "produccion" ? null : "produccion")}>Registrar producción</button>
+            <button type="button" className={`pid-btn mini${form === "merma" ? " sel" : ""}`} aria-expanded={form === "merma"} onClick={() => setForm(form === "merma" ? null : "merma")}>Registrar merma</button>
+            <button type="button" className={`pid-btn mini${form === "finalizar" ? " sel" : ""}`} aria-expanded={form === "finalizar"} disabled={!o.registros} title={o.registros ? undefined : "Registra producción antes de finalizar"} onClick={() => setForm(form === "finalizar" ? null : "finalizar")}>Finalizar etapa</button>
+          </div>
+          {form === "produccion" && <FormProduccion operacion={o} ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarProduccion(o.id, datos))} />}
+          {form === "merma" && <FormMerma ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarMerma(o.id, datos))} />}
+          {form === "finalizar" && (
+            <div className="eje-form">
+              <p>
+                {pendienteKg > 0 && <b>Faltan {fmt(pendienteKg)} kg para el objetivo. </b>}
+                Al finalizar no se podrá registrar más producción en {o.etapa}.
+              </p>
+              <button type="button" className="pid-btn blue" disabled={ocupado} onClick={() => void enviar(() => ejecucionApi.finalizar(o.id))}>Confirmar y finalizar</button>
+            </div>
+          )}
+        </>
+      ) : <p className="prg-note">La registra un Operador de Producción.</p>)}
+
+      {actual && paso === "calidad" && (gestiona
+        ? <FormCalidad ocupado={ocupado} onEnviar={datos => void ejecutar(() => ejecucionApi.calidadFinal(o.id, datos))} />
+        : <p className="prg-note">Pendiente de la calidad final del Jefe de Producción.</p>)}
+
+      {(o.resultados.length > 0 || o.mermas.length > 0) && (
+        <details className="eje-registros">
+          <summary>Registros ({o.resultados.length + o.mermas.length})</summary>
+          <table className="pid-table" aria-label={`Registros de ${o.etapa}`}>
+            <thead><tr><th className="left">Fecha</th><th className="left">Lote / tipo</th><th>Cantidad</th><th>Peso kg</th></tr></thead>
+            <tbody>
+              {o.resultados.map(r => (
+                <tr key={`r${r.id}`} title={r.observaciones || undefined}>
+                  <td className="left">{fechaHora(r.fecha)}</td>
+                  <td className="left">{r.lote}{r.bobinas ? ` · ${r.bobinas} bobina(s)` : ""}</td>
+                  <td>{fmt(r.cantidad, 2)} {r.unidad}</td>
+                  <td>{fmt(r.peso_kg ?? (r.unidad === "kg" ? r.cantidad : null), 2)}</td>
+                </tr>
+              ))}
+              {o.mermas.map(m => (
+                <tr key={`m${m.id}`} title={m.observaciones || undefined}>
+                  <td className="left">{fechaHora(m.fecha)}</td>
+                  <td className="left">Merma · {m.clasificacion}</td>
+                  <td>{fmt(m.cantidad, 2)} {m.unidad}</td>
+                  <td>{m.unidad === "kg" ? fmt(m.cantidad, 2) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </article>
+  );
+}

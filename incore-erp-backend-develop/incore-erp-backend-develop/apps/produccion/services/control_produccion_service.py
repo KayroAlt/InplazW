@@ -118,6 +118,61 @@ def completar_control_calidad(
     }
 
 
+@transaction.atomic
+def registrar_calidad_final(produccion_operacion_id, usuario, resultado, observaciones=""):
+    """Control final de una etapa terminada, en un solo paso.
+
+    Aprobado habilita la etapa siguiente; si era la última, completa la orden.
+    """
+    from apps.produccion.services.orden_produccion_service import completar_orden_produccion
+
+    operacion = ProduccionOperacion.objects.select_for_update().get(id=produccion_operacion_id)
+    if operacion.estado != ProduccionOperacion.Estado.COMPLETADA:
+        return {
+            "exito": False,
+            "mensaje": "Finalice la etapa antes de registrar la calidad final.",
+            "operacion": operacion.id,
+        }
+    if operacion.controles_calidad.filter(
+        momento_control=ControlCalidad.MomentoControl.FINAL,
+        resultado=ControlCalidad.Resultado.APROBADO,
+    ).exists():
+        return {
+            "exito": False,
+            "mensaje": "La etapa ya tiene la calidad final aprobada.",
+            "operacion": operacion.id,
+        }
+
+    control = ControlCalidad.objects.create(
+        produccion_operacion=operacion,
+        usuario=usuario,
+        momento_control=ControlCalidad.MomentoControl.FINAL,
+        resultado=resultado,
+        observaciones=observaciones,
+        fecha_control=timezone.now(),
+    )
+    orden_completada = False
+    es_ultima = not operacion.orden_ruta.operaciones.filter(
+        numero_operacion__gt=operacion.numero_operacion
+    ).exists()
+    if resultado == ControlCalidad.Resultado.APROBADO and es_ultima:
+        orden_completada = completar_orden_produccion(
+            orden_produccion_id=operacion.orden_ruta.orden_produccion_id,
+            usuario=usuario,
+        )["exito"]
+    return {
+        "exito": True,
+        "mensaje": (
+            "Calidad final aprobada. El ID quedó completado." if orden_completada
+            else f"Calidad final registrada: {control.get_resultado_display().lower()}."
+        ),
+        "control_calidad": control.id,
+        "operacion": operacion.id,
+        "resultado": control.resultado,
+        "orden_completada": orden_completada,
+    }
+
+
 def obtener_controles_operacion(produccion_operacion_id):
     """
     Obtiene todos los controles de calidad de una operación.

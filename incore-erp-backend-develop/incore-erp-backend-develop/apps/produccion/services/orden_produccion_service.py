@@ -1,5 +1,6 @@
 from django.db import transaction
 
+from apps.calidad.models import ControlCalidad
 from apps.produccion.models import (
     OrdenProduccion,
     ProduccionOperacion,
@@ -38,6 +39,21 @@ def completar_orden_produccion(
                 "No se puede completar la orden porque "
                 "existen operaciones pendientes."
             ),
+            "orden_produccion": orden.id,
+        }
+
+    ultima = (
+        ProduccionOperacion.objects.filter(orden_ruta__orden_produccion=orden)
+        .order_by("numero_operacion")
+        .last()
+    )
+    if ultima is None or not ultima.controles_calidad.filter(
+        momento_control=ControlCalidad.MomentoControl.FINAL,
+        resultado=ControlCalidad.Resultado.APROBADO,
+    ).exists():
+        return {
+            "exito": False,
+            "mensaje": "La última etapa no tiene un control de calidad final aprobado.",
             "orden_produccion": orden.id,
         }
 

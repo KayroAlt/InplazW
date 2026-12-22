@@ -1,0 +1,162 @@
+/* Ejecución. Usa las variables de ../pedidos-ids y ../programacion. */
+
+.eje-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.eje-filtros .pid-input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.eje-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.eje-lista {
+  min-width: 520px;
+}
+
+.eje-lista td.prg-prod {
+  white-space: normal;
+}
+
+.eje-paso p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}
+
+.eje-paso {
+  margin-bottom: 10px;
+}
+
+.eje-etapa {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--pid-border);
+  border-radius: 8px;
+}
+
+.eje-etapa.actual {
+  border-left: 3px solid var(--pid-btn-blue);
+}
+
+.eje-etapa header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.eje-etapa h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.eje-datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+
+/* El selector ocupa su propia fila: los códigos largos no caben en una columna. */
+.eje-maquina {
+  grid-column: 1 / -1;
+}
+
+.eje-maquina .pid-select {
+  width: 100%;
+  max-width: 280px;
+}
+
+.eje-datos small {
+  display: block;
+  font-size: 11px;
+  color: var(--pid-muted-2);
+}
+
+.eje-form {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--prg-info-bg);
+  font-size: 12.5px;
+}
+
+.eje-form p {
+  margin: 0;
+}
+
+.eje-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.eje-campo span {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pid-muted-2);
+}
+
+.eje-campo .pid-input,
+.eje-campo .pid-select {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+}
+
+.eje-bobinas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.eje-bobinas > span {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.eje-bobinas .pid-input {
+  width: 100px;
+}
+
+.eje-error {
+  color: var(--pid-red);
+  font-weight: 600;
+}
+
+.eje-registros {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.eje-registros summary {
+  cursor: pointer;
+  color: var(--pid-blue);
+}
+
+@media (max-width: 1100px) {
+  .eje-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -30,6 +30,13 @@ NOMBRES_FASE = {
 }
 
 
+UNIDADES_KG = {"kg", "kgs", "kilo", "kilos", "kilogramo", "kilogramos"}
+
+
+def es_unidad_kg(unidad):
+    return (unidad or "").strip().lower() in UNIDADES_KG
+
+
 def _decimal(value):
     return Decimal(str(value or 0))
 
@@ -101,7 +108,7 @@ def _resultado_medidas(resultados, venta_por):
         if peso is not None:
             kg += peso
             kg_known = True
-        elif unidad in {"kg", "kilo", "kilogramo", "kilogramos"}:
+        elif es_unidad_kg(unidad):
             kg += cantidad
             kg_known = True
         elif venta_por == "kilo":
@@ -215,7 +222,54 @@ def _detalle_producto(detalle):
     return name, spec
 
 
-def _id_data(orden):
+def _producido_en_unidad_comercial(resultado, detalle, kg_por_unidad):
+    """Cantidad de un resultado en la unidad en que se vende el ID; None si falta el peso.
+
+    Una etapa puede registrarse en kg (Extrusión) y el ID venderse en bolsas, o al revés.
+    """
+    cantidad = _decimal(resultado.cantidad)
+    if (detalle.venta_por or "").lower() == "kilo":
+        peso = _optional_decimal(resultado.peso_obtenido)
+        return cantidad if peso is None else peso
+    if not es_unidad_kg(resultado.unidad_medida):
+        return cantidad
+    if es_unidad_kg(detalle.unidad_comercial):
+        return cantidad
+    return cantidad / kg_por_unidad if kg_por_unidad else None
+
+
+def _sumar(actual, valor):
+    return None if actual is None or valor is None else actual + valor
+
+
+def _fase_data(clave, nombre, objetivo, producido, terminada):
+    """Avance de una etapa. Sin peso para convertir, las cantidades y el avance van en None."""
+    if producido is None:
+        return {
+            "clave": clave, "nombre": nombre, "objetivo": str(objetivo),
+            "producido": None, "pendiente": None, "avance": None,
+            "estado": "completada" if terminada else "en_proceso",
+        }
+    producido = min(producido.quantize(Decimal("0.0001")).normalize(), objetivo)
+    avance = min(producido / objetivo * 100, Decimal("100")) if objetivo else Decimal("0")
+    return {
+        "clave": clave,
+        "nombre": nombre,
+        "objetivo": str(objetivo),
+        "producido": format(producido, "f"),
+        "pendiente": format(max(objetivo - producido, Decimal("0")), "f"),
+        "avance": round(float(avance), 2),
+        "estado": "completada" if avance >= 100 else "en_proceso" if producido > 0 else "pendiente",
+    }
+
+
+def _avance_fases(fases):
+    """Promedio de las etapas con avance conocido."""
+    conocidas = [Decimal(str(fase["avance"])) for fase in fases if fase["avance"] is not None]
+    return sum(conocidas, Decimal("0")) / len(conocidas) if conocidas else Decimal("0")
+
+
+def _id_data(orden, detalle, kg_por_unidad=None):
     operaciones_por_fase = {}
     operaciones = []
     for ruta in orden.rutas.all():
@@ -228,11 +282,29 @@ def _id_data(orden):
             key = _fase_key(paso.nombre)
             bucket = operaciones_por_fase.setdefault(
                 key,
-                {"nombre": NOMBRES_FASE.get(key, paso.nombre), "producido": Decimal("0")},
+                {
+                    "nombre": NOMBRES_FASE.get(key, paso.nombre),
+                    "producido": Decimal("0"),
+                    "producido_kg": Decimal("0"),
+                    "terminada": True,
+                },
             )
             # cantidad_producida is updated only by the execution service when
             # a real ResultadoProduccion is recorded; planned quantities do not count.
-            bucket["producido"] += _decimal(operacion.cantidad_producida)
+            resultados = list(operacion.resultados_produccion.all())
+            if resultados:
+                for resultado in resultados:
+                    bucket["producido"] = _sumar(
+                        bucket["producido"],
+                        _producido_en_unidad_comercial(resultado, detalle, kg_por_unidad),
+                    )
+                    kg = _optional_decimal(resultado.peso_obtenido)
+                    if kg is None and es_unidad_kg(resultado.unidad_medida):
+                        kg = _decimal(resultado.cantidad)
+                    bucket["producido_kg"] = _sumar(bucket["producido_kg"], kg)
+            else:
+                bucket["producido"] = _sumar(bucket["producido"], _decimal(operacion.cantidad_producida))
+            bucket["terminada"] &= operacion.estado == ProduccionOperacion.Estado.COMPLETADA
             operaciones.append({
                 "id": operacion.id,
                 "fase": NOMBRES_FASE.get(key, paso.nombre),
@@ -249,7 +321,7 @@ def _id_data(orden):
                         "peso_obtenido": str(resultado.peso_obtenido) if resultado.peso_obtenido is not None else None,
                         "fecha": resultado.created_at.isoformat(),
                     }
-                    for resultado in operacion.resultados_produccion.all()
+                    for resultado in resultados
                 ],
             })
 
@@ -267,22 +339,16 @@ def _id_data(orden):
     target = _decimal(orden.cantidad_planificada)
     phases = []
     for key in route_keys:
-        produced = min(operaciones_por_fase.get(key, {}).get("producido", Decimal("0")), target)
-        percent = min((produced / target * 100) if target else Decimal("0"), Decimal("100"))
+        fase = operaciones_por_fase.get(key, {})
+        nombre = NOMBRES_FASE.get(key, fase.get("nombre", key))
+        kg = fase.get("producido_kg", Decimal("0"))
         phases.append({
-            "clave": key,
-            "nombre": NOMBRES_FASE.get(key, operaciones_por_fase.get(key, {}).get("nombre", key)),
-            "objetivo": str(target),
-            "producido": str(produced),
-            "pendiente": str(max(target - produced, Decimal("0"))),
-            "avance": round(float(percent), 2),
-            "estado": "completada" if percent >= 100 else "en_proceso" if produced > 0 else "pendiente",
+            **_fase_data(key, nombre, target, fase.get("producido", Decimal("0")), fase.get("terminada", False)),
+            # Kg reales registrados en la etapa; None si algún registro no tiene peso.
+            "producido_kg": str(kg) if kg is not None else None,
         })
     final_produced = _decimal(phases[-1]["producido"]) if phases else Decimal("0")
-    progress = (
-        sum((Decimal(str(phase["avance"])) for phase in phases), Decimal("0")) / len(phases)
-        if phases else Decimal("0")
-    )
+    progress = _avance_fases(phases)
     started = any(operation["fecha_inicio_real"] or _decimal(operation["cantidad_producida"]) > 0 for operation in operaciones)
     return {
         "id": orden.id,
@@ -313,7 +379,6 @@ def _pedido_data(pedido, hoy):
             orden for orden in detalle.ordenes_produccion.all()
             if orden.estado != OrdenProduccion.Estado.CANCELADA
         ]
-        ids = [_id_data(orden) for orden in ordenes]
         objetivo = _decimal(detalle.cantidad)
         cotizacion_version = (
             detalle.version_aceptada.cotizacion_version
@@ -322,6 +387,8 @@ def _pedido_data(pedido, hoy):
         )
         lineas_cotizacion = cotizacion_version.detalles.all() if cotizacion_version else ()
         kg_objetivo, unidades_objetivo = _medidas_comerciales(detalle, lineas_cotizacion)
+        kg_por_unidad = kg_objetivo / objetivo if kg_objetivo and objetivo else None
+        ids = [_id_data(orden, detalle, kg_por_unidad) for orden in ordenes]
         for id_item in ids:
             ratio = min(_decimal(id_item["objetivo"]) / objetivo, Decimal("1")) if objetivo else Decimal("0")
             id_kg_target = kg_objetivo * ratio if kg_objetivo is not None else None
@@ -345,22 +412,12 @@ def _pedido_data(pedido, hoy):
         total_objetivo_ids = sum((_decimal(item["objetivo"]) for item in ids), Decimal("0"))
         for index, fase in enumerate(ruta):
             key = fase["clave"]
-            produced = sum(
-                (_decimal(id_item["fases"][index]["producido"])
-                 for id_item in ids if index < len(id_item["fases"])),
-                Decimal("0"),
-            )
-            target = objetivo
-            pct = min(produced / target * 100, Decimal("100")) if target else Decimal("0")
-            fases.append({
-                "clave": key,
-                "nombre": fase["nombre"],
-                "objetivo": str(target),
-                "producido": str(produced),
-                "pendiente": str(max(target - produced, Decimal("0"))),
-                "avance": round(float(pct), 2),
-                "estado": "completada" if pct >= 100 else "en_proceso" if produced else "pendiente",
-            })
+            fases_ids = [item["fases"][index] for item in ids if index < len(item["fases"])]
+            produced = Decimal("0")
+            for fase_id in fases_ids:
+                produced = _sumar(produced, _optional_decimal(fase_id["producido"]))
+            terminada = total_objetivo_ids >= objetivo and all(f["estado"] == "completada" for f in fases_ids)
+            fases.append(_fase_data(key, fase["nombre"], objetivo, produced, terminada))
         producido = _decimal(fases[-1]["producido"]) if fases else Decimal("0")
         kg_final = Decimal("0")
         unidades_finales = Decimal("0")
@@ -377,10 +434,7 @@ def _pedido_data(pedido, hoy):
             kg_final, kg_final_disponible = producido, True
         kg_terminado = min(kg_final, kg_objetivo) if kg_final_disponible and kg_objetivo is not None else None
         unidades_terminadas = min(unidades_finales, unidades_objetivo) if unidades_finales_disponibles and unidades_objetivo is not None else None
-        avance = (
-            sum((Decimal(str(fase["avance"])) for fase in fases), Decimal("0")) / len(fases)
-            if fases else Decimal("0")
-        )
+        avance = _avance_fases(fases)
         nombre, especificaciones = _detalle_producto(detalle)
         unidad = detalle.unidad_comercial or getattr(
             getattr(detalle.producto_version, "producto", None), "unidad_medida", ""
@@ -403,7 +457,7 @@ def _pedido_data(pedido, hoy):
             "importe_bs": str(_decimal(detalle.precio_total)) if detalle.version_aceptada and detalle.version_aceptada.moneda == "BOB" else None,
             "ruta": ruta,
             "avance": round(float(avance), 2),
-            "estado": "finalizado" if fases and all(f["avance"] >= 100 for f in fases) else "en_curso" if any(item["iniciada"] for item in ids) else "pendiente",
+            "estado": "finalizado" if fases and all(f["estado"] == "completada" for f in fases) else "en_curso" if any(item["iniciada"] for item in ids) else "pendiente",
             "fases": fases,
             "ids": ids,
             "cantidad_ids": len(ids),
@@ -425,7 +479,7 @@ def _pedido_data(pedido, hoy):
     avance_total = _avance_ponderado(productos)
     pendiente = max(objetivo_total - producido_total, Decimal("0"))
     terminado = bool(productos) and all(item["estado"] == "finalizado" for item in productos)
-    iniciada = any(item["estado"] == "en_curso" for item in productos)
+    iniciada = not terminado and any(item["estado"] in ("en_curso", "finalizado") for item in productos)
     fecha = pedido.fecha_entrega_comprometida.date() if pedido.fecha_entrega_comprometida else None
     dias = (fecha - hoy).days if fecha else None
     atrasado = bool(pendiente > 0 and dias is not None and dias < 0 and not terminado)

@@ -56,10 +56,18 @@ from apps.produccion.serializers import (
     TransferenciaProduccionSerializer,
     ResultadoProduccionSerializer,
     RegistrarProduccionInputSerializer,
+    RegistrarMermaInputSerializer,
+    RegistrarScrapInputSerializer,
+    CalidadFinalInputSerializer,
     ParametrosExtrusionOTSerializer,
     ParametrosFlexografiaOTSerializer,
     ParametrosConfeccionOTSerializer,
     HistorialCambioParametroOTSerializer,
+)
+from apps.produccion.permisos import (
+    EjecucionProduccionPermission,
+    GestionProduccionPermission,
+    puede_gestionar,
 )
 from apps.calidad.serializers import (
     ControlCalidadSerializer,
@@ -76,6 +84,7 @@ from apps.produccion.services.ejecucion_produccion_service import (
 from apps.produccion.services.control_produccion_service import (
     crear_control_calidad,
     completar_control_calidad,
+    registrar_calidad_final,
     obtener_controles_operacion,
 )
 from apps.produccion.services.transferencia_produccion_service import (
@@ -416,7 +425,8 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             return Response(resultado, status=status.HTTP_200_OK)
         return Response(resultado, status=status.HTTP_400_BAD_REQUEST)
     @action(
-        detail=True, methods=["post"], url_path="crear-ruta")
+        detail=True, methods=["post"], url_path="crear-ruta",
+        permission_classes=[IsAuthenticated, GestionProduccionPermission])
     def crear_ruta(self, request, pk=None):
         try:
             resultado = crear_ruta_produccion(
@@ -442,8 +452,9 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
             )
     @action(
     detail=True,
-    methods=["post"],            
+    methods=["post"],
     url_path="iniciar",
+    permission_classes=[IsAuthenticated, EjecucionProduccionPermission],
     )
     def iniciar(self, request, pk=None):
         try:
@@ -476,6 +487,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
     detail=True,
     methods=["post"],
     url_path="completar",
+    permission_classes=[IsAuthenticated, GestionProduccionPermission],
     )
     def completar(self, request, pk=None):
         try:
@@ -504,7 +516,7 @@ class OrdenProduccionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def aprobar_jefe(self, request, pk=None):
         """Aprueba la planificación de producción."""
-        if not request.user.has_perm("produccion.change_ordenproduccion"):
+        if not puede_gestionar(request.user):
             raise PermissionDenied("No tiene permiso para aprobar la planificación de producción.")
         from apps.produccion.services.jefe_produccion_service import aprobar_planificacion_jefe
         
@@ -545,25 +557,25 @@ class ColaOperacionViewSet(viewsets.ModelViewSet):
 class RutaProduccionViewSet(viewsets.ModelViewSet):
     queryset = RutaProduccion.objects.all()
     serializer_class = RutaProduccionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, GestionProduccionPermission]
 
 
 class PasoRutaViewSet(viewsets.ModelViewSet):
     queryset = PasoRuta.objects.all()
     serializer_class = PasoRutaSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, GestionProduccionPermission]
 
 
 class RutaOperacionViewSet(viewsets.ModelViewSet):
     queryset = RutaOperacion.objects.all()
     serializer_class = RutaOperacionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, GestionProduccionPermission]
 
 
 class OrdenRutaViewSet(viewsets.ModelViewSet):
     queryset = OrdenRuta.objects.all()
     serializer_class = OrdenRutaSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, GestionProduccionPermission]
 
     @action(
         detail=False,
@@ -600,7 +612,7 @@ class OrdenRutaViewSet(viewsets.ModelViewSet):
 class ProduccionOperacionViewSet(viewsets.ModelViewSet):
     queryset = ProduccionOperacion.objects.all()
     serializer_class = ProduccionOperacionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, GestionProduccionPermission]
 
     # ========================================================
     # EJECUCIÓN DE PRODUCCIÓN
@@ -609,7 +621,7 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def modificar_maquina(self, request, pk=None):
         """Modifica la máquina de una operación (antes de iniciar)."""
-        if not request.user.has_perm("produccion.change_produccionoperacion"):
+        if not puede_gestionar(request.user):
             raise PermissionDenied("No tiene permiso para revisar y modificar máquinas de producción.")
         from apps.produccion.services.jefe_produccion_service import modificar_maquina_operacion
         
@@ -624,7 +636,8 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
             return Response(resultado, status=status.HTTP_200_OK)
         return Response(resultado, status=status.HTTP_400_BAD_REQUEST)
 
-    @action(detail=True, methods=["post"], url_path="iniciar")
+    @action(detail=True, methods=["post"], url_path="iniciar",
+            permission_classes=[IsAuthenticated, EjecucionProduccionPermission])
     def iniciar(self, request, pk=None):
         operacion = self.get_object()
 
@@ -654,30 +667,28 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
     request=RegistrarProduccionInputSerializer,
     responses={200: dict},
     )
-    @action(detail=True, methods=["post"], url_path="registrar-produccion")
+    @action(detail=True, methods=["post"], url_path="registrar-produccion",
+            permission_classes=[IsAuthenticated, EjecucionProduccionPermission])
     def registrar_produccion_action(self, request, pk=None):
         operacion = self.get_object()
-        input_serializer = RegistrarProduccionInputSerializer(data=request.data)
-
-        if not input_serializer.is_valid():
-            return Response(
-                input_serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Conserva el resto de tu código actual...
+        entrada = RegistrarProduccionInputSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        datos = entrada.validated_data
+        datos_resultado = dict(datos["datos_resultado"])
+        if datos.get("peso_kg") is not None:
+            datos_resultado["peso_obtenido"] = datos["peso_kg"]
 
         try:
             resultado = registrar_produccion(
                 produccion_operacion_id=operacion.id,
                 usuario=request.user,
-                cantidad=input_serializer.validated_data["cantidad"],
-                unidad_medida=request.data.get("unidad_medida"),
-                codigo_lote=request.data.get("codigo_lote"),
-                bobinas=request.data.get("bobinas"),
-                producto_version=request.data.get("producto_version"),
-                observaciones=request.data.get("observaciones", ""),
-                datos_resultado=request.data.get("datos_resultado", {}),
+                cantidad=datos["cantidad"],
+                unidad_medida=datos["unidad_medida"],
+                codigo_lote=datos.get("codigo_lote"),
+                bobinas=datos.get("bobinas"),
+                producto_version=datos.get("producto_version"),
+                observaciones=datos["observaciones"],
+                datos_resultado=datos_resultado,
             )
 
             return Response(
@@ -690,20 +701,22 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
                 {"error": str(e)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-    @action(detail=True, methods=["post"], url_path="registrar-scrap")
+    @action(detail=True, methods=["post"], url_path="registrar-scrap",
+            permission_classes=[IsAuthenticated, EjecucionProduccionPermission])
     def registrar_scrap_action(self, request, pk=None):
         operacion = self.get_object()
+
+        entrada = RegistrarScrapInputSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        datos = dict(entrada.validated_data)
+        materia_prima = datos.pop("materia_prima_id")
 
         try:
             resultado = registrar_scrap(
                 produccion_operacion_id=operacion.id,
                 usuario=request.user,
-                materia_prima_id=request.data.get("materia_prima_id"),
-                cantidad_entregada=request.data.get("cantidad_entregada"),
-                cantidad_utilizada=request.data.get("cantidad_utilizada"),
-                cantidad_scrap=request.data.get("cantidad_scrap"),
-                unidad_medida=request.data.get("unidad_medida"),
-                observaciones=request.data.get("observaciones", ""),
+                materia_prima_id=materia_prima.id,
+                **datos,
             )
 
             return Response(
@@ -721,18 +734,19 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-    @action(detail=True, methods=["post"], url_path="registrar-merma")
+    @action(detail=True, methods=["post"], url_path="registrar-merma",
+            permission_classes=[IsAuthenticated, EjecucionProduccionPermission])
     def registrar_merma(self, request, pk=None):
         operacion = self.get_object()
+
+        entrada = RegistrarMermaInputSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
 
         try:
             resultado = registrar_merma_service(
                 produccion_operacion_id=operacion.id,
                 usuario=request.user,
-                cantidad=request.data.get("cantidad"),
-                unidad_medida=request.data.get("unidad_medida"),
-                clasificacion=request.data.get("clasificacion"),
-                observaciones=request.data.get("observaciones", ""),
+                **entrada.validated_data,
             )
 
             return Response(
@@ -750,7 +764,8 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-    @action(detail=True, methods=["post"], url_path="finalizar")
+    @action(detail=True, methods=["post"], url_path="finalizar",
+            permission_classes=[IsAuthenticated, EjecucionProduccionPermission])
     def finalizar(self, request, pk=None):
         operacion = self.get_object()
 
@@ -762,7 +777,10 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
 
             return Response(
                 resultado,
-                status=status.HTTP_200_OK,
+                status=(
+                    status.HTTP_200_OK if resultado.get("exito")
+                    else status.HTTP_400_BAD_REQUEST
+                ),
             )
 
         except ValueError as e:
@@ -770,6 +788,23 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
                 {"error": str(e)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+    @extend_schema(request=CalidadFinalInputSerializer, responses={201: dict})
+    @action(detail=True, methods=["post"], url_path="calidad-final")
+    def calidad_final(self, request, pk=None):
+        """Calidad final de la etapa. Solo el Jefe de Producción (permiso del viewset)."""
+        operacion = self.get_object()
+        entrada = CalidadFinalInputSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        resultado = registrar_calidad_final(
+            produccion_operacion_id=operacion.id,
+            usuario=request.user,
+            **entrada.validated_data,
+        )
+        return Response(
+            resultado,
+            status=status.HTTP_201_CREATED if resultado["exito"] else status.HTTP_400_BAD_REQUEST,
+        )
 
 
 class DosificacionViewSet(viewsets.ModelViewSet):
@@ -979,7 +1014,7 @@ class DosificacionDetalleViewSet(viewsets.ModelViewSet):
 class ConsumoProduccionViewSet(viewsets.ModelViewSet):
     queryset = ConsumoProduccion.objects.all()
     serializer_class = ConsumoProduccionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, EjecucionProduccionPermission]
 
 
 # ============================================================
@@ -989,7 +1024,7 @@ class ConsumoProduccionViewSet(viewsets.ModelViewSet):
 class ControlCalidadViewSet(viewsets.ModelViewSet):
     queryset = ControlCalidad.objects.all()
     serializer_class = ControlCalidadSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, GestionProduccionPermission]
 
     @action(
         detail=False,
@@ -1014,7 +1049,10 @@ class ControlCalidadViewSet(viewsets.ModelViewSet):
 
             return Response(
                 resultado,
-                status=status.HTTP_201_CREATED,
+                status=(
+                    status.HTTP_201_CREATED if resultado.get("exito")
+                    else status.HTTP_400_BAD_REQUEST
+                ),
             )
 
         except ValueError as e:
@@ -1045,7 +1083,10 @@ class ControlCalidadViewSet(viewsets.ModelViewSet):
 
             return Response(
                 resultado,
-                status=status.HTTP_200_OK,
+                status=(
+                    status.HTTP_200_OK if resultado.get("exito")
+                    else status.HTTP_400_BAD_REQUEST
+                ),
             )
 
         except ValueError as e:
@@ -1084,7 +1125,7 @@ class ControlCalidadViewSet(viewsets.ModelViewSet):
 class TransferenciaProduccionViewSet(viewsets.ModelViewSet):
     queryset = TransferenciaProduccion.objects.all()
     serializer_class = TransferenciaProduccionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, EjecucionProduccionPermission]
 
     @action(
         detail=False,
@@ -1204,4 +1245,4 @@ class TransferenciaProduccionViewSet(viewsets.ModelViewSet):
 class ResultadoProduccionViewSet(viewsets.ModelViewSet):
     queryset = ResultadoProduccion.objects.all()
     serializer_class = ResultadoProduccionSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, GestionProduccionPermission]

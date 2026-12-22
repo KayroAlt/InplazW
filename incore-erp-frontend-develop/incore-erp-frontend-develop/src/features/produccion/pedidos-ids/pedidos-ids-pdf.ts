@@ -197,7 +197,7 @@ export function generarPdfSeguimientoPedido(pedido: PedidoIdsPedido, opciones: {
         fmt(f.objetivo),
         fmt(f.producido),
         fmt(f.pendiente),
-        fmtPct(f.avance),
+        f.avance === null ? "—" : fmtPct(f.avance),
         f.estado === "completada" ? "Completada" : f.estado === "en_proceso" ? "En proceso" : "Pendiente",
       ]),
       6,
