@@ -43,6 +43,7 @@ const LiberacionPage = lazy(() => import("@/features/produccion/liberacion/Liber
 const MaterialesPage = lazy(() => import("@/features/produccion/materiales/MaterialesPage"));
 const PedidosIdsPage = lazy(() => import("@/features/produccion/PedidosIdsPage"));
 const ColaProduccionPage = lazy(() => import("@/features/produccion/programacion/ColaProduccionPage"));
+const PanelAeropuertoPage = lazy(() => import("@/features/produccion/programacion/PanelAeropuertoPage"));
 const ProgramacionPage = lazy(() => import("@/features/produccion/programacion/ProgramacionPage"));
 
 // Error
@@ -124,6 +125,10 @@ export const appRoutes: AppRoute[] = [
       {
         path: "/produccion/cola",
         element: <ColaProduccionPage />,
+      },
+      {
+        path: "/produccion/panel",
+        element: <PanelAeropuertoPage />,
       },
       {
         path: "/produccion/materiales",

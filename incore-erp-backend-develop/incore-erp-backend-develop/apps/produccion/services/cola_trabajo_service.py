@@ -264,7 +264,8 @@ def _info_id(ctx: ContextoId | None, linea=None, orden=None) -> dict:
 
 
 def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | None = None,
-         version: int | None = None, ahora: datetime | None = None, con_historial: bool = False) -> dict:
+         version: int | None = None, ahora: datetime | None = None, con_historial: bool = False,
+         indice: dict[int, ContextoId] | None = None) -> dict:
     if not plan.fecha_inicio or not plan.area_produccion_id:
         raise ProgramacionError("El cronograma no tiene área o semana definida.")
     if plan.estado == PlanProduccion.Estado.BORRADOR:
@@ -277,7 +278,8 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
         raise ProgramacionError(f"La jornada debe estar entre {plan.fecha_inicio} y {plan.fecha_fin}.", "jornada")
     historico = version is not None and version != plan.version
 
-    indice = indice_cartera()
+    if indice is None:
+        indice = indice_cartera()
     todas = list(
         HabilitacionJornada.objects.filter(plan_produccion=plan)
         .select_related("orden_produccion", "equipo", "creado_por", "liberado_por")

@@ -67,6 +67,7 @@ export default function ColaProduccionPage() {
         </div>
         <div className="pid-top-actions">
           <span className="pid-chip">{puede ? "Jefatura de Producción" : "Consulta"}</span>
+          <Link className="pid-btn" to={area ? `/produccion/panel?area=${area.id}` : "/produccion/panel"}>Panel aeropuerto</Link>
           <Link className="pid-btn" to="/produccion/programacion">Programación</Link>
         </div>
       </header>

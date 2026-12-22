@@ -335,3 +335,33 @@ export type ColaParams = {
   version?: number;
   historial?: 1;
 };
+
+/* ------------------------------------------------------------ Panel aeropuerto */
+
+export interface MaterialPanel {
+  estado: "listo" | "parcial" | "en_transito" | "sin_material" | "sin_dato";
+  estado_label: string;
+  /** null: el sistema no puede conocer los kg de este ID en el área. */
+  kg_disponibles: string | null;
+  kg_en_transito: string;
+}
+
+type IdPanel = Pick<TrabajoCola, "equipo" | "orden_produccion" | "pedido" | "producto">;
+
+export interface TrabajoPanel extends IdPanel,
+  Pick<TrabajoCola, "id" | "posicion" | "arrastre" | "kg_habilitados" | "kg_hechos" | "kg_saldo"> {
+  destino: string | null;
+  material: MaterialPanel;
+}
+
+export interface PanelArea {
+  area: { id: number; nombre: string };
+  jornada: string;
+  jornada_etiqueta: string;
+  /** null: el área no tiene un cronograma publicado para la jornada en curso. */
+  cronograma: { id: number; numero: number | null; version: number } | null;
+  trabajos: TrabajoPanel[];
+  siguientes: Array<IdPanel & Pick<CandidatoCola, "linea_id" | "kg_habilitable">>;
+  completados: Array<IdPanel & Pick<TrabajoCola, "id" | "jornada" | "kg_hechos">>;
+  maquinas_libres: Maquina[];
+}

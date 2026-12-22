@@ -1,0 +1,128 @@
+/* Panel aeropuerto: siempre oscuro, para leerse de lejos. Colores del prototipo INCORE V0.52. */
+
+.aero {
+  padding: 20px;
+  border-radius: 0 0 12px 12px;
+  background: #142130;
+  color: #e9f2fb;
+  font-size: 16px;
+}
+
+.aero:fullscreen {
+  overflow: auto;
+  padding: 2vw;
+  border-radius: 0;
+  font-size: max(16px, 1.25vw);
+}
+
+.aero small {
+  display: block;
+  font-size: 0.8em;
+  color: #adc1d5;
+}
+
+.aero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 15px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #516376;
+}
+
+.aero-head h2 {
+  margin: 4px 0;
+  font-size: 2em;
+  font-weight: 800;
+  line-height: 1.15;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.aero-resumen {
+  display: grid;
+  text-align: right;
+}
+
+.aero-resumen strong {
+  font-size: 1.3em;
+}
+
+.aero h3 {
+  margin: 22px 0 6px;
+  font-size: 1em;
+  font-weight: 700;
+  color: #d1e1f1;
+}
+
+.aero-tabla {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  background: #1a2c3e;
+}
+
+.aero-tabla th {
+  padding: 0.5em 0.7em;
+  background: #263c51;
+  color: #c1d3e5;
+  font-size: 0.8em;
+  text-align: left;
+}
+
+.aero-tabla td {
+  padding: 0.55em 0.7em;
+  border-bottom: 1px solid #3a4e62;
+}
+
+.aero-tabla .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.aero-grande {
+  font-size: 1.25em;
+  font-weight: 700;
+}
+
+.aero-estado {
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #adc1d5;
+}
+
+.aero-estado.listo {
+  color: #72e0a8;
+}
+
+.aero-estado.parcial,
+.aero-estado.en_transito {
+  color: #f0c76b;
+}
+
+.aero-estado.sin_material {
+  color: #ff9d94;
+}
+
+.aero-alerta {
+  margin: 0 0 14px;
+  padding: 0.6em 0.8em;
+  border-radius: 8px;
+  background: #7a2320;
+  color: #fff;
+  font-weight: 700;
+}
+
+.aero .aero-vacio {
+  padding: 28px;
+  text-align: center;
+  color: #adc1d5;
+}
+
+.aero-nota {
+  margin: 10px 0 0;
+  font-size: 0.8em;
+  color: #adc1d5;
+}
