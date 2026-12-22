@@ -24,6 +24,7 @@ from apps.produccion.views import (
 from apps.produccion.ejecucion_views import EjecucionViewSet
 from apps.produccion.liberacion_views import LiberacionViewSet
 from apps.produccion.programacion_views import CronogramaViewSet
+from apps.produccion.registro_views import RegistroViewSet
 from apps.produccion.wip_views import WipViewSet
 from apps.produccion.revision_tecnica_views import (
     RevisionTecnicaOfertaViewSet,
@@ -54,6 +55,8 @@ router.register(r"revision-tecnica-productos", RevisionTecnicaProductoViewSet, b
 router.register(r"cronogramas", CronogramaViewSet, basename="cronograma")
 # Ejecución: lectura de rutas, etapas y registros por ID.
 router.register(r"ejecucion", EjecucionViewSet, basename="ejecucion")
+# Registro por área: hoja de trabajo del operador en cada etapa.
+router.register(r"registro", RegistroViewSet, basename="registro")
 # WIP: entregas entre áreas, movimientos y kardex por ID.
 router.register(r"wip", WipViewSet, basename="wip")
 router.register(r"liberacion", LiberacionViewSet, basename="liberacion")

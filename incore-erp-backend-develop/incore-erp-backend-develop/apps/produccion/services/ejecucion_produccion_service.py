@@ -698,6 +698,7 @@ def finalizar_operacion(
      - La operación debe estar en proceso.
      - La etapa anterior debe haber terminado con la calidad final aprobada, sin entregas en tránsito.
      - Con menos kg que el objetivo hace falta un motivo (observaciones).
+     - La máquina no puede tener una parada abierta.
 
      Flujo:
      en_proceso -> completada
@@ -731,6 +732,8 @@ def finalizar_operacion(
             "operacion": operacion.id,
         }
     impedimento = wip.impedimento_para_finalizar(operacion)
+    if not impedimento and operacion.paradas.filter(fin__isnull=True).exists():
+        impedimento = "La máquina figura detenida: reanúdela antes de finalizar."
     if not impedimento and not observaciones.strip() and wip.falta_para_objetivo(operacion):
         impedimento = "La etapa no llegó al objetivo: indique el motivo para finalizarla."
     if impedimento:

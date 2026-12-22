@@ -20,6 +20,7 @@ from apps.produccion.models import(
     DosificacionDetalle,
     ConsumoProduccion,
     TransferenciaProduccion,
+    InsumoFlexografia,
     ResultadoProduccion,
     ParametrosExtrusionOT,
     ParametrosFlexografiaOT,
@@ -83,6 +84,78 @@ class RegistrarMermaInputSerializer(serializers.Serializer):
     unidad_medida = UnidadProduccionField(default="kg")
     clasificacion = serializers.ChoiceField(choices=MermaProduccion.Clasificacion.choices)
     observaciones = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class PesoField(serializers.DecimalField):
+    """Peso de balanza en kg, con tres decimales."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("max_digits", 10)
+        kwargs.setdefault("min_value", Decimal("0"))
+        super().__init__(decimal_places=3, **kwargs)
+
+
+class RenglonInputSerializer(serializers.Serializer):
+    """Común a los renglones de la hoja. Las horas son locales; el servicio les pone la fecha."""
+
+    operadores = serializers.CharField(max_length=200)
+    hora_inicio = serializers.TimeField(required=False, allow_null=True, default=None)
+    hora_fin = serializers.TimeField(required=False, allow_null=True, default=None)
+    scrap_kg = CantidadPositivaField(required=False, allow_null=True, default=None)
+    scrap_motivo = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+    observaciones = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+
+class RegistrarPiezaInputSerializer(RenglonInputSerializer):
+    """Pesaje de una bobina o paquete. El neto y el número los calcula el servicio."""
+
+    peso_bruto = PesoField(min_value=Decimal("0.001"))
+    peso_cono = PesoField(default=Decimal("0"))
+    peso_forro = PesoField(default=Decimal("0"))
+    unidades = serializers.IntegerField(min_value=1, max_value=2_000_000_000, required=False, allow_null=True, default=None)
+    etiquetado = serializers.BooleanField(default=False)
+    conforme = serializers.BooleanField(default=True)
+    defecto = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    bobina_entrada = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    peso_entrada = PesoField(min_value=Decimal("0.001"), required=False, allow_null=True, default=None)
+    metros = CantidadPositivaField(required=False, allow_null=True, default=None)
+
+    def validate(self, attrs):
+        if attrs["conforme"]:
+            attrs["defecto"] = ""
+        elif not attrs["defecto"]:
+            raise serializers.ValidationError({"defecto": "Indique el defecto del producto no conforme."})
+        return attrs
+
+
+class BobinaConfeccionadaInputSerializer(RenglonInputSerializer):
+    bobina = serializers.CharField(max_length=30)
+    # Vacío: saldo de una bobina que ya se anotó con su peso.
+    peso = PesoField(min_value=Decimal("0.001"), required=False, allow_null=True, default=None)
+    unidades = serializers.IntegerField(min_value=1, max_value=2_000_000_000)
+
+
+class InsumoFlexografiaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InsumoFlexografia
+        exclude = ["id", "produccion_operacion", "usuario", "updated_at"]
+        extra_kwargs = {
+            campo: {"min_value": Decimal("0")}
+            for campo in ("tinta_inicial", "tinta_final", "solvente_inicial", "solvente_final", "tesa_metros", "raclas_metros")
+        }
+
+    def validate(self, attrs):
+        for insumo in ("tinta", "solvente"):
+            inicial, final = attrs.get(f"{insumo}_inicial"), attrs.get(f"{insumo}_final")
+            if final is not None and (inicial is None or final > inicial):
+                raise serializers.ValidationError(
+                    {f"{insumo}_final": f"El peso final de {insumo} no puede ser mayor que el inicial."}
+                )
+        return attrs
+
+
+class MotivoRegistroInputSerializer(serializers.Serializer):
+    motivo = serializers.CharField(max_length=300)
 
 
 class RegistrarScrapInputSerializer(serializers.Serializer):

@@ -1,0 +1,470 @@
+"""
+Registro por área: la hoja que llena el operador en Extrusión, Flexografía y Confección.
+
+Sigue las hojas en papel de la planta. Cada bobina o paquete se pesa por separado y crea un
+resultado de producción, así que avances, cola, WIP y NEPA siguen saliendo de un solo sitio. El
+scrap del renglón es una merma de la etapa. Una pieza no conforme cuenta como producida y además
+como merma «producto no conforme», igual que en Ejecución.
+
+En Confección las bobinas que entran y los paquetes que salen son dos listas independientes.
+"""
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.produccion.models import (
+    BobinaConfeccionada,
+    InsumoFlexografia,
+    LoteProduccion,
+    MermaProduccion,
+    ParadaMaquina,
+    ProduccionOperacion,
+    RegistroPieza,
+)
+from apps.produccion.serializers import InsumoFlexografiaSerializer
+from apps.produccion.services import ejecucion_consulta_service as ejecucion
+from apps.produccion.services import ejecucion_produccion_service as acciones
+from apps.produccion.services import programacion_service as prog
+from apps.produccion.services import wip_service as wip
+from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
+
+CERO = Decimal("0")
+CENTESIMA = Decimal("0.01")
+NO_CONFORME = MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
+MAX_CAMARAS = 6
+# El reloj de la computadora de planta puede ir algo adelantado.
+TOLERANCIA_RELOJ = timedelta(minutes=5)
+AREAS = ("extrusion", "flexografia", "confeccion")
+# La jornada va de 07:00 a 07:00; se parte en dos turnos de 12 horas.
+FIN_TURNO_DIURNO = time(19, 0)
+
+Turno = RegistroPieza.Turno
+
+
+class RegistroError(ValueError):
+    """Regla de negocio incumplida; el mensaje se muestra al usuario."""
+
+
+def turno_de(momento: datetime) -> str:
+    hora = timezone.localtime(momento, prog.ZONA_OPERATIVA).time()
+    return Turno.DIURNO if prog.HORA_CORTE <= hora < FIN_TURNO_DIURNO else Turno.NOCTURNO
+
+
+def _clave(operacion) -> str:
+    return _fase_key(operacion.ruta_operacion.ruta_paso.nombre)
+
+
+def _exige_unidades(clave: str, detalle) -> bool:
+    """Confección cuenta unidades, salvo que el ID se venda por kilo."""
+    return clave == "confeccion" and (detalle is None or (detalle.venta_por or "").lower() != "kilo")
+
+
+# ---------------------------------------------------------------------------
+# Lectura
+# ---------------------------------------------------------------------------
+
+def _texto(valor) -> str:
+    if valor is None or valor == "":
+        return ""
+    if isinstance(valor, bool):
+        return "Sí" if valor else "No"
+    if isinstance(valor, Decimal):
+        return f"{valor.normalize():f}".replace(".", ",")
+    if isinstance(valor, (list, tuple)):
+        return ", ".join(str(v) for v in valor if v)
+    return str(valor)
+
+
+def _instrucciones(orden, clave: str) -> list[dict]:
+    """Parámetros de la OT que el operador necesita en su área; solo los que tienen dato."""
+    p = getattr(orden, f"parametros_{clave}", None)
+    if p is None:
+        return []
+    if clave == "extrusion":
+        filas = [
+            ("Material", p.material), ("Ancho", p.ancho_extrusion), ("Ancho desdoblado", p.ancho_desdoblado),
+            ("Micraje", p.micraje), ("Metros", p.metros), ("Fuelle", p.fuelle), ("Tratado", p.tratado),
+            ("Película", p.configuracion_pelicula), ("Núcleo", p.tipo_nucleo), ("Diámetro de núcleo", p.diametro_nucleo),
+        ]
+    elif clave == "flexografia":
+        filas = [
+            ("Colores", p.colores_impresion), ("Trabajo", p.get_tipo_trabajo_display()),
+            ("Modalidad", p.get_modalidad_impresion_display()), ("Tratado", p.get_tipo_tratado_display()),
+            ("Rodillo cara A", p.rodillo_cara_a), ("Rodillo cara B", p.rodillo_cara_b),
+            ("LPI", p.lpi), ("BCM", p.bcm), ("Viscosidad", p.viscosidad), ("Observaciones", p.observaciones),
+        ]
+    else:
+        filas = [
+            ("Ancho", p.ancho_confeccion), ("Largo", p.largo_confeccion), ("Sello", p.tipo_sello),
+            ("Troquel", p.tipo_troquel), ("N.º de troquel", p.numero_troquel), ("Asa", p.asa),
+        ]
+    return [{"label": label, "valor": _texto(valor)} for label, valor in filas if _texto(valor)]
+
+
+def _kg(merma) -> str | None:
+    return str(merma.cantidad) if merma else None
+
+
+def _renglon_json(r) -> dict:
+    return {
+        "id": r.id,
+        "operadores": r.operadores,
+        "hora_inicio": r.hora_inicio,
+        "hora_fin": r.hora_fin,
+        "scrap_kg": _kg(r.scrap),
+        "scrap_motivo": r.scrap.observaciones if r.scrap else "",
+        "observaciones": r.observaciones,
+        "usuario": wip.nombre_usuario(r.usuario),
+        "anulada": r.anulada_en is not None,
+        "motivo_anulacion": r.motivo_anulacion,
+    }
+
+
+def _pieza_json(p: RegistroPieza) -> dict:
+    return {
+        **_renglon_json(p),
+        "codigo": p.codigo,
+        "numero": p.numero,
+        "turno": p.get_turno_display(),
+        "peso_bruto": str(p.peso_bruto),
+        "peso_cono": str(p.peso_cono),
+        "peso_forro": str(p.peso_forro),
+        "peso_neto": str(p.peso_neto),
+        "unidades": p.unidades,
+        "etiquetado": p.etiquetado,
+        "conforme": p.conforme,
+        "defecto": p.defecto,
+        "bobina_entrada": p.bobina_entrada,
+        "peso_entrada": None if p.peso_entrada is None else str(p.peso_entrada),
+        "metros": None if p.metros is None else str(p.metros),
+    }
+
+
+def _bobina_json(b: BobinaConfeccionada) -> dict:
+    return {**_renglon_json(b), "bobina": b.bobina, "peso": None if b.peso is None else str(b.peso), "unidades": b.unidades}
+
+
+def _insumos(operacion, orden) -> list[dict]:
+    """Cámaras ya anotadas; si no hay ninguna, las que prevé la OT."""
+    filas = list(operacion.insumos_flexografia.all())
+    if filas:
+        return [{**InsumoFlexografiaSerializer(f).data, "guardada": True} for f in filas]
+    p = getattr(orden, "parametros_flexografia", None)
+    if p is None:
+        return []
+    colores = [
+        (c.color, "/".join(_texto(v) for v in (c.lpi, c.bcm) if v is not None), _texto(c.viscosidad))
+        for c in p.detalles_color.all() if c.color
+    ] or [(color, "", "") for color in p.colores_impresion if color]
+    return [
+        {
+            **InsumoFlexografiaSerializer(
+                InsumoFlexografia(camara=n, color=color, lpi_bcm=lpi_bcm[:30], viscosidad=viscosidad)
+            ).data,
+            "guardada": False,
+        }
+        for n, (color, lpi_bcm, viscosidad) in enumerate(colores[:MAX_CAMARAS], start=1)
+    ]
+
+
+def _bobinas_disponibles(operacion) -> list[dict]:
+    """Bobinas que pesó la etapa anterior, para no volver a escribir su número y su peso."""
+    anterior = wip._anterior(operacion)
+    if anterior is None:
+        return []
+    usadas = set(
+        operacion.piezas.filter(anulada_en__isnull=True).exclude(bobina_entrada="").values_list("bobina_entrada", flat=True)
+    ) | set(operacion.bobinas_confeccionadas.filter(anulada_en__isnull=True).values_list("bobina", flat=True))
+    return [
+        # Flexografía conserva el número con el que la bobina salió de Extrusión.
+        {"bobina": numero, "peso": str(p.peso_neto), "usada": numero in usadas}
+        for p in anterior.piezas.filter(anulada_en__isnull=True, conforme=True).order_by("numero")
+        for numero in [p.bobina_entrada or str(p.numero)]
+    ]
+
+
+def _parada_json(p: ParadaMaquina) -> dict:
+    return {
+        "id": p.id,
+        "motivo": p.motivo,
+        "inicio": p.inicio,
+        "fin": p.fin,
+        "minutos": int((p.fin - p.inicio).total_seconds() // 60) if p.fin else None,
+        "usuario": wip.nombre_usuario(p.usuario),
+    }
+
+
+def _totales(clave: str, operacion, piezas, bobinas) -> dict:
+    """Pie de la hoja. La diferencia es lo que entró y no aparece como producto ni como scrap."""
+    neto = sum((p.peso_neto for p in piezas), CERO)
+    scrap = sum(
+        (m.cantidad for m in operacion.mermas.exclude(clasificacion=NO_CONFORME) if es_unidad_kg(m.unidad_medida)), CERO,
+    )
+    if clave == "confeccion":
+        entrada = sum((b.peso or CERO for b in bobinas), CERO)
+    elif clave == "flexografia":
+        entrada = sum((p.peso_entrada or CERO for p in piezas), CERO)
+    else:
+        entrada = None
+    return {
+        "piezas": len(piezas),
+        "kg_neto": prog._q(neto),
+        "kg_no_conforme": prog._q(sum((p.peso_neto for p in piezas if not p.conforme), CERO)),
+        "kg_scrap": prog._q(scrap),
+        "kg_entrada": prog._q(entrada),
+        "kg_diferencia": prog._q(entrada - neto - scrap) if entrada else None,
+        "metros": prog._q(sum((p.metros or CERO for p in piezas), CERO)),
+        "unidades": sum(p.unidades or 0 for p in piezas),
+        "unidades_confeccionadas": sum(b.unidades for b in bobinas),
+    }
+
+
+def hoja(operacion_id: int, usuario) -> dict | None:
+    """Hoja de trabajo de una etapa. None si no existe o no es de un área con registro."""
+    operacion = (
+        ProduccionOperacion.objects.filter(id=operacion_id)
+        .select_related("orden_ruta", "ruta_operacion__ruta_paso").first()
+    )
+    if operacion is None or _clave(operacion) not in AREAS:
+        return None
+    datos = ejecucion.detalle(operacion.orden_ruta.orden_produccion_id, usuario)
+    i = next((i for i, o in enumerate(datos["operaciones"]) if o["id"] == operacion_id), None) if datos else None
+    if i is None:
+        return None
+    etapa = datos["operaciones"][i]
+    orden = operacion.orden_ruta.orden_produccion
+    piezas = list(operacion.piezas.select_related("usuario", "scrap"))
+    vigentes = [p for p in piezas if p.anulada_en is None]
+    ultima = vigentes[0] if vigentes else None
+    clave = etapa["clave"]
+    bobinas = list(operacion.bobinas_confeccionadas.select_related("usuario", "scrap"))
+    bobinas_vigentes = [b for b in bobinas if b.anulada_en is None]
+    ultimas = [r for r in (ultima, bobinas_vigentes[0] if bobinas_vigentes else None) if r]
+    operadores = max(ultimas, key=lambda r: r.created_at).operadores if ultimas else ""
+    fases = datos["fases"]
+    return {
+        "puede_gestionar": datos["puede_gestionar"],
+        "puede_ejecutar": datos["puede_ejecutar"],
+        "bloqueo": datos["bloqueo"],
+        "ruta_aprobada": datos["paso"] not in ("crear_ruta", "aprobar"),
+        "orden_produccion": datos["orden_produccion"],
+        "pedido": datos["pedido"],
+        "producto": datos["producto"],
+        "objetivo": datos["objetivo"],
+        "kg_objetivo": datos["kg_objetivo"],
+        "fase": fases[i] if fases and i < len(fases) else None,
+        "operacion": etapa,
+        "exige_unidades": _exige_unidades(clave, orden.pedido_detalle),
+        "instrucciones": _instrucciones(orden, clave),
+        "bobinas_disponibles": _bobinas_disponibles(operacion),
+        "insumos": _insumos(operacion, orden) if clave == "flexografia" else [],
+        # Lo que se repite de un renglón a otro se propone con el último valor escrito.
+        "sugerido": {
+            "operadores": operadores,
+            "hora_inicio": ultima.hora_fin if ultima else etapa["iniciada_en"],
+            "hora_inicio_bobina": bobinas_vigentes[0].hora_fin if bobinas_vigentes else etapa["iniciada_en"],
+            "peso_cono": str(ultima.peso_cono) if ultima else "",
+            "peso_forro": str(ultima.peso_forro) if ultima else "",
+            "unidades": ultima.unidades if ultima else None,
+        },
+        "totales": _totales(clave, operacion, vigentes, bobinas_vigentes),
+        "piezas": [_pieza_json(p) for p in piezas],
+        "bobinas": [_bobina_json(b) for b in bobinas],
+        "paradas": [_parada_json(p) for p in operacion.paradas.select_related("usuario")],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Transacciones
+# ---------------------------------------------------------------------------
+
+def _bloquear_etapa(operacion_id: int) -> ProduccionOperacion:
+    """Mismo orden de bloqueo que Ejecución y WIP: primero la OT, después la etapa."""
+    if not ProduccionOperacion.objects.filter(id=operacion_id).exists():
+        raise RegistroError("La etapa no existe.")
+    wip._bloquear_orden(rutas__operaciones=operacion_id)
+    operacion = (
+        ProduccionOperacion.objects.select_for_update(of=("self",))
+        .select_related("orden_ruta__orden_produccion", "ruta_operacion__ruta_paso").get(id=operacion_id)
+    )
+    if _clave(operacion) not in AREAS:
+        raise RegistroError("Esta etapa no usa el registro por área.")
+    if operacion.estado != ProduccionOperacion.Estado.EN_PROCESO:
+        raise RegistroError("La etapa no está en proceso.")
+    return operacion
+
+
+def _siguiente_numero(operacion) -> tuple[int, str]:
+    """Número y código (OT-00012-1-001) de la pieza. No reutiliza los de una pieza anulada."""
+    base = f"{operacion.orden_ruta.orden_produccion.numero}-{operacion.numero_operacion}"
+    n = operacion.lotes_produccion.count() + operacion.piezas.filter(anulada_en__isnull=False).count() + 1
+    while (
+        LoteProduccion.objects.filter(codigo=f"{base}-{n:03d}").exists()
+        or RegistroPieza.objects.filter(codigo=f"{base}-{n:03d}").exists()
+    ):
+        n += 1
+    return n, f"{base}-{n:03d}"
+
+
+def _momento(hora: time, limite: datetime) -> datetime:
+    """La última vez que fue esa hora antes de `limite`: así 23:50 a las 00:10 es de ayer."""
+    local = timezone.localtime(limite, prog.ZONA_OPERATIVA)
+    momento = datetime.combine(local.date(), hora, tzinfo=prog.ZONA_OPERATIVA)
+    return momento if momento <= limite else momento - timedelta(days=1)
+
+
+def _comun(operacion, usuario, datos: dict) -> dict:
+    """Campos del renglón; anota su scrap como merma de la etapa."""
+    if operacion.paradas.filter(fin__isnull=True).exists():
+        raise RegistroError("La máquina figura detenida: reanúdela para registrar.")
+    ahora = timezone.now()
+    fin = _momento(datos["hora_fin"], ahora + TOLERANCIA_RELOJ) if datos["hora_fin"] else ahora
+    scrap = None
+    if datos["scrap_kg"]:
+        scrap = MermaProduccion.objects.create(
+            produccion_operacion=operacion, clasificacion=MermaProduccion.Clasificacion.MERMA_NORMAL,
+            cantidad=datos["scrap_kg"], unidad_medida="kg", usuario=usuario, fecha_merma=fin,
+            observaciones=datos["scrap_motivo"],
+        )
+    return {
+        "produccion_operacion": operacion, "usuario": usuario, "scrap": scrap,
+        "operadores": datos["operadores"], "observaciones": datos["observaciones"],
+        "hora_inicio": _momento(datos["hora_inicio"], fin) if datos["hora_inicio"] else None, "hora_fin": fin,
+    }
+
+
+@transaction.atomic
+def registrar_pieza(operacion_id: int, usuario, datos: dict) -> RegistroPieza:
+    operacion = _bloquear_etapa(operacion_id)
+    clave = _clave(operacion)
+    neto = (datos["peso_bruto"] - datos["peso_cono"] - datos["peso_forro"]).quantize(CENTESIMA, ROUND_HALF_UP)
+    if neto <= 0:
+        raise RegistroError("El peso bruto debe ser mayor que conos y forros juntos.")
+    unidades = datos["unidades"] if clave == "confeccion" else None
+    por_unidades = _exige_unidades(clave, operacion.orden_ruta.orden_produccion.pedido_detalle)
+    if por_unidades and not unidades:
+        raise RegistroError("Indique las bolsas del paquete.")
+
+    comun = _comun(operacion, usuario, datos)
+    numero, codigo = _siguiente_numero(operacion)
+    r = acciones.registrar_produccion(
+        produccion_operacion_id=operacion.id,
+        usuario=usuario,
+        cantidad=unidades if por_unidades else neto,
+        unidad_medida="unidad" if por_unidades else "kg",
+        codigo_lote=codigo,
+        bobinas=[{"peso": neto}] if clave == "extrusion" else None,
+        observaciones=datos["observaciones"],
+        datos_resultado={"peso_obtenido": neto} if por_unidades else None,
+    )
+    if not r["exito"]:
+        raise RegistroError(r["mensaje"])
+    no_conforme = None
+    if not datos["conforme"]:
+        no_conforme = MermaProduccion.objects.create(
+            produccion_operacion=operacion, clasificacion=NO_CONFORME, cantidad=neto, unidad_medida="kg",
+            usuario=usuario, fecha_merma=comun["hora_fin"], observaciones=f"{codigo}: {datos['defecto']}",
+        )
+    entrada = {k: datos[k] for k in ("bobina_entrada", "peso_entrada", "metros")} if clave == "flexografia" else {}
+    return RegistroPieza.objects.create(
+        **comun, **entrada, **{k: datos[k] for k in ("peso_bruto", "peso_cono", "peso_forro", "etiquetado", "conforme", "defecto")},
+        resultado_id=r["resultado_produccion"]["id"], no_conforme=no_conforme, numero=numero, codigo=codigo,
+        turno=turno_de(comun["hora_fin"]), peso_neto=neto, unidades=unidades,
+    )
+
+
+@transaction.atomic
+def registrar_bobina(operacion_id: int, usuario, datos: dict) -> BobinaConfeccionada:
+    operacion = _bloquear_etapa(operacion_id)
+    if _clave(operacion) != "confeccion":
+        raise RegistroError("Las bobinas confeccionadas solo se anotan en Confección.")
+    return BobinaConfeccionada.objects.create(
+        **_comun(operacion, usuario, datos), bobina=datos["bobina"], peso=datos["peso"], unidades=datos["unidades"],
+    )
+
+
+@transaction.atomic
+def guardar_insumo(operacion_id: int, usuario, datos: dict) -> InsumoFlexografia:
+    operacion = _bloquear_etapa(operacion_id)
+    if _clave(operacion) != "flexografia":
+        raise RegistroError("Las cámaras de impresión solo existen en Flexografía.")
+    datos = dict(datos)
+    return InsumoFlexografia.objects.update_or_create(
+        produccion_operacion=operacion, camara=datos.pop("camara"), defaults={**datos, "usuario": usuario},
+    )[0]
+
+
+def _anular(renglon, usuario, motivo: str, *campos: str) -> None:
+    """Marca el renglón y borra lo que había sumado; lo escrito queda en el renglón."""
+    borrar = [getattr(renglon, c) for c in ("scrap", *campos)]
+    for campo in ("scrap", *campos):
+        setattr(renglon, campo, None)
+    renglon.anulada_en = timezone.now()
+    renglon.anulada_por = usuario
+    renglon.motivo_anulacion = motivo
+    renglon.save(update_fields=["scrap", *campos, "anulada_en", "anulada_por", "motivo_anulacion"])
+    for fila in borrar:
+        if fila is not None:
+            fila.delete()
+
+
+def _vigente(filas, renglon_id: int):
+    renglon = filas.select_for_update(of=("self",)).filter(id=renglon_id).first()
+    if renglon is None:
+        raise RegistroError("El registro no existe en esta etapa.")
+    if renglon.anulada_en:
+        raise RegistroError("El registro ya está anulado.")
+    return renglon
+
+
+@transaction.atomic
+def anular_bobina(operacion_id: int, bobina_id: int, usuario, motivo: str) -> BobinaConfeccionada:
+    bobina = _vigente(_bloquear_etapa(operacion_id).bobinas_confeccionadas, bobina_id)
+    _anular(bobina, usuario, motivo)
+    return bobina
+
+
+@transaction.atomic
+def anular_pieza(operacion_id: int, pieza_id: int, usuario, motivo: str) -> RegistroPieza:
+    """Quita la pieza de la producción. No se puede si sus kg ya salieron de la etapa."""
+    operacion = _bloquear_etapa(operacion_id)
+    pieza = _vigente(operacion.piezas, pieza_id)
+    if pieza.conforme:
+        ctx = prog.indice_cartera().get(operacion.orden_ruta.orden_produccion_id)
+        disponible = wip.saldo_etapa(operacion, wip._anterior(operacion) is None, ctx.ratio_kg if ctx else None).por_entregar
+        if disponible is None:
+            raise RegistroError("Hay registros en unidades sin peso: no se puede comprobar si la pieza ya se entregó.")
+        if pieza.peso_neto > disponible:
+            raise RegistroError(
+                f"Solo quedan {prog._q(disponible)} kg sin entregar en la etapa. Devuelva la entrega en WIP antes de anular."
+            )
+    cantidad, lote = pieza.resultado.cantidad, pieza.resultado.lote
+    _anular(pieza, usuario, motivo, "no_conforme", "resultado")
+    lote.bobinas.all().delete()
+    lote.delete()
+    operacion.cantidad_producida -= cantidad
+    operacion.save(update_fields=["cantidad_producida", "updated_at"])
+    return pieza
+
+
+@transaction.atomic
+def detener(operacion_id: int, usuario, motivo: str) -> ParadaMaquina:
+    operacion = _bloquear_etapa(operacion_id)
+    if operacion.paradas.filter(fin__isnull=True).exists():
+        raise RegistroError("La máquina ya figura detenida.")
+    return ParadaMaquina.objects.create(produccion_operacion=operacion, motivo=motivo, usuario=usuario)
+
+
+@transaction.atomic
+def reanudar(operacion_id: int, usuario) -> ParadaMaquina:
+    parada = _bloquear_etapa(operacion_id).paradas.filter(fin__isnull=True).first()
+    if parada is None:
+        raise RegistroError("La máquina no figura detenida.")
+    parada.fin = timezone.now()
+    parada.cerrada_por = usuario
+    parada.save(update_fields=["fin", "cerrada_por"])
+    return parada
