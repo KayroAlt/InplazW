@@ -75,6 +75,19 @@ export interface ApiAuthConfig {
    * - sistemas de autenticación especiales
    */
   getHeaders?: () => ApiHeaders;
+
+  /**
+   * Renueva la credencial tras un HTTP 401. Recibe el token rechazado.
+   *
+   * La petición se repite una sola vez con la credencial nueva.
+   * Si la promesa se rechaza, la petición falla con ese error.
+   */
+  renew?: (rejectedToken: string) => Promise<unknown>;
+
+  /**
+   * Peticiones cuyo 401 no se debe a una credencial vencida, como el login.
+   */
+  skipRenew?: (url: string) => boolean;
 }
 
 /**

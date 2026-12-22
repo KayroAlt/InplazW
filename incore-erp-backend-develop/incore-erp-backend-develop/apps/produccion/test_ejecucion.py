@@ -316,6 +316,75 @@ class EjecucionTests(EjecucionBase):
         self.assertEqual(self.accion(confeccion, "iniciar").status_code, 400)
         self.assertEqual(self.ver()["paso"], "calidad")
 
+    def rechazar(self, operacion, motivo="Micraje"):
+        self.assertEqual(self.accion(operacion, "finalizar").status_code, 200)
+        r = self.accion(operacion, "calidad-final", {"resultado": "rechazado", "observaciones": motivo}, self.api)
+        self.assertEqual(r.status_code, 201, r.data)
+
+    def test_reabrir_etapa_rechazada_hasta_aprobarla(self):
+        extrusion, confeccion = self.en_proceso()
+        self.extruir(extrusion, 50)
+        self.rechazar(extrusion)
+        r = self.accion(extrusion, "reabrir", {"motivo": "Repetir con 40 micras"}, self.api)
+        self.assertEqual((r.status_code, r.data["estado"]), (200, "en_proceso"), r.data)
+        data = self.ver()
+        fila = data["operaciones"][0]
+        self.assertEqual((data["paso"], fila["calidad_final"], fila["finalizada_en"], fila["kg_producidos"]),
+                         ("producir", None, None, "50.00"))
+        self.assertEqual([(a["motivo"], a["rechazo"], a["usuario"]) for a in fila["reaperturas"]],
+                         [("Repetir con 40 micras", "Micraje", "jefe")])
+        self.extruir(extrusion, 30)
+        self.accion(extrusion, "finalizar")
+        # El rechazo atendido no vuelve a abrir la etapa ni cuenta como inspección.
+        self.assertEqual((self.ver()["paso"], self.ver()["operaciones"][0]["calidad_final"]), ("calidad", None))
+        self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "x"}, self.api).status_code, 400)
+        self.assertEqual(self.accion(confeccion, "iniciar").status_code, 400)
+        self.assertEqual(self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api).status_code, 201)
+        self.assertEqual(self.accion(confeccion, "iniciar").status_code, 200)
+
+    def test_se_puede_reabrir_por_cada_rechazo(self):
+        extrusion, _ = self.en_proceso()
+        self.extruir(extrusion, 50)
+        for vuelta in (1, 2):
+            self.rechazar(extrusion, f"Rechazo {vuelta}")
+            self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "Corregir"}, self.api).status_code, 200)
+        self.assertEqual([a["rechazo"] for a in self.ver()["operaciones"][0]["reaperturas"]], ["Rechazo 2", "Rechazo 1"])
+
+    def test_reabrir_exige_jefe_motivo_y_rechazo(self):
+        extrusion, _ = self.en_proceso()
+        self.extruir(extrusion, 50)
+        motivo = {"motivo": "Corregir"}
+        self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.api).status_code, 400)
+        self.accion(extrusion, "finalizar")
+        self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.api).status_code, 400)
+        self.accion(extrusion, "calidad-final", {"resultado": "observado", "observaciones": "Color"}, self.api)
+        self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.api).status_code, 400)
+        self.accion(extrusion, "calidad-final", {"resultado": "rechazado", "observaciones": "Micraje"}, self.api)
+        self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.op).status_code, 403)
+        for datos in ({}, {"motivo": "   "}):
+            self.assertEqual(self.accion(extrusion, "reabrir", datos, self.api).status_code, 400)
+        self.assertEqual(self.accion(extrusion, "reabrir", motivo, self.api).status_code, 200)
+
+    def test_no_reabre_una_etapa_aprobada(self):
+        extrusion, _ = self.en_proceso()
+        self.extruir(extrusion, 50)
+        self.rechazar(extrusion)
+        self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api)
+        r = self.accion(extrusion, "reabrir", {"motivo": "Corregir"}, self.api)
+        self.assertEqual((r.status_code, r.data["mensaje"]), (400, "La etapa ya tiene la calidad final aprobada."))
+
+    def test_no_reabre_con_la_maquina_ocupada(self):
+        extrusion, _ = self.en_proceso()
+        self.extruir(extrusion, 50)
+        self.rechazar(extrusion)
+        otra, _ = self.en_proceso(self.crear_orden("OT-2", 100, "kilo", 100))
+        r = self.accion(extrusion, "reabrir", {"motivo": "Corregir"}, self.api)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("OT-2", r.data["mensaje"])
+        self.extruir(otra, 10)
+        self.accion(otra, "finalizar")
+        self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "Corregir"}, self.api).status_code, 200)
+
     def test_lectura_antes_de_la_ruta_y_bloqueo_comercial(self):
         OrdenProduccion.objects.filter(pk=self.orden.pk).update(estado_revision_comercial="pendiente")
         data = self.ver()

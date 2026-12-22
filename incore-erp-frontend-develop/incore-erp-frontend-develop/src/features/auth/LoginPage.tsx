@@ -9,6 +9,7 @@ import { Label } from '@/components/ui';
 export default function LoginPage() {
   const navigate = useNavigate();
   const login = useAuthStore(s => s.login);
+  const sesionVencida = useAuthStore(s => s.sesionVencida);
 
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('Admin12345');
@@ -185,6 +186,12 @@ export default function LoginPage() {
 
               </div>
             </div>
+
+            {sesionVencida && !error && (
+              <div role="status" className="rounded-lg bg-accent border border-border px-3 py-2 text-sm text-accent-foreground">
+                Tu sesión venció. Vuelve a iniciar sesión para continuar.
+              </div>
+            )}
 
             {/* Error */}
             {error && (

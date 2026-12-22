@@ -1,4 +1,5 @@
 import { createApiClient } from "./api-client";
+import { SesionVencidaError, renovarSesion, tokens, vencerSesion } from "./session";
 
 /**
  * ============================================================================
@@ -80,19 +81,21 @@ export const api = createApiClient({
 
   auth:{
     scheme: "Bearer",
-    getToken: () => localStorage.getItem("access_token")
+    getToken: tokens.access,
+    renew: (rejectedToken) => renovarSesion(API_BASE_URL, rejectedToken),
+    // Un 401 del login son credenciales incorrectas.
+    skipRenew: (url) => url.startsWith("/auth/login/"),
   },
 
   /**
    * Manejo específico de respuestas HTTP 401.
    *
-   * Este cliente no decide automáticamente hacer logout
-   * ni navegar a una ruta.
-   *
-   * Esa lógica pertenece a la capa de autenticación
-   * de la aplicación.
+   * El token se renueva antes de llegar aquí. Si no se pudo porque la sesión
+   * terminó, la capa de autenticación la cierra y la ruta lleva al login.
    */
   onUnauthorized: (error) => {
+    if (error instanceof SesionVencidaError) vencerSesion();
+
     if (import.meta.env.DEV) {
       console.warn("[API] Unauthorized:", {
         code: error.code,

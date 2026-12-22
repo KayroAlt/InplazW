@@ -22,6 +22,7 @@ from apps.produccion.models import (
     BobinaProduccion,
     ConsumoProduccion,
     ResultadoProduccion,
+    ReaperturaOperacion,
 )
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.recursos.models import Equipo
@@ -779,4 +780,72 @@ def finalizar_operacion(
         "estado": operacion.estado,
         "fecha_fin": operacion.fecha_fin_real,
         "cantidad_producida": operacion.cantidad_producida,
+    }
+
+
+@transaction.atomic
+def reabrir_operacion(produccion_operacion_id, usuario, motivo):
+    """
+    Devuelve a producción una etapa terminada que Calidad rechazó.
+
+    completada → en_proceso
+
+    Conserva lo ya registrado. Al finalizarla de nuevo necesita otra calidad final.
+    """
+    operacion = ProduccionOperacion.objects.select_related("orden_ruta").get(id=produccion_operacion_id)
+
+    def rechazo(mensaje):
+        return {"exito": False, "mensaje": mensaje, "operacion": operacion.id}
+
+    # Mismo orden de bloqueo que iniciar_operacion: OT, operación y equipo.
+    orden = OrdenProduccion.objects.select_for_update().get(pk=operacion.orden_ruta.orden_produccion_id)
+    operacion = (
+        ProduccionOperacion.objects.select_for_update(of=("self",))
+        .select_related("orden_ruta", "ruta_operacion__ruta_paso")
+        .get(id=produccion_operacion_id)
+    )
+    equipo = Equipo.objects.select_for_update().get(pk=operacion.equipo_id)
+
+    if orden.estado != OrdenProduccion.Estado.EN_PROCESO:
+        return rechazo("La orden de trabajo no está en proceso.")
+    if operacion.estado != ProduccionOperacion.Estado.COMPLETADA:
+        return rechazo("Solo se puede reabrir una etapa terminada.")
+
+    finales = operacion.controles_calidad.filter(momento_control=ControlCalidad.MomentoControl.FINAL)
+    ultimo = finales.order_by("-fecha_control", "-id").first()
+    if finales.filter(resultado=ControlCalidad.Resultado.APROBADO).exists():
+        return rechazo("La etapa ya tiene la calidad final aprobada.")
+    if ultimo is None or ultimo.resultado != ControlCalidad.Resultado.RECHAZADO:
+        return rechazo("Solo se puede reabrir una etapa rechazada por Calidad.")
+    if ReaperturaOperacion.objects.filter(control_calidad=ultimo).exists():
+        return rechazo("La etapa ya se reabrió por ese rechazo: registre la nueva calidad final.")
+
+    if equipo.estado != Equipo.Estado.OPERATIVO:
+        return rechazo(f"El equipo '{equipo.nombre}' no está operativo.")
+    ocupante = (
+        ProduccionOperacion.objects
+        .filter(equipo=equipo, estado=ProduccionOperacion.Estado.EN_PROCESO)
+        .select_related("orden_ruta__orden_produccion")
+        .first()
+    )
+    if ocupante:
+        return rechazo(
+            f"El equipo '{equipo.nombre}' está ocupado con {ocupante.orden_ruta.orden_produccion.numero}. "
+            "Finalice esa etapa antes de reabrir."
+        )
+
+    ReaperturaOperacion.objects.create(
+        produccion_operacion=operacion, control_calidad=ultimo, usuario=usuario, motivo=motivo,
+    )
+    operacion.estado = ProduccionOperacion.Estado.EN_PROCESO
+    operacion.fecha_fin_real = None
+    operacion.save(update_fields=["estado", "fecha_fin_real", "updated_at"])
+
+    return {
+        "exito": True,
+        "mensaje": "Etapa reabierta. Al terminar la corrección necesita una nueva calidad final.",
+        "operacion": operacion.id,
+        "proceso": operacion.ruta_operacion.ruta_paso.nombre,
+        "equipo": equipo.nombre,
+        "estado": operacion.estado,
     }
