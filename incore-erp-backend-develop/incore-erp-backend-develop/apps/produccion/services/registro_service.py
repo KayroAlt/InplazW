@@ -149,10 +149,16 @@ def _bobina_json(b: BobinaConfeccionada) -> dict:
 
 
 def _insumos(operacion, orden) -> list[dict]:
-    """Cámaras ya anotadas; si no hay ninguna, las que prevé la OT."""
-    filas = list(operacion.insumos_flexografia.all())
-    if filas:
-        return [{**InsumoFlexografiaSerializer(f).data, "guardada": True} for f in filas]
+    """Cámaras ya anotadas y, mientras la etapa siga abierta, las que prevé la OT y faltan."""
+    filas = {i.camara: (i, True) for i in operacion.insumos_flexografia.all()}
+    if operacion.estado != ProduccionOperacion.Estado.COMPLETADA or not filas:
+        for i in camaras_de_la_ot(orden):
+            filas.setdefault(i.camara, (i, False))
+    return [{**InsumoFlexografiaSerializer(i).data, "guardada": guardada} for _, (i, guardada) in sorted(filas.items())]
+
+
+def camaras_de_la_ot(orden) -> list[InsumoFlexografia]:
+    """Cámaras que prevé la OT, sin guardar."""
     p = getattr(orden, "parametros_flexografia", None)
     if p is None:
         return []
@@ -161,12 +167,7 @@ def _insumos(operacion, orden) -> list[dict]:
         for c in p.detalles_color.all() if c.color
     ] or [(color, "", "") for color in p.colores_impresion if color]
     return [
-        {
-            **InsumoFlexografiaSerializer(
-                InsumoFlexografia(camara=n, color=color, lpi_bcm=lpi_bcm[:30], viscosidad=viscosidad)
-            ).data,
-            "guardada": False,
-        }
+        InsumoFlexografia(camara=n, color=color, lpi_bcm=lpi_bcm[:30], viscosidad=viscosidad)
         for n, (color, lpi_bcm, viscosidad) in enumerate(colores[:MAX_CAMARAS], start=1)
     ]
 

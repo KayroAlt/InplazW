@@ -5,6 +5,7 @@ import { FormFinalizar, FormMerma } from "../ejecucion/components/Formularios";
 import { ejecucionApi } from "../ejecucion/ejecucion.api";
 import { useAccionEjecucion } from "../ejecucion/ejecucion.hooks";
 import type { Respuesta } from "../ejecucion/ejecucion.types";
+import { TintasEtapa } from "../tintas/TintasEtapa";
 import { Ventana } from "../programacion/components/Reportes";
 import { fmt, fmtPct, mensajeError, num } from "../programacion/programacion.model";
 import { Campo, FormBobina, FormPieza, Texto } from "./Formularios";
@@ -129,6 +130,7 @@ export function HojaTrabajo({ etapa, area }: { etapa: number; area: AreaRegistro
         )}
       </section>
 
+      {area === "flexografia" && <TintasEtapa key={etapa} etapa={etapa} />}
       {area === "flexografia" && (
         <Insumos insumos={h.insumos} editable={enProceso && h.puede_ejecutar} ocupado={ocupado} onGuardar={d => ejecutar(() => registroApi.insumo(etapa, d))} />
       )}

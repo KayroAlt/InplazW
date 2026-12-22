@@ -948,7 +948,7 @@ class BobinaConfeccionada(RegistroAreaBase):
 
 
 class InsumoFlexografia(models.Model):
-    """Configuración e insumos de una cámara de impresión. No descuenta inventario."""
+    """Configuración e insumos de una cámara de impresión. No descuenta inventario: lo hace la entrega de Almacenes."""
 
     produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="insumos_flexografia",)
     camara = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(6)],)

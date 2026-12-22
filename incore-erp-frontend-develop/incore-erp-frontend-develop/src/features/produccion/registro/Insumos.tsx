@@ -107,7 +107,7 @@ export function Insumos({ insumos, editable: puede, ocupado, onGuardar }: {
         </div>
       )}
       {!insumos.length && !actual && <p className="pid-empty">Todavía no hay cámaras anotadas.</p>}
-      {puede && actual && <FormCamara key={actual.camara} insumo={actual} ocupado={ocupado} onEnviar={async datos => { if (await onGuardar(datos)) setAbierta(null); }} />}
+      {puede && actual && <FormCamara key={`${actual.camara}/${actual.tinta_inicial}/${actual.solvente_inicial}`} insumo={actual} ocupado={ocupado} onEnviar={async datos => { if (await onGuardar(datos)) setAbierta(null); }} />}
     </section>
   );
 }
