@@ -8,6 +8,7 @@ import type {
   CronogramaListado,
   IdPendiente,
   LineaInput,
+  PanelArea,
   Tablero,
   TableroIntegral,
   VersionCronograma,
@@ -56,6 +57,8 @@ export const programacionApi = {
   evaluacion: (id: number) => api.get<EvaluacionCronograma>(`${BASE}${id}/evaluacion/`),
 
   cola: (id: number, params: ColaParams) => api.get<ColaTrabajo>(`${BASE}${id}/cola/`, { params }),
+
+  panel: (area: number) => api.get<PanelArea>(`${BASE}panel/`, { params: { area } }),
 
   habilitar: (id: number, data: { jornada: string; lineas: Array<{ orden_produccion: number; kg: string }> }) =>
     api.post<ColaTrabajo>(`${BASE}${id}/habilitar/`, data),

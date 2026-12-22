@@ -74,6 +74,19 @@ export function useCola(id: number | null, params: ColaParams) {
   });
 }
 
+/** Se consulta cada 30 s, también con la ventana en segundo plano: suele quedar abierto en un monitor. */
+export function usePanel(area: number | null) {
+  return useQuery({
+    queryKey: [...KEY, "panel", area],
+    queryFn: () => programacionApi.panel(area!),
+    enabled: area !== null,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
+    // Sin red debe fallar y avisar, no quedarse en pausa con datos viejos.
+    networkMode: "always",
+  });
+}
+
 export function useAccionesCola() {
   const qc = useQueryClient();
   const refrescar = () => qc.invalidateQueries({ queryKey: KEY });

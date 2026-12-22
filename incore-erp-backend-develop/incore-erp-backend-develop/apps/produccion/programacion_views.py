@@ -22,6 +22,7 @@ from apps.produccion.programacion_serializers import (
     RetirarHabilitacionSerializer,
 )
 from apps.produccion.services import cola_trabajo_service as cola_svc
+from apps.produccion.services import panel_service
 from apps.produccion.services import programacion_service as svc
 from apps.recursos.models import AreaProduccion
 
@@ -288,6 +289,15 @@ class CronogramaViewSet(viewsets.GenericViewSet):
         if request.query_params.get("cronograma"):
             plan = PlanProduccion.objects.filter(pk=request.query_params["cronograma"]).first()
         return Response(svc.pendientes(area, plan, request.query_params.get("search", "")))
+
+    @action(detail=False, methods=["get"])
+    def panel(self, request):
+        """Panel aeropuerto: trabajos de la jornada en curso con su material. Parámetro: area (obligatorio)."""
+        try:
+            area = AreaProduccion.objects.get(pk=request.query_params.get("area"))
+        except (AreaProduccion.DoesNotExist, ValueError, TypeError):
+            return Response({"detail": "Indica un área válida.", "campo": "area"}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(panel_service.panel(area))
 
     @action(detail=False, methods=["get"])
     def areas(self, request):
