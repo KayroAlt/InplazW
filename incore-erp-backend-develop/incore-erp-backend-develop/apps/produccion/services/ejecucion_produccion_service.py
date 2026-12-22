@@ -24,6 +24,7 @@ from apps.produccion.models import (
     ResultadoProduccion,
     ReaperturaOperacion,
 )
+from apps.produccion.services import wip_service as wip
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.recursos.models import Equipo
 from apps.calidad.models import ControlCalidad
@@ -49,9 +50,7 @@ def iniciar_operacion(
     - La operación debe estar pendiente.
     - El equipo debe estar operativo.
     - El equipo no debe estar ocupado.
-    - Si existe una operación anterior:
-        - debe estar completada;
-        - debe tener control final aprobado.
+    - Si existe una operación anterior, debe haber recibido al menos una entrega de ella.
 
     pendiente → en_proceso
     """
@@ -254,50 +253,23 @@ def iniciar_operacion(
             }
 
         # --------------------------------------------------
-        # 5. VALIDAR FINALIZACIÓN DE LA ANTERIOR
+        # 5. VALIDAR MATERIAL RECIBIDO
         # --------------------------------------------------
+        # No hace falta que la anterior termine: basta una entrega confirmada.
 
-        if (
-            operacion_anterior.estado
-            != ProduccionOperacion.Estado.COMPLETADA
-        ):
+        if not wip.tiene_material(operacion):
             return {
                 "exito": False,
                 "mensaje": (
-                    "La operación anterior todavía no está "
-                    "completada."
-                ),
-                "operacion": operacion.id,
-                "operacion_anterior": operacion_anterior.id,
-                "estado_anterior": operacion_anterior.estado,
-            }
-
-        # --------------------------------------------------
-        # 6. VALIDAR CALIDAD FINAL
-        # --------------------------------------------------
-
-        calidad_aprobada = (
-            operacion_anterior.controles_calidad
-            .filter(
-                momento_control=ControlCalidad.MomentoControl.FINAL,
-                resultado=ControlCalidad.Resultado.APROBADO,
-            )
-            .exists()
-        )
-
-        if not calidad_aprobada:
-            return {
-                "exito": False,
-                "mensaje": (
-                    "La operación anterior no tiene un "
-                    "control de calidad final aprobado."
+                    "Esta etapa todavía no recibió material. "
+                    "Confirme una entrega en WIP antes de iniciar."
                 ),
                 "operacion": operacion.id,
                 "operacion_anterior": operacion_anterior.id,
             }
 
     # --------------------------------------------------
-    # 7. INICIAR OPERACIÓN
+    # 6. INICIAR OPERACIÓN
     # --------------------------------------------------
 
     operacion.estado = ProduccionOperacion.Estado.EN_PROCESO
@@ -723,7 +695,9 @@ def finalizar_operacion(
     """
     Finaliza una operación de produccion.
     Validaciones:
-     - La operacióln debe estar en proceso.
+     - La operación debe estar en proceso.
+     - La etapa anterior debe haber terminado con la calidad final aprobada, sin entregas en tránsito.
+     - Con menos kg que el objetivo hace falta un motivo (observaciones).
 
      Flujo:
      en_proceso -> completada
@@ -731,6 +705,8 @@ def finalizar_operacion(
      se gestion mediante completar_orden_produccion()
     """
 
+    # Mismo orden de bloqueo que las entregas: primero la OT.
+    OrdenProduccion.objects.select_for_update(of=("self",)).get(rutas__operaciones=produccion_operacion_id)
     operacion = ProduccionOperacion.objects.select_for_update().get(
         id=produccion_operacion_id
     )
@@ -754,6 +730,12 @@ def finalizar_operacion(
             ),
             "operacion": operacion.id,
         }
+    impedimento = wip.impedimento_para_finalizar(operacion)
+    if not impedimento and not observaciones.strip() and wip.falta_para_objetivo(operacion):
+        impedimento = "La etapa no llegó al objetivo: indique el motivo para finalizarla."
+    if impedimento:
+        return {"exito": False, "mensaje": impedimento, "operacion": operacion.id}
+
     operacion.estado = ProduccionOperacion.Estado.COMPLETADA
     operacion.fecha_fin_real = timezone.now()
 

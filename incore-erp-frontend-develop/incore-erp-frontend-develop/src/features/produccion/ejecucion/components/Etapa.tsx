@@ -1,28 +1,36 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 import { fmt, fmtPct, num } from "../../programacion/programacion.model";
 import type { FaseKg } from "../../programacion/programacion.types";
 import { ejecucionApi } from "../ejecucion.api";
 import { fechaHora } from "../ejecucion.model";
-import type { OperacionDetalle, PasoId, Respuesta } from "../ejecucion.types";
-import { FormCalidad, FormMerma, FormProduccion, FormReabrir } from "./Formularios";
+import type { OperacionDetalle, Respuesta } from "../ejecucion.types";
+import { VentanaEntregar } from "../../wip/Ventanas";
+import { FormCalidad, FormFinalizar, FormMerma, FormProduccion, FormReabrir } from "./Formularios";
 
 const ESTADO = { pendiente: "Pendiente", en_proceso: "En proceso", completada: "Terminada" } as const;
 const TONO = { pendiente: "neutral", en_proceso: "en_curso", completada: "finalizado" } as const;
 const CALIDAD = { aprobado: "aprobada", observado: "observada", rechazado: "rechazada" } as const;
 
-export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, ejecuta, ocupado, ejecutar }: {
+export function Etapa({ operacion: o, fase, actual, activa, orden, bloqueada, gestiona, ejecuta, ocupado, ejecutar, onHecho }: {
   operacion: OperacionDetalle;
   fase?: FaseKg;
   actual: boolean;
-  paso: PasoId;
+  /** La ruta está aprobada y el ID no terminó. */
+  activa: boolean;
+  orden: { id: number; numero: string };
   bloqueada: boolean;
   gestiona: boolean;
   ejecuta: boolean;
   ocupado: boolean;
   ejecutar: (fn: () => Promise<Respuesta>) => Promise<boolean>;
+  onHecho: (mensaje: string) => void;
 }) {
   const [form, setForm] = useState<"produccion" | "merma" | "finalizar" | null>(null);
+  const [entregando, setEntregando] = useState(false);
+  // Dos etapas pueden estar en marcha a la vez: cada una muestra su propio paso.
+  const paso = activa ? o.paso : null;
   const cerrar = () => setForm(null);
   const enviar = async (fn: () => Promise<Respuesta>) => {
     if (await ejecutar(fn)) cerrar();
@@ -63,6 +71,8 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
         </span>
         <span><small>Hecho</small><b>{hecho}</b></span>
         <span><small>Merma</small><b>{fmt(o.kg_merma)} kg</b></span>
+        {o.wip.recibido !== null && <span><small>Recibido</small><b>{fmt(o.wip.recibido)} kg</b></span>}
+        {o.wip.destino && <span><small>Entregado</small><b>{fmt(o.wip.entregado)} kg</b></span>}
         <span><small>Avance</small><b>{fmtPct(fase?.avance ?? null)}</b></span>
       </div>
 
@@ -86,11 +96,35 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
         </div>
       ))}
 
-      {actual && paso === "iniciar" && (ejecuta
+      {o.motivo_cierre && <p className="prg-note">Motivo al finalizar: {o.motivo_cierre}</p>}
+      {num(o.wip.por_procesar) < 0 && (
+        <div className="pid-banner prg-banner-edit">Se registraron {fmt(-num(o.wip.por_procesar), 2)} kg más de los recibidos. Revisa los registros o las entregas.</div>
+      )}
+      {(paso === "recibir" || paso === "esperar") && (
+        <p className="prg-note">
+          {paso === "recibir" ? `Tiene ${fmt(o.wip.por_recibir, 2)} kg en tránsito. ` : "Podrá empezar cuando reciba material de la etapa anterior. "}
+          {paso === "recibir" && <Link className="pid-link" to="/produccion/wip">Recibir en WIP</Link>}
+        </p>
+      )}
+      {activa && ejecuta && o.wip.puede_entregar && o.wip.destino && o.wip.por_entregar && (
+        <div className="prg-row">
+          <button type="button" className="pid-btn mini blue" disabled={ocupado} onClick={() => setEntregando(true)}>Entregar a {o.wip.destino}</button>
+          <span className="prg-note">{fmt(o.wip.por_entregar, 2)} kg listos</span>
+        </div>
+      )}
+      {entregando && o.wip.destino && o.wip.por_entregar && (
+        <VentanaEntregar
+          listo={{ operacion: o.id, orden_produccion: orden, origen: o.etapa, destino: o.wip.destino, kg: o.wip.por_entregar, requiere_visto_bueno: o.wip.requiere_visto_bueno }}
+          onCerrar={() => setEntregando(false)}
+          onHecho={onHecho}
+        />
+      )}
+
+      {paso === "iniciar" && (ejecuta
         ? <button type="button" className="pid-btn blue" disabled={ocupado || bloqueada} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa}</button>
         : <p className="prg-note">La inicia un Operador de Producción.</p>)}
 
-      {actual && paso === "producir" && (ejecuta ? (
+      {paso === "producir" && (ejecuta ? (
         <>
           <div className="prg-row">
             <button type="button" className={`pid-btn mini${form === "produccion" ? " sel" : ""}`} aria-expanded={form === "produccion"} onClick={() => setForm(form === "produccion" ? null : "produccion")}>Registrar producción</button>
@@ -100,18 +134,12 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
           {form === "produccion" && <FormProduccion operacion={o} ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarProduccion(o.id, datos))} />}
           {form === "merma" && <FormMerma ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarMerma(o.id, datos))} />}
           {form === "finalizar" && (
-            <div className="eje-form">
-              <p>
-                {pendienteKg > 0 && <b>Faltan {fmt(pendienteKg)} kg para el objetivo. </b>}
-                Al finalizar no se podrá registrar más producción en {o.etapa}.
-              </p>
-              <button type="button" className="pid-btn blue" disabled={ocupado} onClick={() => void enviar(() => ejecucionApi.finalizar(o.id))}>Confirmar y finalizar</button>
-            </div>
+            <FormFinalizar etapa={o.etapa} pendienteKg={pendienteKg} incompleta={(fase?.avance ?? 100) < 100} ocupado={ocupado} onEnviar={motivo => void enviar(() => ejecucionApi.finalizar(o.id, motivo))} />
           )}
         </>
       ) : <p className="prg-note">La registra un Operador de Producción.</p>)}
 
-      {actual && paso === "calidad" && (gestiona
+      {paso === "calidad" && (gestiona
         ? (
           <>
             {o.calidad_final?.resultado === "rechazado" && (

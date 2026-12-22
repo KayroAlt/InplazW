@@ -25,7 +25,8 @@ export const ejecucionApi = {
     api.post<Respuesta>(`${OPERACIONES}${operacionId}/registrar-produccion/`, datos),
   registrarMerma: (operacionId: number, datos: RegistroMerma) =>
     api.post<Respuesta>(`${OPERACIONES}${operacionId}/registrar-merma/`, datos),
-  finalizar: (operacionId: number) => api.post<Respuesta>(`${OPERACIONES}${operacionId}/finalizar/`, {}),
+  finalizar: (operacionId: number, motivo: string) =>
+    api.post<Respuesta>(`${OPERACIONES}${operacionId}/finalizar/`, { motivo }),
   calidadFinal: (operacionId: number, datos: { resultado: ResultadoCalidad; observaciones: string }) =>
     api.post<Respuesta>(`${OPERACIONES}${operacionId}/calidad-final/`, datos),
   reabrir: (operacionId: number, motivo: string) =>

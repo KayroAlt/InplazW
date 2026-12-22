@@ -7,6 +7,8 @@ export const PASOS: Array<{ paso: PasoId; label: string }> = [
   { paso: "iniciar", label: "Por iniciar" },
   { paso: "producir", label: "En producción" },
   { paso: "calidad", label: "Calidad final" },
+  { paso: "entregar", label: "Por entregar" },
+  { paso: "recibir", label: "Por recibir" },
   { paso: "completada", label: "Completados" },
 ];
 
@@ -16,6 +18,8 @@ export const TONO_PASO: Record<PasoId, string> = {
   iniciar: "pendiente",
   producir: "en_curso",
   calidad: "pendiente",
+  entregar: "pendiente",
+  recibir: "pendiente",
   completada: "finalizado",
 };
 

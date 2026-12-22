@@ -1,7 +1,9 @@
 /** Tipos de la API /produccion/ejecucion/ y de las acciones de ruta y etapas. */
 import type { IdBasico, Maquina } from "../programacion/programacion.types";
 
-export type PasoId = "crear_ruta" | "aprobar" | "iniciar" | "producir" | "calidad" | "completada";
+export type PasoId = "crear_ruta" | "aprobar" | "iniciar" | "producir" | "calidad" | "entregar" | "recibir" | "completada";
+/** Lo que toca hacer en una etapa; «esperar» es que la anterior aún no entregó nada. */
+export type PasoEtapa = "iniciar" | "producir" | "calidad" | "recibir" | "esperar";
 export type Unidad = "kg" | "unidad";
 export type ResultadoCalidad = "aprobado" | "observado" | "rechazado";
 
@@ -16,6 +18,8 @@ export interface Operacion {
   maquina_programada: Maquina | null;
   iniciada_en: string | null;
   finalizada_en: string | null;
+  /** Motivo escrito al finalizar; obligatorio si faltan kg para el objetivo. */
+  motivo_cierre: string;
   unidad_sugerida: Unidad;
   /** El ID se vende por kilo: un registro en unidades necesita también los kg. */
   requiere_peso: boolean;
@@ -24,6 +28,20 @@ export interface Operacion {
   kg_producidos: string | null;
   unidades_producidas: string | null;
   kg_merma: string | null;
+  /** null si a la etapa no le queda nada por hacer. */
+  paso: PasoEtapa | null;
+  /** Material que recibe y entrega. null en kg: hay registros sin peso, o no aplica a la etapa. */
+  wip: {
+    destino: string | null;
+    recibido: string | null;
+    por_recibir: string;
+    por_procesar: string | null;
+    entregado: string;
+    en_transito: string;
+    por_entregar: string | null;
+    puede_entregar: boolean;
+    requiere_visto_bueno: boolean;
+  };
   /** Última inspección vigente; null si aún no hay o si ese rechazo ya se reabrió. */
   calidad_final: { resultado: ResultadoCalidad; observaciones: string; usuario: string; fecha: string } | null;
   /** De la más reciente a la más antigua. */

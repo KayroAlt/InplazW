@@ -59,6 +59,7 @@ from apps.produccion.serializers import (
     RegistrarMermaInputSerializer,
     RegistrarScrapInputSerializer,
     CalidadFinalInputSerializer,
+    FinalizarEtapaInputSerializer,
     ReabrirEtapaInputSerializer,
     HomologarProductoSerializer,
     ParametrosExtrusionOTSerializer,
@@ -798,11 +799,14 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
             permission_classes=[IsAuthenticated, EjecucionProduccionPermission])
     def finalizar(self, request, pk=None):
         operacion = self.get_object()
+        entrada = FinalizarEtapaInputSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
 
         try:
             resultado = finalizar_operacion(
                 produccion_operacion_id=operacion.id,
                 usuario=request.user,
+                observaciones=entrada.validated_data["motivo"],
             )
 
             return Response(

@@ -928,6 +928,53 @@ class DetalleTransferenciaProduccion(models.Model):
         )
 
 
+class EntregaProduccion(models.Model):
+    """
+    Kg que una etapa entrega a otra (transacción WIP). Puede ser parcial: la etapa que
+    recibe trabaja con lo confirmado sin esperar a que la anterior termine el ID.
+
+    en_transito → recibida, con los kg reales, o devuelta, y los kg vuelven al origen.
+    """
+
+    class Estado(models.TextChoices):
+        EN_TRANSITO = "en_transito", "En tránsito"
+        RECIBIDA = "recibida", "Recibida"
+        DEVUELTA = "devuelta", "Devuelta"
+
+    numero = models.CharField(max_length=20,unique=True,)
+    operacion_origen = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="entregas_emitidas",)
+    operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="entregas_recibidas",)
+    kg = models.DecimalField(max_digits=12,decimal_places=2,)
+    estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.EN_TRANSITO,)
+    calidad_por = models.CharField(max_length=150,blank=True,help_text="Quién dio el visto bueno de Calidad a esta entrega")
+    observaciones = models.CharField(max_length=255,blank=True,)
+    # Vacío solo en los saldos de apertura creados por la migración 0035.
+    entregada_por = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,null=True,blank=True,related_name="entregas_produccion",)
+    entregada_en = models.DateTimeField(default=timezone.now)
+    kg_recibidos = models.DecimalField(max_digits=12,decimal_places=2,null=True,blank=True,)
+    cerrada_por = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,null=True,blank=True,related_name="entregas_produccion_cerradas",)
+    cerrada_en = models.DateTimeField(null=True,blank=True,)
+    motivo = models.CharField(max_length=255,blank=True,help_text="Motivo de la diferencia al recibir o de la devolución")
+    es_apertura = models.BooleanField(default=False,help_text="Saldo de apertura de un ID que ya estaba en curso al activar el WIP")
+
+    class Meta:
+        db_table = "entrega_produccion"
+        verbose_name = "Entrega entre áreas"
+        verbose_name_plural = "Entregas entre áreas"
+        ordering = ["-entregada_en", "-id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(kg__gt=0),name="entrega_produccion_kg_positivo"),
+            models.CheckConstraint(
+                condition=Q(estado="recibida",kg_recibidos__gt=0,kg_recibidos__lte=models.F("kg"))
+                | (~Q(estado="recibida") & Q(kg_recibidos__isnull=True)),
+                name="entrega_produccion_kg_recibidos",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.numero} - {self.kg} kg"
+
+
 class ParametrosExtrusionOT(models.Model):
     """Configuración planificada de fabricación para Extrusión en una OT."""
     orden_produccion = models.OneToOneField(
