@@ -104,6 +104,10 @@ class CalidadFinalInputSerializer(serializers.Serializer):
         return attrs
 
 
+class ReabrirEtapaInputSerializer(serializers.Serializer):
+    motivo = serializers.CharField(max_length=1000)
+
+
 class HomologarProductoSerializer(serializers.Serializer):
     decision = serializers.ChoiceField(choices=["homologar", "rechazar"])
     numero = serializers.CharField(required=False, allow_blank=True, default="", max_length=50)

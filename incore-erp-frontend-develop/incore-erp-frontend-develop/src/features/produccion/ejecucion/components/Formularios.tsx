@@ -157,3 +157,26 @@ export function FormCalidad({ ocupado, onEnviar }: {
     </form>
   );
 }
+
+export function FormReabrir({ etapa, ocupado, onEnviar }: { etapa: string; ocupado: boolean; onEnviar: (motivo: string) => void }) {
+  const [motivo, setMotivo] = useState("");
+  const [error, setError] = useState("");
+
+  const enviar = (e: FormEvent) => {
+    e.preventDefault();
+    if (!motivo.trim()) return setError("Indica qué se debe corregir.");
+    setError("");
+    onEnviar(motivo.trim());
+  };
+
+  return (
+    <form className="eje-form" aria-label="Reabrir etapa" onSubmit={enviar}>
+      <p>{etapa} vuelve a producción y conserva lo ya registrado. Al terminar necesita otra calidad final.</p>
+      <div className="eje-campos">
+        <Campo label="Motivo"><input className="pid-input" maxLength={1000} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>
+      </div>
+      {error && <p className="eje-error" role="alert">{error}</p>}
+      <button type="submit" className="pid-btn blue" disabled={ocupado}>Reabrir etapa</button>
+    </form>
+  );
+}

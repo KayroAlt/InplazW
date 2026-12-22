@@ -38,6 +38,8 @@ def _ordenes(ids):
         .prefetch_related(
             "resultados_produccion__lote__bobinas",
             "mermas__usuario",
+            "reaperturas__usuario",
+            "reaperturas__control_calidad",
             Prefetch(
                 "controles_calidad",
                 queryset=ControlCalidad.objects.filter(
@@ -88,6 +90,9 @@ def _operacion_json(orden, operacion, lineas):
     resultados = list(operacion.resultados_produccion.all())
     mermas = list(operacion.mermas.all())
     control = next(iter(operacion.controles_calidad.all()), None)
+    reaperturas = list(operacion.reaperturas.all())
+    if control and any(r.control_calidad_id == control.id for r in reaperturas):
+        control = None  # Ese rechazo ya se atendió: falta una nueva inspección.
     programada = prog.maquina_programada(orden.id, paso, lineas)
     detalle = orden.pedido_detalle
     por_kilo = detalle is not None and (detalle.venta_por or "").lower() == "kilo"
@@ -116,6 +121,16 @@ def _operacion_json(orden, operacion, lineas):
             "usuario": _nombre(control.usuario),
             "fecha": control.fecha_control,
         } if control else None,
+        "reaperturas": [
+            {
+                "id": r.id,
+                "motivo": r.motivo,
+                "rechazo": r.control_calidad.observaciones,
+                "usuario": _nombre(r.usuario),
+                "fecha": r.created_at,
+            }
+            for r in reaperturas
+        ],
     }
 
 

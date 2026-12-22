@@ -139,6 +139,9 @@ const applyAuthentication = (
   config.headers = headers;
 };
 
+/** Datos que el cliente guarda en la petición para renovar la credencial. */
+type RenewableConfig = AxiosRequestConfig & { sentToken?: string; renewed?: boolean };
+
 /**
  * ============================================================================
  * API CLIENT
@@ -195,6 +198,7 @@ export const createApiClient = (options: ApiClientOptions = {}): ApiClient => {
        * los headers de la petición.
        */
       applyAuthentication(config, auth);
+      (config as RenewableConfig).sentToken = auth?.getToken?.() ?? undefined;
 
       /**
        * `onRequest` representa la última oportunidad de modificar
@@ -282,7 +286,31 @@ export const createApiClient = (options: ApiClientOptions = {}): ApiClient => {
       return response;
     },
 
-    (error: unknown) => {
+    async (originalError: unknown) => {
+      let error = originalError;
+
+      /**
+       * Credencial vencida: se renueva y se repite la petición una sola vez.
+       */
+      const rejected = axios.isAxiosError(error) && error.response?.status === 401
+        ? (error.config as RenewableConfig | undefined)
+        : undefined;
+
+      if (rejected && auth?.renew && !rejected.renewed && !auth.skipRenew?.(rejected.url ?? "")) {
+        let renewed = false;
+
+        try {
+          await auth.renew(rejected.sentToken ?? "");
+          renewed = true;
+        } catch (renewError) {
+          error = renewError;
+        }
+
+        if (renewed) {
+          return instance.request({ ...rejected, renewed: true } as RenewableConfig);
+        }
+      }
+
       /**
        * Extraemos el status HTTP antes de normalizar el error.
        */

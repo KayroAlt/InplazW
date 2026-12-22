@@ -59,6 +59,7 @@ from apps.produccion.serializers import (
     RegistrarMermaInputSerializer,
     RegistrarScrapInputSerializer,
     CalidadFinalInputSerializer,
+    ReabrirEtapaInputSerializer,
     HomologarProductoSerializer,
     ParametrosExtrusionOTSerializer,
     ParametrosFlexografiaOTSerializer,
@@ -79,6 +80,7 @@ from apps.produccion.services.ejecucion_produccion_service import (
     registrar_produccion,
     registrar_scrap,
     finalizar_operacion,
+    reabrir_operacion,
     registrar_merma as registrar_merma_service,
 )
 
@@ -832,6 +834,23 @@ class ProduccionOperacionViewSet(viewsets.ModelViewSet):
         return Response(
             resultado,
             status=status.HTTP_201_CREATED if resultado["exito"] else status.HTTP_400_BAD_REQUEST,
+        )
+
+    @extend_schema(request=ReabrirEtapaInputSerializer, responses={200: dict})
+    @action(detail=True, methods=["post"], url_path="reabrir")
+    def reabrir(self, request, pk=None):
+        """Devuelve a producción una etapa rechazada. Solo el Jefe de Producción (permiso del viewset)."""
+        operacion = self.get_object()
+        entrada = ReabrirEtapaInputSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        resultado = reabrir_operacion(
+            produccion_operacion_id=operacion.id,
+            usuario=request.user,
+            **entrada.validated_data,
+        )
+        return Response(
+            resultado,
+            status=status.HTTP_200_OK if resultado["exito"] else status.HTTP_400_BAD_REQUEST,
         )
 
 

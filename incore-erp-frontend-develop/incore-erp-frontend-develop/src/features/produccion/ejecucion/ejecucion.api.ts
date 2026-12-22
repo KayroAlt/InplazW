@@ -28,4 +28,6 @@ export const ejecucionApi = {
   finalizar: (operacionId: number) => api.post<Respuesta>(`${OPERACIONES}${operacionId}/finalizar/`, {}),
   calidadFinal: (operacionId: number, datos: { resultado: ResultadoCalidad; observaciones: string }) =>
     api.post<Respuesta>(`${OPERACIONES}${operacionId}/calidad-final/`, datos),
+  reabrir: (operacionId: number, motivo: string) =>
+    api.post<Respuesta>(`${OPERACIONES}${operacionId}/reabrir/`, { motivo }),
 };

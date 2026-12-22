@@ -1,6 +1,6 @@
 """Quién puede hacer qué en la ejecución de producción.
 
-- Jefe de Producción: crea y aprueba rutas, cambia máquinas y da la calidad final.
+- Jefe de Producción: crea y aprueba rutas, cambia máquinas, da la calidad final y reabre etapas rechazadas.
 - Operador de Producción: inicia, registra producción y merma, y finaliza.
 """
 from rest_framework.permissions import SAFE_METHODS, BasePermission

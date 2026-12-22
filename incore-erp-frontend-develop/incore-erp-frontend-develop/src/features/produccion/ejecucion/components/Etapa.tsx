@@ -5,7 +5,7 @@ import type { FaseKg } from "../../programacion/programacion.types";
 import { ejecucionApi } from "../ejecucion.api";
 import { fechaHora } from "../ejecucion.model";
 import type { OperacionDetalle, PasoId, Respuesta } from "../ejecucion.types";
-import { FormCalidad, FormMerma, FormProduccion } from "./Formularios";
+import { FormCalidad, FormMerma, FormProduccion, FormReabrir } from "./Formularios";
 
 const ESTADO = { pendiente: "Pendiente", en_proceso: "En proceso", completada: "Terminada" } as const;
 const TONO = { pendiente: "neutral", en_proceso: "en_curso", completada: "finalizado" } as const;
@@ -80,6 +80,12 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
         </div>
       )}
 
+      {o.reaperturas.map(r => (
+        <div key={r.id} className="pid-banner prg-banner-edit">
+          Reabierta por {r.usuario} el {fechaHora(r.fecha)}: {r.motivo}. Rechazo de Calidad: {r.rechazo || "sin detalle"}
+        </div>
+      ))}
+
       {actual && paso === "iniciar" && (ejecuta
         ? <button type="button" className="pid-btn blue" disabled={ocupado || bloqueada} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa}</button>
         : <p className="prg-note">La inicia un Operador de Producción.</p>)}
@@ -106,7 +112,14 @@ export function Etapa({ operacion: o, fase, actual, paso, bloqueada, gestiona, e
       ) : <p className="prg-note">La registra un Operador de Producción.</p>)}
 
       {actual && paso === "calidad" && (gestiona
-        ? <FormCalidad ocupado={ocupado} onEnviar={datos => void ejecutar(() => ejecucionApi.calidadFinal(o.id, datos))} />
+        ? (
+          <>
+            {o.calidad_final?.resultado === "rechazado" && (
+              <FormReabrir etapa={o.etapa} ocupado={ocupado} onEnviar={motivo => void ejecutar(() => ejecucionApi.reabrir(o.id, motivo))} />
+            )}
+            <FormCalidad ocupado={ocupado} onEnviar={datos => void ejecutar(() => ejecucionApi.calidadFinal(o.id, datos))} />
+          </>
+        )
         : <p className="prg-note">Pendiente de la calidad final del Jefe de Producción.</p>)}
 
       {(o.resultados.length > 0 || o.mermas.length > 0) && (

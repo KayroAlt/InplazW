@@ -456,6 +456,25 @@ class ProduccionOperacion(models.Model):
     def __str__(self):
         return f"Operación {self.numero_operacion} - {self.orden_ruta}"
 
+class ReaperturaOperacion(models.Model):
+    """Etapa que volvió a producción tras un rechazo de la calidad final."""
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="reaperturas",)
+    control_calidad = models.OneToOneField("calidad.ControlCalidad",on_delete=models.PROTECT,related_name="reapertura",help_text="Rechazo que originó la reapertura")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="reaperturas_operacion",)
+    motivo = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "reapertura_operacion"
+        verbose_name = "Reapertura de operación"
+        verbose_name_plural = "Reaperturas de operación"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Reapertura de {self.produccion_operacion}"
+
+
 class Dosificacion(models.Model):
     """
     Representa una preparación concreta de materiales para una OrdenProduccion.

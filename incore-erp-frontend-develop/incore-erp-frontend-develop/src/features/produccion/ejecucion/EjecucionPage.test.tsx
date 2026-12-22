@@ -8,7 +8,7 @@ import type { IdEjecucionDetalle, OperacionDetalle } from "./ejecucion.types";
 
 const api = vi.hoisted(() => ({
   listar: vi.fn(), detalle: vi.fn(), crearRuta: vi.fn(), aprobarRuta: vi.fn(), cambiarMaquina: vi.fn(), iniciar: vi.fn(),
-  registrarProduccion: vi.fn(), registrarMerma: vi.fn(), finalizar: vi.fn(), calidadFinal: vi.fn(),
+  registrarProduccion: vi.fn(), registrarMerma: vi.fn(), finalizar: vi.fn(), calidadFinal: vi.fn(), reabrir: vi.fn(),
 }));
 vi.mock("./ejecucion.api", () => ({ ejecucionApi: api }));
 
@@ -19,7 +19,7 @@ const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, e
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
   id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "pendiente", equipo: maquina(11, "EXT-01"), maquina_programada: null,
   iniciada_en: null, finalizada_en: null, unidad_sugerida: "kg", requiere_peso: false, registros: 0, kg_producidos: "0.00",
-  unidades_producidas: null, kg_merma: "0.00", calidad_final: null, resultados: [], mermas: [], alternativas: [], ...extra,
+  unidades_producidas: null, kg_merma: "0.00", calidad_final: null, reaperturas: [], resultados: [], mermas: [], alternativas: [], ...extra,
 });
 const id = (extra: Partial<IdEjecucionDetalle> = {}): IdEjecucionDetalle => ({
   orden_produccion: { id: 5, numero: "OT-00005", estado: "planificada" },
@@ -45,7 +45,7 @@ function abrir(datos: IdEjecucionDetalle, url = "/produccion/ejecucion?id=5") {
 describe("EjecucionPage", () => {
   beforeEach(() => {
     Object.values(api).forEach(fn => fn.mockReset());
-    for (const fn of [api.crearRuta, api.aprobarRuta, api.cambiarMaquina, api.iniciar, api.registrarProduccion, api.registrarMerma, api.finalizar, api.calidadFinal]) {
+    for (const fn of [api.crearRuta, api.aprobarRuta, api.cambiarMaquina, api.iniciar, api.registrarProduccion, api.registrarMerma, api.finalizar, api.calidadFinal, api.reabrir]) {
       fn.mockResolvedValue({ exito: true, mensaje: "Hecho." });
     }
   });
@@ -144,6 +144,29 @@ describe("EjecucionPage", () => {
     await user.type(screen.getByLabelText("Observaciones"), "Micraje");
     await user.click(screen.getByRole("button", { name: "Registrar calidad" }));
     expect(api.calidadFinal).toHaveBeenCalledWith(1, { resultado: "rechazado", observaciones: "Micraje" });
+  });
+
+  it("el jefe reabre una etapa rechazada con motivo", async () => {
+    const user = userEvent.setup();
+    const calidad_final = { resultado: "rechazado", observaciones: "Micraje", usuario: "Jefe", fecha: "2026-12-22T15:00:00Z" } as const;
+    const rechazada = { paso: "calidad", operacion_actual: 1, operaciones: [operacion({ estado: "completada", registros: 1, calidad_final })] } as const;
+    const { unmount } = abrir(id({ ...rechazada, operaciones: [...rechazada.operaciones] }));
+    await user.click(await screen.findByRole("button", { name: "Reabrir etapa" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("qué se debe corregir");
+    expect(api.reabrir).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Motivo"), "Repetir con 40 micras");
+    await user.click(screen.getByRole("button", { name: "Reabrir etapa" }));
+    expect(api.reabrir).toHaveBeenCalledWith(1, "Repetir con 40 micras");
+    unmount();
+    abrir(id({ ...rechazada, operaciones: [...rechazada.operaciones], puede_gestionar: false }));
+    expect(await screen.findByText(/Pendiente de la calidad final/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reabrir etapa" })).not.toBeInTheDocument();
+  });
+
+  it("muestra al operador por qué se reabrió la etapa", async () => {
+    abrir(enProceso({ reaperturas: [{ id: 1, motivo: "Repetir con 40 micras", rechazo: "Micraje", usuario: "Jefe", fecha: "2026-12-22T15:00:00Z" }] }));
+    expect(await screen.findByText(/Repetir con 40 micras\. Rechazo de Calidad: Micraje/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reabrir etapa" })).not.toBeInTheDocument();
   });
 
   it("el operador registra pero no crea rutas; la consulta no escribe", async () => {

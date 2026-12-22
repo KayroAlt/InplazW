@@ -5,6 +5,7 @@ import type { User } from '@/features/admin/usuarios/users.types';
 import type { Role } from '@/features/admin/roles/roles.types';
 import type { Permission } from '@/features/admin/permisos/permissions.types';
 
+import { alVencerSesion, tokens } from '@/api/session';
 import { authApi } from '@/features/auth/auth.api';
 
 interface AuthState {
@@ -12,6 +13,8 @@ interface AuthState {
   roles: Role[];
   permissions: Permission[];
   isAuthenticated: boolean;
+  /** La sesión se cerró sola: el login lo explica. */
+  sesionVencida: boolean;
   sidebarCollapsed: boolean;
 
   login: (
@@ -35,6 +38,7 @@ export const useAuthStore = create<AuthState>()(
       roles: [],
       permissions: [],
       isAuthenticated: false,
+      sesionVencida: false,
       sidebarCollapsed: false,
 
       // ============================================================
@@ -46,15 +50,7 @@ export const useAuthStore = create<AuthState>()(
           password,
         });
 
-        localStorage.setItem(
-          'access_token',
-          response.access,
-        );
-
-        localStorage.setItem(
-          'refresh_token',
-          response.refresh,
-        );
+        tokens.guardar(response.access, response.refresh);
 
         // Obtener únicamente el perfil del usuario autenticado
         const profile = await authApi.me();
@@ -64,6 +60,7 @@ export const useAuthStore = create<AuthState>()(
           roles: profile.groups,
           permissions: profile.permissions,
           isAuthenticated: true,
+          sesionVencida: false,
         });
 
         return true;
@@ -73,14 +70,14 @@ export const useAuthStore = create<AuthState>()(
       // LOGOUT
       // ============================================================
       logout: () => {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
+        tokens.borrar();
 
         set({
           user: null,
           roles: [],
           permissions: [],
           isAuthenticated: false,
+          sesionVencida: false,
         });
       },
 
@@ -123,3 +120,11 @@ export const useAuthStore = create<AuthState>()(
     },
   ),
 );
+
+// Con isAuthenticated en false, la protección de rutas lleva a /login.
+alVencerSesion(() => {
+  const { isAuthenticated, logout } = useAuthStore.getState();
+  if (!isAuthenticated) return;
+  logout();
+  useAuthStore.setState({ sesionVencida: true });
+});
