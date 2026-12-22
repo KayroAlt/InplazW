@@ -1,0 +1,268 @@
+"""Pruebas de la cola de trabajo, el documento y la evaluación de cronogramas."""
+from datetime import timedelta
+from decimal import Decimal
+from unittest.mock import patch
+
+from rest_framework.test import APIClient
+
+from apps.produccion.models import HabilitacionJornada, PlanProduccion
+from apps.produccion.services import cola_trabajo_service as cola_svc
+from apps.produccion.services import programacion_service as svc
+from apps.produccion.test_programacion import LUNES, URL, ProgramacionBase, momento, reloj
+
+RESULTADOS_REALES = cola_svc.resultados_por_maquina
+MARTES = LUNES + timedelta(days=1)
+MIERCOLES = LUNES + timedelta(days=2)
+
+
+class ColaBase(ProgramacionBase):
+    def setUp(self):
+        super().setUp()
+        self.resultados = []
+        patcher = patch.object(cola_svc, "resultados_por_maquina",
+                               side_effect=lambda ids, area, desde, hasta, indice: [
+                                   r for r in self.resultados
+                                   if r["orden_id"] in ids and desde <= r["momento"] < hasta])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        r = self.crear([self.linea(self.o1, kg="100"), self.linea(self.o2, self.ext2, kg="60")])
+        self.plan_id = r.data["cronograma"]["id"]
+        with reloj(momento(MARTES, 10)):
+            publicado = self.api.post(f"{URL}{self.plan_id}/publicar/")
+            self.assertEqual(publicado.status_code, 200, publicado.data)
+
+    def resultado(self, orden, equipo, kg, dia, hora):
+        self.resultados.append({"orden_id": orden.id, "equipo_id": equipo.id, "kg": Decimal(str(kg)),
+                                "momento": momento(dia, hora)})
+
+    def habilitar(self, jornada, *pares, cliente=None):
+        return (cliente or self.api).post(f"{URL}{self.plan_id}/habilitar/", {
+            "jornada": jornada.isoformat(),
+            "lineas": [{"orden_produccion": o.id, "kg": str(kg)} for o, kg in pares],
+        }, format="json")
+
+    def cola(self, **params):
+        return self.api.get(f"{URL}{self.plan_id}/cola/", params)
+
+
+class ColaTrabajoTests(ColaBase):
+    def test_lectura_inicial(self):
+        with reloj(momento(MARTES, 10)):
+            r = self.cola()
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["jornada"], MARTES.isoformat())
+        self.assertEqual(r.data["jornada_etiqueta"], "2026-12-22 07:00 → 2026-12-23 07:00")
+        self.assertEqual(len(r.data["jornadas"]), 7)
+        self.assertTrue(r.data["jornadas"][0]["pasada"])
+        self.assertTrue(r.data["jornadas"][1]["hoy"])
+        self.assertTrue(r.data["puede_habilitar"])
+        self.assertEqual({c["orden_produccion"]["numero"]: c["kg_habilitable"] for c in r.data["candidatos"]},
+                         {"OT-00001": "100.00", "OT-00002": "60.00"})
+        self.assertEqual([m["equipo"]["codigo"] for m in r.data["maquinas"]], ["EXT-01", "EXT-02"])
+
+    def test_habilitar_descuenta_saldo_y_marca_calendario(self):
+        with reloj(momento(MARTES, 10)):
+            r = self.habilitar(MARTES, (self.o1, 40))
+            self.assertEqual(r.status_code, 201, r.data)
+            self.assertIn("COLA-00001", r.data["mensaje"])
+            self.assertEqual(r.data["trabajos"][0]["estado"], "habilitado")
+            self.assertEqual(r.data["trabajos"][0]["kg_saldo"], "40.00")
+            saldo = {c["orden_produccion"]["numero"]: c["kg_habilitable"] for c in r.data["candidatos"]}
+            self.assertEqual(saldo["OT-00001"], "60.00")
+            self.assertEqual(r.data["maquinas"][0]["dias"][MARTES.isoformat()], "40.00")
+
+            excede = self.habilitar(MARTES, (self.o1, 70))
+            self.assertEqual(excede.status_code, 400)
+            self.assertIn("supera el saldo habilitable del ID OT-00001 (60.00 kg)", excede.data["detail"])
+
+            pasado = self.habilitar(LUNES, (self.o1, 10))
+            self.assertEqual(pasado.status_code, 400)
+            self.assertEqual(pasado.data["detail"], "No se habilitan jornadas pasadas.")
+
+            fuera = self.habilitar(LUNES + timedelta(days=7), (self.o1, 10))
+            self.assertEqual(fuera.status_code, 400)
+
+            vacio = self.habilitar(MARTES, (self.o1, 0))
+            self.assertEqual(vacio.status_code, 400)
+
+    def test_lo_producido_reduce_lo_habilitable(self):
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 30
+        with reloj(momento(MARTES, 10)):
+            r = self.cola()
+        saldo = {c["orden_produccion"]["numero"]: c["kg_habilitable"] for c in r.data["candidatos"]}
+        self.assertEqual(saldo["OT-00001"], "70.00")
+
+    def test_solo_jefe_habilita(self):
+        operador = APIClient()
+        operador.force_authenticate(self.operador)
+        with reloj(momento(MARTES, 10)):
+            self.assertEqual(self.habilitar(MARTES, (self.o1, 10), cliente=operador).status_code, 403)
+            self.assertEqual(operador.get(f"{URL}{self.plan_id}/cola/").status_code, 200)
+
+    def test_borrador_no_tiene_cola(self):
+        r = self.crear([self.linea(self.o1, kg="10")], fecha=LUNES + timedelta(days=7))
+        cola = self.api.get(f"{URL}{r.data['cronograma']['id']}/cola/")
+        self.assertEqual(cola.status_code, 400)
+
+    def test_hecho_por_maquina_y_arrastre(self):
+        with reloj(momento(MARTES, 10)):
+            self.assertEqual(self.habilitar(MARTES, (self.o1, 30)).status_code, 201)
+            self.assertEqual(self.habilitar(MIERCOLES, (self.o1, 20)).status_code, 201)
+        # 10 kg en EXT-01 el martes; 50 kg del mismo ID en otra máquina no cuentan.
+        self.resultado(self.o1, self.ext1, 10, MARTES, 15)
+        self.resultado(self.o1, self.ext2, 50, MARTES, 16)
+        with reloj(momento(MIERCOLES, 10)):
+            r = self.cola()
+        filas = {t["jornada"]: t for t in r.data["trabajos"]}
+        martes = filas[MARTES.isoformat()]
+        self.assertTrue(martes["arrastre"])
+        self.assertEqual(martes["estado_label"], "Arrastre · Parcial")
+        self.assertEqual((martes["kg_hechos"], martes["kg_saldo"]), ("10.00", "20.00"))
+        self.assertEqual(filas[MIERCOLES.isoformat()]["estado"], "habilitado")
+        self.assertEqual(r.data["resumen"]["kg_arrastre"], "20.00")
+
+        # El miércoles se producen 25 kg: completan primero el martes y el resto va al miércoles.
+        self.resultado(self.o1, self.ext1, 25, MIERCOLES, 11)
+        with reloj(momento(MIERCOLES, 12)):
+            r = self.cola()
+        filas = {t["jornada"]: t for t in r.data["trabajos"]}
+        self.assertNotIn(MARTES.isoformat(), filas)
+        self.assertEqual((filas[MIERCOLES.isoformat()]["kg_hechos"], filas[MIERCOLES.isoformat()]["estado"]),
+                         ("5.00", "parcial"))
+        martes = self.api.get(f"{URL}{self.plan_id}/cola/", {"jornada": MARTES.isoformat()}).data
+        self.assertEqual(martes["trabajos"][0]["estado"], "completado")
+
+    def test_no_cuenta_lo_producido_antes_de_habilitar(self):
+        self.resultado(self.o1, self.ext1, 25, MARTES, 9)
+        with reloj(momento(MARTES, 10)):
+            r = self.habilitar(MARTES, (self.o1, 30))
+        self.assertEqual(r.data["trabajos"][0]["kg_hechos"], "0.00")
+        self.resultado(self.o1, self.ext1, 12, MARTES, 11)
+        with reloj(momento(MARTES, 12)):
+            self.assertEqual(self.cola().data["trabajos"][0]["kg_hechos"], "12.00")
+
+    def test_filtrar_por_maquina(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 10), (self.o2, 10))
+            r = self.cola(equipo=self.ext2.id)
+        self.assertEqual([t["equipo"]["codigo"] for t in r.data["trabajos"]], ["EXT-02"])
+        self.assertEqual([c["equipo"]["codigo"] for c in r.data["candidatos"]], ["EXT-02"])
+
+    def test_retirar_libera_solo_el_saldo(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 40))
+        self.resultado(self.o1, self.ext1, 15, MARTES, 11)
+        h = HabilitacionJornada.objects.get()
+        with reloj(momento(MARTES, 12)):
+            sin_motivo = self.api.post(f"{URL}{self.plan_id}/retirar-habilitacion/",
+                                       {"habilitacion": h.id, "motivo": ""}, format="json")
+            self.assertEqual(sin_motivo.status_code, 400)
+            r = self.api.post(f"{URL}{self.plan_id}/retirar-habilitacion/?jornada={MARTES}",
+                              {"habilitacion": h.id, "motivo": "Falta de material"}, format="json")
+            self.assertEqual(r.status_code, 200, r.data)
+            trabajo = r.data["trabajos"][0]
+            self.assertEqual((trabajo["estado"], trabajo["kg_hechos"], trabajo["kg_saldo"]),
+                             ("retirado", "15.00", "0.00"))
+            self.assertFalse(trabajo["puede_retirar"])
+            otra_vez = self.api.post(f"{URL}{self.plan_id}/retirar-habilitacion/",
+                                     {"habilitacion": h.id, "motivo": "x"}, format="json")
+            self.assertEqual(otra_vez.status_code, 400)
+
+    def test_reprogramar_sustituye_y_cerrar_libera(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 40))
+            r = self.api.post(f"{URL}{self.plan_id}/reprogramar/", {
+                "motivo": "Cambio de prioridad",
+                "lineas": [self.linea(self.o1, kg="90"), self.linea(self.o2, self.ext2, kg="60")],
+            }, format="json")
+            self.assertEqual(r.status_code, 200, r.data)
+            cola = self.cola().data
+            self.assertEqual(cola["trabajos"][0]["estado"], "sustituido")
+            saldo = {c["orden_produccion"]["numero"]: c["kg_habilitable"] for c in cola["candidatos"]}
+            self.assertEqual(saldo["OT-00001"], "90.00")
+            historico = self.cola(version=0).data
+            self.assertTrue(historico["historico"])
+            self.assertFalse(historico["puede_habilitar"])
+            self.assertEqual(historico["candidatos"], [])
+            self.habilitar(MIERCOLES, (self.o2, 20))
+
+        with reloj(momento(LUNES + timedelta(days=7), 8)):
+            self.assertEqual(self.api.post(f"{URL}{self.plan_id}/cerrar/").status_code, 200)
+            nueva = self.habilitar(LUNES + timedelta(days=6), (self.o2, 5))
+            self.assertEqual(nueva.status_code, 400)
+        causas = set(HabilitacionJornada.objects.values_list("version", "causa_liberacion"))
+        self.assertEqual(causas, {(0, "reprogramacion"), (1, "cierre")})
+
+    def test_consulta_de_resultados_reales(self):
+        # Sin datos devuelve lista vacía, pero valida que la consulta (campos y filtros) es correcta.
+        datos = RESULTADOS_REALES({self.o1.id}, "Extrusión", momento(LUNES, 7),
+                                                momento(LUNES + timedelta(days=7), 7), {})
+        self.assertEqual(datos, [])
+
+
+class DocumentoYEvaluacionTests(ColaBase):
+    def test_documento_actual_e_historico(self):
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 25
+        with reloj(momento(MARTES, 10)):
+            actual = self.api.get(f"{URL}{self.plan_id}/documento/").data
+            self.assertFalse(actual["historico"])
+            self.assertEqual(actual["estado_label"], "Vigente")
+            self.assertEqual([m["equipo"]["codigo"] for m in actual["maquinas"]], ["EXT-01", "EXT-02"])
+            linea = actual["maquinas"][0]["lineas"][0]
+            self.assertEqual((linea["kg_plan"], linea["kg_procesados"], linea["kg_saldo"]),
+                             ("100.00", "25.00", "75.00"))
+            self.assertEqual(linea["producto"]["nombre"], "Bolsa impresa")
+            self.assertEqual(actual["totales"]["kg_plan"], "160.00")
+
+            self.api.post(f"{URL}{self.plan_id}/reprogramar/", {
+                "motivo": "Mantenimiento EXT-02",
+                "lineas": [self.linea(self.o1, kg="100"), self.linea(self.o2, kg="60")],
+            }, format="json")
+            v0 = self.api.get(f"{URL}{self.plan_id}/documento/", {"version": 0}).data
+            self.assertTrue(v0["historico"])
+            self.assertEqual(v0["estado_label"], "Sustituido")
+            self.assertEqual(v0["motivo"], "Mantenimiento EXT-02")
+            self.assertEqual([m["equipo"]["codigo"] for m in v0["maquinas"]], ["EXT-01", "EXT-02"])
+            self.assertEqual(v0["maquinas"][0]["lineas"][0]["producto"]["nombre"], "Bolsa impresa")
+            self.assertIsNone(v0["maquinas"][0]["lineas"][0]["kg_procesados"])
+            ahora = self.api.get(f"{URL}{self.plan_id}/documento/").data
+            self.assertEqual([m["equipo"]["codigo"] for m in ahora["maquinas"]], ["EXT-01"])
+            self.assertEqual(self.api.get(f"{URL}{self.plan_id}/documento/", {"version": 7}).status_code, 400)
+
+    def test_evaluacion_plan_inicial_final_y_cumplimiento(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 30))
+            self.api.post(f"{URL}{self.plan_id}/reprogramar/", {
+                "motivo": "Se retira OT-00002", "lineas": [self.linea(self.o1, kg="120")],
+            }, format="json")
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 90
+        self.procesado[(self.o2.id, "Extrusión", LUNES)] = 10
+        with reloj(momento(LUNES + timedelta(days=7), 8)):
+            r = self.api.get(f"{URL}{self.plan_id}/evaluacion/")
+        self.assertEqual(r.status_code, 200, r.data)
+        res = r.data["resumen"]
+        self.assertEqual((res["kg_plan_inicial"], res["kg_plan_final"], res["kg_procesados"], res["kg_saldo"]),
+                         ("160.00", "120.00", "100.00", "30.00"))
+        self.assertEqual(res["kg_habilitados"], "30.00")
+        self.assertEqual(res["cumplimiento"], 75.0)
+        self.assertEqual(r.data["versiones"], 2)
+        filas = {f["orden_produccion"]["numero"]: f for f in r.data["filas"]}
+        self.assertTrue(filas["OT-00002"]["retirado_del_plan"])
+        self.assertEqual(filas["OT-00001"]["kg_saldo_area"], "150.00")
+
+    def test_borrador_no_se_evalua(self):
+        r = self.crear([self.linea(self.o1, kg="10")], fecha=LUNES + timedelta(days=7))
+        self.assertEqual(self.api.get(f"{URL}{r.data['cronograma']['id']}/evaluacion/").status_code, 400)
+
+
+class DatosDeAvanceTests(ProgramacionBase):
+    def test_lineas_traen_ruta_fases_y_pt(self):
+        self.cartera["results"][0]["productos"][0]["ids"][0]["kg_terminado"] = "20"
+        r = self.crear([self.linea(self.o1, kg="100")])
+        linea = r.data["maquinas"][0]["lineas"][0]
+        self.assertEqual(linea["ruta"], ["Extrusión", "Flexografía"])
+        self.assertEqual(linea["kg_pt"], "20.00")
+        self.assertEqual(linea["objetivo"], "200.00")
+        # Sin «avance» en la fase se calcula: 50 de 200 = 25 %.
+        self.assertEqual([f["avance"] for f in linea["fases"]], [25.0, 0.0])
+        self.assertEqual(PlanProduccion.objects.count(), 1)

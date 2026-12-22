@@ -1,0 +1,81 @@
+/** Cálculos puros para los reportes de Programación (avance, cola, documentos). */
+import { addDays, num } from "./programacion.model";
+import type { CandidatoCola, IdBasico } from "./programacion.types";
+
+export const etiquetaVersion = (version: number) => `V${version}`;
+
+export const etiquetaJornada = (fecha: string) => `${fecha} 07:00 → ${addDays(fecha, 1)} 07:00`;
+
+const ESTADOS_ID: Record<string, string> = {
+  planificada: "Planificada",
+  revision_jefe: "En revisión",
+  aprobada_jefe: "Aprobada",
+  en_proceso: "En proceso",
+  completada: "Completada",
+  cancelada: "Cancelada",
+};
+
+export function estadoIdLabel(estado: string | null | undefined) {
+  if (!estado) return "Sin estado";
+  return ESTADOS_ID[estado] ?? estado.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase());
+}
+
+/** Pendiente de PT y cumplimiento PT del ID. */
+export function avanceDeId(l: IdBasico) {
+  const objetivo = l.kg_objetivo === null ? null : num(l.kg_objetivo);
+  const pt = num(l.kg_pt ?? 0);
+  return {
+    objetivo,
+    pt,
+    pendiente: objetivo === null ? null : Math.max(objetivo - pt, 0),
+    cumplimientoPt: objetivo ? Math.min(100, (pt / objetivo) * 100) : null,
+  };
+}
+
+/** «En proceso · Extrusión»: estado del ID y primera etapa que no está completa. */
+export function etapaActual(l: IdBasico) {
+  const fases = l.fases ?? [];
+  const pendiente = fases.find(f => f.avance < 100);
+  const etapa = fases.length === 0
+    ? (l.ruta ?? []).join(" → ") || "Sin ruta"
+    : pendiente ? pendiente.etapa : "Ruta completa";
+  const ruta = l.ruta_origen === "comercial" ? " · ruta prevista (sin ruta de producción creada)" : "";
+  return `${estadoIdLabel(l.orden_produccion.estado)} · ${etapa}${ruta}`;
+}
+
+/** Texto de plazo de entrega respecto de la jornada actual. */
+export function plazoEntrega(fecha: string | null | undefined, hoy: string) {
+  const dia = fecha?.slice(0, 10);
+  if (!dia) return { texto: "Sin fecha de entrega", tono: "none" as const };
+  const dias = Math.round((new Date(`${dia}T00:00:00`).getTime() - new Date(`${hoy}T00:00:00`).getTime()) / 86400000);
+  if (dias < 0) return { texto: `Vencido hace ${-dias} d`, tono: "late" as const };
+  if (dias === 0) return { texto: "Vence hoy", tono: "red" as const };
+  if (dias === 1) return { texto: "Vence mañana", tono: "red" as const };
+  if (dias <= 3) return { texto: `Vence en ${dias} d`, tono: "yellow" as const };
+  return { texto: `Vence en ${dias} d`, tono: "green" as const };
+}
+
+/** Valida los kg escritos en la cola antes de enviarlos. Devuelve el error o las líneas. */
+export function lineasHabilitar(candidatos: CandidatoCola[], borrador: Record<number, string>) {
+  const lineas: Array<{ orden_produccion: number; kg: string }> = [];
+  for (const c of candidatos) {
+    const texto = (borrador[c.orden_produccion.id] ?? "").trim().replace(",", ".");
+    if (!texto) continue;
+    const kg = Number(texto);
+    if (!Number.isFinite(kg) || kg < 0) return { error: `Kg inválidos en ${c.orden_produccion.numero}.`, lineas: [] };
+    if (kg === 0) continue;
+    if (kg > num(c.kg_habilitable) + 0.005) {
+      return { error: `${c.orden_produccion.numero}: máximo habilitable ${c.kg_habilitable} kg.`, lineas: [] };
+    }
+    lineas.push({ orden_produccion: c.orden_produccion.id, kg: kg.toFixed(2) });
+  }
+  if (!lineas.length) return { error: "Escribe los kg a habilitar en al menos un ID.", lineas: [] };
+  return { error: null, lineas };
+}
+
+export function totalBorrador(borrador: Record<number, string>) {
+  return Object.values(borrador).reduce((s, v) => {
+    const n = Number(String(v).replace(",", "."));
+    return s + (Number.isFinite(n) && n > 0 ? n : 0);
+  }, 0);
+}

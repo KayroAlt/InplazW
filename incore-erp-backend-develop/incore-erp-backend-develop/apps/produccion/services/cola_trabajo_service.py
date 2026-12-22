@@ -1,0 +1,465 @@
+"""
+Cola de trabajo de un cronograma: habilitación diaria de kg por máquina.
+
+Reglas (tomadas del prototipo INCORE V0.52, «Cola de trabajo»):
+- El cronograma semanal no autoriza producir por sí solo. Cada jornada
+  (07:00 → 07:00 del día siguiente, hora de Bolivia) el Jefe de Producción
+  habilita kg de los IDs del cronograma en su máquina.
+- Solo se habilita en un cronograma publicado y abierto, en jornadas de su
+  semana y desde la jornada actual (no se habilita hacia atrás).
+- Lo habilitable de un ID = kg del plan − kg procesados en la semana − saldo
+  abierto ya habilitado en la versión vigente.
+- Lo hecho de cada habilitación se calcula con los resultados de producción del
+  ID en esa máquina y área, desde el inicio de su jornada (y no antes de que se
+  creara), asignándolos a la habilitación más antigua con saldo (así funciona el
+  arrastre).
+- Una habilitación con saldo de una jornada anterior se muestra como
+  «Arrastre» en las jornadas siguientes, sin pedir material de nuevo.
+- Retirar libera solo el saldo pendiente; lo hecho se conserva. Reprogramar
+  sustituye las habilitaciones de la versión anterior y cerrar la semana libera
+  todos los saldos.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.produccion.models import (
+    HabilitacionJornada,
+    PlanProduccion,
+    ResultadoProduccion,
+    SecuenciaOrdenProduccion,
+)
+from apps.produccion.services.programacion_service import (
+    CERO,
+    HORA_CORTE,
+    TOLERANCIA,
+    ZONA_OPERATIVA,
+    ContextoId,
+    ProgramacionError,
+    _dec,
+    _equipo_json,
+    _kg_resultado,
+    _procesado_por_linea,
+    _q,
+    coincide_area,
+    cronograma_json,
+    estado_visual,
+    indice_cartera,
+    jornada_operativa,
+    maquinas_del_area,
+    ventana_semana,
+)
+
+CLAVE_SECUENCIA_COLA = "cola_trabajo"
+
+ESTADO_LABEL = {
+    "habilitado": "Habilitado",
+    "futuro": "Habilitado futuro",
+    "parcial": "Parcial",
+    "completado": "Completado",
+    "retirado": "Retirado",
+    "sustituido": "Versión sustituida",
+    "liberado_cierre": "Liberado al cierre",
+}
+
+
+def inicio_jornada(dia: date) -> datetime:
+    return datetime.combine(dia, HORA_CORTE, tzinfo=ZONA_OPERATIVA)
+
+
+def etiqueta_jornada(dia: date) -> str:
+    return f"{dia.isoformat()} 07:00 → {(dia + timedelta(days=1)).isoformat()} 07:00"
+
+
+def _siguiente_referencia() -> str:
+    secuencia, _ = SecuenciaOrdenProduccion.objects.select_for_update().get_or_create(
+        clave=CLAVE_SECUENCIA_COLA, defaults={"ultimo_numero": 0},
+    )
+    secuencia.ultimo_numero += 1
+    secuencia.save(update_fields=["ultimo_numero"])
+    return f"COLA-{secuencia.ultimo_numero:05d}"
+
+
+# ---------------------------------------------------------------------------
+# Hecho por habilitación
+# ---------------------------------------------------------------------------
+
+def resultados_por_maquina(orden_ids: set[int], area: str, desde: datetime, hasta: datetime,
+                           indice: dict[int, ContextoId]) -> list[dict]:
+    """Resultados de producción del área en [desde, hasta): ID, máquina, kg y momento."""
+    filas = (
+        ResultadoProduccion.objects.filter(
+            produccion_operacion__orden_ruta__orden_produccion_id__in=orden_ids,
+            created_at__gte=desde,
+            created_at__lt=hasta,
+        )
+        .exclude(produccion_operacion__estado="cancelada")
+        .exclude(produccion_operacion__orden_ruta__estado="cancelada")
+        .values(
+            "cantidad", "unidad_medida", "peso_obtenido", "created_at",
+            "produccion_operacion__equipo_id",
+            "produccion_operacion__orden_ruta__orden_produccion_id",
+            "produccion_operacion__ruta_operacion__ruta_paso__nombre",
+        )
+        .order_by("created_at", "id")
+    )
+    salida = []
+    for fila in filas:
+        if not coincide_area(area, fila["produccion_operacion__ruta_operacion__ruta_paso__nombre"]):
+            continue
+        orden_id = fila["produccion_operacion__orden_ruta__orden_produccion_id"]
+        ctx = indice.get(orden_id)
+        salida.append({
+            "orden_id": orden_id,
+            "equipo_id": fila["produccion_operacion__equipo_id"],
+            "kg": _kg_resultado(fila["cantidad"], fila["unidad_medida"], fila["peso_obtenido"],
+                                ctx.ratio_kg if ctx else None),
+            "momento": fila["created_at"],
+        })
+    return salida
+
+
+def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
+              indice: dict[int, ContextoId]) -> dict[int, Decimal]:
+    """Kg producidos que corresponden a cada habilitación (id → kg).
+
+    Cada resultado se asigna a la habilitación más antigua del mismo ID y máquina que
+    ya existía y había empezado, seguía abierta y tenía saldo; lo que sobra no se imputa.
+    """
+    hechos = {h.id: CERO for h in habilitaciones}
+    if not habilitaciones or not plan.fecha_inicio or not plan.area_produccion_id:
+        return hechos
+    _, fin_semana = ventana_semana(plan.fecha_inicio)
+    desde = min(inicio_jornada(h.jornada) for h in habilitaciones)
+    ids = {h.orden_produccion_id for h in habilitaciones}
+    grupos: dict[tuple[int, int], list[HabilitacionJornada]] = {}
+    for h in sorted(habilitaciones, key=lambda x: (x.jornada, x.id)):
+        grupos.setdefault((h.orden_produccion_id, h.equipo_id), []).append(h)
+    for r in sorted(resultados_por_maquina(ids, plan.area_produccion.nombre, desde, fin_semana, indice),
+                    key=lambda x: x["momento"]):
+        grupo = grupos.get((r["orden_id"], r["equipo_id"]))
+        if not grupo:
+            continue
+        kg, momento = r["kg"], r["momento"]
+        for h in grupo:
+            if kg <= 0:
+                break
+            # Solo cuenta lo producido desde que la jornada empezó y la habilitación existía.
+            if max(inicio_jornada(h.jornada), h.created_at) > momento:
+                continue
+            if h.liberado_en and h.liberado_en <= momento:
+                continue
+            libre = h.kg_habilitados - hechos[h.id]
+            if libre <= 0:
+                continue
+            toma = min(libre, kg)
+            hechos[h.id] += toma
+            kg -= toma
+    return hechos
+
+
+def estado_habilitacion(h: HabilitacionJornada, hecho: Decimal, hoy: date) -> str:
+    if h.kg_habilitados - hecho <= TOLERANCIA:
+        return "completado"
+    if h.causa_liberacion == HabilitacionJornada.Causa.RETIRO:
+        return "retirado"
+    if h.causa_liberacion == HabilitacionJornada.Causa.REPROGRAMACION:
+        return "sustituido"
+    if h.causa_liberacion == HabilitacionJornada.Causa.CIERRE:
+        return "liberado_cierre"
+    if h.jornada > hoy:
+        return "futuro"
+    if hecho > TOLERANCIA:
+        return "parcial"
+    return "habilitado"
+
+
+def _saldo(h: HabilitacionJornada, hecho: Decimal) -> Decimal:
+    if h.liberado_en:
+        return CERO
+    return max(h.kg_habilitados - hecho, CERO)
+
+
+# ---------------------------------------------------------------------------
+# Candidatos (saldo habilitable)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Candidato:
+    linea: object
+    ctx: ContextoId | None
+    kg_plan: Decimal
+    kg_procesados: Decimal
+    kg_en_cola: Decimal
+
+    @property
+    def saldo(self) -> Decimal:
+        return max(self.kg_plan - self.kg_procesados - self.kg_en_cola, CERO)
+
+
+def _candidatos(plan: PlanProduccion, indice, habilitaciones, hechos) -> list[Candidato]:
+    lineas = list(plan.detalles.select_related("orden_produccion", "equipo").order_by("posicion", "id"))
+    procesado = _procesado_por_linea(plan, lineas, indice)
+    en_cola: dict[int, Decimal] = {}
+    for h in habilitaciones:
+        if h.version == plan.version and not h.liberado_en:
+            en_cola[h.orden_produccion_id] = en_cola.get(h.orden_produccion_id, CERO) + _saldo(h, hechos[h.id])
+    return [
+        Candidato(
+            linea=l,
+            ctx=indice.get(l.orden_produccion_id),
+            kg_plan=l.cantidad_programada,
+            kg_procesados=procesado.get(l.orden_produccion_id, CERO),
+            kg_en_cola=en_cola.get(l.orden_produccion_id, CERO),
+        )
+        for l in lineas
+    ]
+
+
+def bloqueo_habilitar(plan: PlanProduccion, jornada: date, ahora: datetime | None = None) -> str | None:
+    """Motivo por el que no se puede habilitar esa jornada (None si se puede)."""
+    if plan.estado != PlanProduccion.Estado.PUBLICADO:
+        return "Solo se habilitan jornadas de un cronograma publicado y abierto."
+    visual = estado_visual(plan, ahora)
+    if visual == "pendiente_cierre":
+        return "La semana terminó: cierra el cronograma y usa Siguiente ciclo."
+    if not (plan.fecha_inicio <= jornada <= plan.fecha_fin):
+        return f"La jornada debe estar entre {plan.fecha_inicio} y {plan.fecha_fin}."
+    if jornada < jornada_operativa(ahora):
+        return "No se habilitan jornadas pasadas."
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Lectura
+# ---------------------------------------------------------------------------
+
+def _info_id(ctx: ContextoId | None, linea=None, orden=None) -> dict:
+    if ctx:
+        base = ctx.json_basico()
+        return {
+            "orden_produccion": base["orden_produccion"],
+            "pedido": base["pedido"],
+            "producto": base["producto"],
+        }
+    o = orden or linea.orden_produccion
+    return {"orden_produccion": {"id": o.id, "numero": o.numero, "estado": o.estado},
+            "pedido": None, "producto": None}
+
+
+def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | None = None,
+         version: int | None = None, ahora: datetime | None = None) -> dict:
+    if not plan.fecha_inicio or not plan.area_produccion_id:
+        raise ProgramacionError("El cronograma no tiene área o semana definida.")
+    if plan.estado == PlanProduccion.Estado.BORRADOR:
+        raise ProgramacionError("La cola de trabajo existe desde que el cronograma se publica.")
+    hoy = jornada_operativa(ahora)
+    dias = [plan.fecha_inicio + timedelta(days=i) for i in range(7)]
+    if jornada is None:
+        jornada = min(max(hoy, plan.fecha_inicio), plan.fecha_fin)
+    if jornada not in dias:
+        raise ProgramacionError(f"La jornada debe estar entre {plan.fecha_inicio} y {plan.fecha_fin}.", "jornada")
+    historico = version is not None and version != plan.version
+
+    indice = indice_cartera()
+    todas = list(
+        HabilitacionJornada.objects.filter(plan_produccion=plan)
+        .select_related("orden_produccion", "equipo", "creado_por", "liberado_por")
+    )
+    hechos = kg_hechos(plan, todas, indice)
+    visibles = [h for h in todas if version is None or h.version == version]
+
+    maquinas = list(maquinas_del_area(plan.area_produccion))
+    ids_maquinas = {m.id for m in maquinas}
+    extra = {h.equipo_id: h.equipo for h in visibles if h.equipo_id not in ids_maquinas}
+    filas_maquina = []
+    for m in [*maquinas, *extra.values()]:
+        propias = [h for h in visibles if h.equipo_id == m.id]
+        por_dia = {}
+        for d in dias:
+            del_dia = [h for h in propias if h.jornada == d]
+            por_dia[d.isoformat()] = _q(sum(
+                ((hechos[h.id] if h.liberado_en else h.kg_habilitados) for h in del_dia), CERO,
+            ))
+        filas_maquina.append({
+            "equipo": _equipo_json(m),
+            "dias": por_dia,
+            "total": _q(sum((_dec(v) or CERO for v in por_dia.values()), CERO)),
+        })
+
+    def trabajo_json(h: HabilitacionJornada) -> dict:
+        hecho = hechos[h.id]
+        estado = estado_habilitacion(h, hecho, hoy)
+        arrastre = h.jornada < jornada
+        usuario = lambda u: (u.get_full_name() or u.username) if u else None  # noqa: E731
+        return {
+            "id": h.id,
+            "referencia": h.referencia,
+            "jornada": h.jornada.isoformat(),
+            "version": h.version,
+            "equipo": _equipo_json(h.equipo),
+            **_info_id(indice.get(h.orden_produccion_id), orden=h.orden_produccion),
+            "kg_habilitados": _q(h.kg_habilitados),
+            "kg_hechos": _q(hecho),
+            "kg_saldo": _q(_saldo(h, hecho)),
+            "estado": estado,
+            "estado_label": ("Arrastre · " if arrastre else "") + ESTADO_LABEL[estado],
+            "arrastre": arrastre,
+            "puede_retirar": (not historico and not h.liberado_en and estado != "completado"
+                              and plan.estado == PlanProduccion.Estado.PUBLICADO),
+            "creado_por": usuario(h.creado_por),
+            "creado_en": h.created_at.isoformat(),
+            "liberado_en": h.liberado_en.isoformat() if h.liberado_en else None,
+            "motivo_liberacion": h.motivo_liberacion,
+        }
+
+    del_dia = [
+        h for h in visibles
+        if h.jornada == jornada
+        or (h.jornada < jornada and not h.liberado_en and _saldo(h, hechos[h.id]) > TOLERANCIA)
+    ]
+    if equipo_id:
+        del_dia = [h for h in del_dia if h.equipo_id == equipo_id]
+    del_dia.sort(key=lambda h: (h.equipo.codigo, h.jornada, h.id))
+    trabajos = [trabajo_json(h) for h in del_dia]
+
+    bloqueo = "Consulta de una versión anterior." if historico else bloqueo_habilitar(plan, jornada, ahora)
+    candidatos = []
+    if not bloqueo:
+        for c in _candidatos(plan, indice, todas, hechos):
+            if equipo_id and c.linea.equipo_id != equipo_id:
+                continue
+            if c.ctx and c.ctx.cerrado:
+                continue
+            candidatos.append({
+                "linea_id": c.linea.id,
+                "equipo": _equipo_json(c.linea.equipo),
+                **_info_id(c.ctx, linea=c.linea),
+                "kg_plan": _q(c.kg_plan),
+                "kg_procesados": _q(c.kg_procesados),
+                "kg_en_cola": _q(c.kg_en_cola),
+                "kg_habilitable": _q(c.saldo),
+            })
+
+    return {
+        "cronograma": cronograma_json(plan, ahora),
+        "version_consultada": plan.version if version is None else version,
+        "historico": historico,
+        "jornada": jornada.isoformat(),
+        "jornada_etiqueta": etiqueta_jornada(jornada),
+        "jornadas": [
+            {"fecha": d.isoformat(), "etiqueta": etiqueta_jornada(d), "hoy": d == hoy, "pasada": d < hoy}
+            for d in dias
+        ],
+        "maquinas": filas_maquina,
+        "equipo_filtrado": equipo_id,
+        "puede_habilitar": bloqueo is None,
+        "motivo_bloqueo": bloqueo,
+        "candidatos": candidatos,
+        "trabajos": trabajos,
+        "resumen": {
+            "kg_habilitados": _q(sum((_dec(t["kg_habilitados"]) for t in trabajos if not t["arrastre"]), CERO)),
+            "kg_hechos": _q(sum((_dec(t["kg_hechos"]) for t in trabajos), CERO)),
+            "kg_saldo": _q(sum((_dec(t["kg_saldo"]) for t in trabajos), CERO)),
+            "kg_arrastre": _q(sum((_dec(t["kg_saldo"]) for t in trabajos if t["arrastre"]), CERO)),
+            "kg_habilitable": _q(sum((_dec(c["kg_habilitable"]) for c in candidatos), CERO)),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Escritura
+# ---------------------------------------------------------------------------
+
+@transaction.atomic
+def habilitar(plan: PlanProduccion, usuario, jornada, lineas: list[dict],
+              ahora: datetime | None = None) -> list[HabilitacionJornada]:
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if isinstance(jornada, str):
+        try:
+            jornada = date.fromisoformat(jornada)
+        except ValueError:
+            raise ProgramacionError("Indica una jornada válida (AAAA-MM-DD).", "jornada")
+    if not isinstance(jornada, date):
+        raise ProgramacionError("Indica la jornada a habilitar.", "jornada")
+    bloqueo = bloqueo_habilitar(plan, jornada, ahora)
+    if bloqueo:
+        raise ProgramacionError(bloqueo, "jornada")
+
+    pedidas: dict[int, Decimal] = {}
+    for i, linea in enumerate(lineas or []):
+        try:
+            orden_id = int(linea.get("orden_produccion"))
+        except (TypeError, ValueError):
+            raise ProgramacionError(f"Fila {i + 1}: indica el ID.", "lineas")
+        kg = _dec(linea.get("kg"))
+        if kg is None or kg < 0:
+            raise ProgramacionError(f"Fila {i + 1}: indica kg válidos.", "lineas")
+        kg = kg.quantize(Decimal("0.01"))
+        if kg > 0:
+            pedidas[orden_id] = pedidas.get(orden_id, CERO) + kg
+    if not pedidas:
+        raise ProgramacionError("Escribe los kg a habilitar en al menos un ID.", "lineas")
+
+    indice = indice_cartera()
+    todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan))
+    hechos = kg_hechos(plan, todas, indice)
+    candidatos = {c.linea.orden_produccion_id: c for c in _candidatos(plan, indice, todas, hechos)}
+
+    referencia = _siguiente_referencia()
+    creadas = []
+    for orden_id, kg in pedidas.items():
+        c = candidatos.get(orden_id)
+        if c is None:
+            raise ProgramacionError("Uno de los IDs no está en este cronograma.", "lineas")
+        numero = c.linea.orden_produccion.numero
+        if c.ctx and c.ctx.cerrado:
+            raise ProgramacionError(f"El ID {numero} ya está finalizado o cancelado.", "lineas")
+        if c.linea.equipo_id is None:
+            raise ProgramacionError(f"El ID {numero} no tiene máquina en el cronograma.", "lineas")
+        if kg > c.saldo + TOLERANCIA:
+            raise ProgramacionError(
+                f"{kg} kg supera el saldo habilitable del ID {numero} ({_q(c.saldo)} kg).", "lineas",
+            )
+        creadas.append(HabilitacionJornada.objects.create(
+            plan_produccion=plan,
+            version=plan.version,
+            referencia=referencia,
+            jornada=jornada,
+            orden_produccion_id=orden_id,
+            equipo_id=c.linea.equipo_id,
+            kg_habilitados=kg,
+            creado_por=usuario if getattr(usuario, "is_authenticated", False) else None,
+        ))
+    return creadas
+
+
+@transaction.atomic
+def retirar(plan: PlanProduccion, usuario, habilitacion_id, motivo: str,
+            ahora: datetime | None = None) -> HabilitacionJornada:
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado != PlanProduccion.Estado.PUBLICADO:
+        raise ProgramacionError("Solo se retira saldo de un cronograma publicado y abierto.")
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise ProgramacionError("Indica el motivo para retirar el saldo.", "motivo")
+    try:
+        h = HabilitacionJornada.objects.select_for_update().get(pk=int(habilitacion_id), plan_produccion=plan)
+    except (HabilitacionJornada.DoesNotExist, TypeError, ValueError):
+        raise ProgramacionError("La habilitación no existe en este cronograma.", "habilitacion")
+    if h.liberado_en:
+        raise ProgramacionError("Esa habilitación ya no tiene saldo abierto.", "habilitacion")
+    hecho = kg_hechos(plan, [h], indice_cartera())[h.id]
+    if h.kg_habilitados - hecho <= TOLERANCIA:
+        raise ProgramacionError("Esa habilitación ya está completa.", "habilitacion")
+    h.liberado_en = ahora or timezone.now()
+    h.liberado_por = usuario if getattr(usuario, "is_authenticated", False) else None
+    h.causa_liberacion = HabilitacionJornada.Causa.RETIRO
+    h.motivo_liberacion = motivo[:255]
+    h.save(update_fields=["liberado_en", "liberado_por", "causa_liberacion", "motivo_liberacion"])
+    return h

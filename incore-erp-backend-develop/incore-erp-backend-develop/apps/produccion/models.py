@@ -118,17 +118,52 @@ class OrdenProduccionDetalle(models.Model):
         return f"{self.orden_produccion} - Pedido detalle #{self.pedido_detalle_id}"
 
 class PlanProduccion(models.Model):
+    """
+    Cronograma semanal de producción de un área (módulo Programación).
+
+    Una semana va de lunes a domingo; el corte operativo es el lunes 07:00
+    (hora de Bolivia). «Vigente», «Publicado · futuro» y «Pendiente de cierre»
+    no se guardan: se calculan con las fechas a partir del estado `publicado`.
+    """
 
     class Estado(models.TextChoices):
         BORRADOR = "borrador", "Borrador"
-        PLANIFICADO = "planificado", "Planificado"
-        EN_PROCESO = "en_proceso", "En proceso"
-        COMPLETADO = "completado", "Completado"
+        PUBLICADO = "publicado", "Publicado"
+        CERRADO = "cerrado", "Cerrado"
         CANCELADO = "cancelado", "Cancelado"
 
+    numero = models.PositiveIntegerField(unique=True, null=True, blank=True)
+    area_produccion = models.ForeignKey(
+        "recursos.AreaProduccion", on_delete=models.PROTECT,
+        related_name="cronogramas", null=True, blank=True,
+    )
     fecha_plan = models.DateField()
+    fecha_inicio = models.DateField(null=True, blank=True)
+    fecha_fin = models.DateField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=0)
     estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.BORRADOR,)
+    origen = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="siguientes",
+        help_text="Cronograma cerrado del que se arrastraron los saldos.",
+    )
     observaciones = models.TextField(blank=True,)
+    motivo_ultimo_cambio = models.TextField(blank=True, default="")
+    evaluacion_cierre = models.JSONField(null=True, blank=True)
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="cronogramas_creados",
+    )
+    publicado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="cronogramas_publicados",
+    )
+    publicado_en = models.DateTimeField(null=True, blank=True)
+    cerrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="cronogramas_cerrados",
+    )
+    cerrado_en = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -137,11 +172,21 @@ class PlanProduccion(models.Model):
         verbose_name = "Plan de producción"
         verbose_name_plural = "Planes de producción"
         ordering = ["-fecha_plan"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["area_produccion", "fecha_inicio"],
+                condition=~Q(estado="cancelado"),
+                name="uniq_cronograma_area_semana_activo",
+            ),
+        ]
 
     def __str__(self):
+        if self.numero:
+            return f"Cronograma N° {self.numero} V{self.version}"
         return f"Plan #{self.id} - {self.fecha_plan}"
 
 class PlanDetalle(models.Model):
+    """Línea de cronograma: un ID asignado a una máquina con los kg planificados."""
 
     class Estado(models.TextChoices):
         PROGRAMADO = "programado", "Programado"
@@ -151,8 +196,15 @@ class PlanDetalle(models.Model):
 
     plan_produccion = models.ForeignKey("produccion.PlanProduccion",on_delete=models.PROTECT,related_name="detalles",)
     orden_produccion = models.ForeignKey("produccion.OrdenProduccion",on_delete=models.PROTECT,related_name="planes",)
-    fecha_programada = models.DateField()
+    equipo = models.ForeignKey(
+        "recursos.Equipo", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="lineas_cronograma",
+    )
+    # Día opcional dentro de la semana del cronograma.
+    fecha_programada = models.DateField(null=True, blank=True)
+    # Kilogramos planificados.
     cantidad_programada = models.DecimalField(max_digits=12,decimal_places=2,)
+    posicion = models.PositiveIntegerField(default=0)
     estado = models.CharField(max_length=30,choices=Estado.choices,default=Estado.PROGRAMADO,)
     observaciones = models.TextField(blank=True,)
 
@@ -160,9 +212,99 @@ class PlanDetalle(models.Model):
         db_table = "plan_detalle"
         verbose_name = "Detalle de plan de producción"
         verbose_name_plural = "Detalles de planes de producción"
+        ordering = ["posicion", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["plan_produccion", "orden_produccion"],
+                name="uniq_cronograma_id",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.plan_produccion} - {self.orden_produccion}"
+
+
+class PlanVersion(models.Model):
+    """Copia de un cronograma antes de reprogramarlo (historial de versiones)."""
+
+    plan_produccion = models.ForeignKey(
+        "produccion.PlanProduccion", on_delete=models.CASCADE, related_name="versiones",
+    )
+    version = models.PositiveIntegerField()
+    motivo = models.TextField()
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="versiones_cronograma",
+    )
+    fecha_inicio = models.DateField(null=True, blank=True)
+    fecha_fin = models.DateField(null=True, blank=True)
+    lineas = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "plan_version"
+        verbose_name = "Versión de cronograma"
+        verbose_name_plural = "Versiones de cronograma"
+        ordering = ["-version"]
+        constraints = [
+            models.UniqueConstraint(fields=["plan_produccion", "version"], name="uniq_version_cronograma"),
+        ]
+
+    def __str__(self):
+        return f"{self.plan_produccion} · V{self.version}"
+
+
+class HabilitacionJornada(models.Model):
+    """Kg autorizados para producir un ID en una máquina durante una jornada (07:00 → 07:00).
+
+    Es la «cola de trabajo» del cronograma: el plan semanal no autoriza producción por sí
+    solo; cada jornada se habilita una parte del saldo. Lo hecho se calcula con los
+    resultados de producción registrados en esa máquina desde el inicio de la jornada.
+    """
+
+    class Causa(models.TextChoices):
+        RETIRO = "retiro", "Retirado"
+        REPROGRAMACION = "reprogramacion", "Versión sustituida"
+        CIERRE = "cierre", "Liberado al cierre"
+
+    plan_produccion = models.ForeignKey(
+        "produccion.PlanProduccion", on_delete=models.CASCADE, related_name="habilitaciones",
+    )
+    version = models.PositiveIntegerField()
+    referencia = models.CharField(max_length=30)
+    jornada = models.DateField()
+    orden_produccion = models.ForeignKey(
+        "produccion.OrdenProduccion", on_delete=models.PROTECT, related_name="habilitaciones_jornada",
+    )
+    equipo = models.ForeignKey(
+        "recursos.Equipo", on_delete=models.PROTECT, related_name="habilitaciones_jornada",
+    )
+    kg_habilitados = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="habilitaciones_jornada",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    liberado_en = models.DateTimeField(null=True, blank=True)
+    liberado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="habilitaciones_liberadas",
+    )
+    causa_liberacion = models.CharField(max_length=20, choices=Causa.choices, blank=True)
+    motivo_liberacion = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        db_table = "habilitacion_jornada"
+        verbose_name = "Habilitación de jornada"
+        verbose_name_plural = "Habilitaciones de jornada"
+        ordering = ["jornada", "id"]
+        indexes = [
+            models.Index(fields=["plan_produccion", "jornada"], name="habil_plan_jornada_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.referencia} · {self.orden_produccion_id} · {self.jornada}"
+
 
 class ColaOperacion(models.Model):
 

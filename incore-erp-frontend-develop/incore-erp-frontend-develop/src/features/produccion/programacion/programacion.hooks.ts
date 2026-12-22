@@ -1,0 +1,124 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { programacionApi } from "./programacion.api";
+import type { ColaParams, LineaInput } from "./programacion.types";
+
+const KEY = ["produccion", "programacion"] as const;
+
+export function useAreasProgramacion() {
+  return useQuery({ queryKey: [...KEY, "areas"], queryFn: programacionApi.areas, staleTime: 60_000 });
+}
+
+export function useCronogramas(desde: string, hasta: string) {
+  return useQuery({
+    queryKey: [...KEY, "lista", desde, hasta],
+    queryFn: () => programacionApi.listar({ desde, hasta }),
+    placeholderData: previous => previous,
+  });
+}
+
+export function useTablero(id: number | null) {
+  return useQuery({
+    queryKey: [...KEY, "tablero", id],
+    queryFn: () => programacionApi.tablero(id!),
+    enabled: id !== null,
+  });
+}
+
+export function useTableroIntegral(semana: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...KEY, "integral", semana],
+    queryFn: () => programacionApi.integral(semana),
+    enabled,
+  });
+}
+
+export function usePendientes(area: number | null, cronograma: number | null) {
+  return useQuery({
+    queryKey: [...KEY, "pendientes", area, cronograma],
+    queryFn: () => programacionApi.pendientes({ area: area!, ...(cronograma ? { cronograma } : {}) }),
+    enabled: area !== null,
+  });
+}
+
+export function useHistorial(id: number | null) {
+  return useQuery({
+    queryKey: [...KEY, "historial", id],
+    queryFn: () => programacionApi.historial(id!),
+    enabled: id !== null,
+  });
+}
+
+export function useDocumento(id: number | null, version: number | null) {
+  return useQuery({
+    queryKey: [...KEY, "documento", id, version],
+    queryFn: () => programacionApi.documento(id!, version),
+    enabled: id !== null,
+  });
+}
+
+export function useEvaluacion(id: number | null) {
+  return useQuery({
+    queryKey: [...KEY, "evaluacion", id],
+    queryFn: () => programacionApi.evaluacion(id!),
+    enabled: id !== null,
+  });
+}
+
+export function useCola(id: number | null, params: ColaParams) {
+  return useQuery({
+    queryKey: [...KEY, "cola", id, params.jornada ?? null, params.equipo ?? null, params.version ?? null],
+    queryFn: () => programacionApi.cola(id!, params),
+    enabled: id !== null,
+    placeholderData: previous => previous,
+  });
+}
+
+export function useAccionesCola() {
+  const qc = useQueryClient();
+  const refrescar = () => qc.invalidateQueries({ queryKey: KEY });
+  return {
+    habilitar: useMutation({
+      mutationFn: ({ id, jornada, lineas }: { id: number; jornada: string; lineas: Array<{ orden_produccion: number; kg: string }> }) =>
+        programacionApi.habilitar(id, { jornada, lineas }),
+      onSuccess: refrescar,
+    }),
+    retirar: useMutation({
+      mutationFn: ({ id, habilitacion, motivo, jornada }: { id: number; habilitacion: number; motivo: string; jornada?: string }) =>
+        programacionApi.retirarHabilitacion(id, { habilitacion, motivo }, jornada),
+      onSuccess: refrescar,
+    }),
+  };
+}
+
+/** Todas las acciones de escritura; al terminar refrescan calendario, tableros y pendientes. */
+export function useAccionesProgramacion() {
+  const qc = useQueryClient();
+  const refrescar = () => qc.invalidateQueries({ queryKey: KEY });
+  const opciones = { onSuccess: refrescar };
+  return {
+    crear: useMutation({
+      mutationFn: (d: { area_produccion: number; fecha_inicio: string; lineas: LineaInput[] }) => programacionApi.crear(d),
+      ...opciones,
+    }),
+    guardar: useMutation({
+      mutationFn: ({ id, lineas }: { id: number; lineas: LineaInput[] }) => programacionApi.actualizar(id, { lineas }),
+      ...opciones,
+    }),
+    publicar: useMutation({
+      mutationFn: async ({ id, lineas }: { id: number; lineas?: LineaInput[] }) => {
+        if (lineas) await programacionApi.actualizar(id, { lineas });
+        return programacionApi.publicar(id);
+      },
+      ...opciones,
+    }),
+    reprogramar: useMutation({
+      mutationFn: ({ id, motivo, lineas }: { id: number; motivo: string; lineas: LineaInput[] }) =>
+        programacionApi.reprogramar(id, { motivo, lineas }),
+      ...opciones,
+    }),
+    eliminar: useMutation({ mutationFn: (id: number) => programacionApi.eliminar(id), ...opciones }),
+    cerrar: useMutation({ mutationFn: (id: number) => programacionApi.cerrar(id), ...opciones }),
+    siguienteCiclo: useMutation({ mutationFn: (id: number) => programacionApi.siguienteCiclo(id), ...opciones }),
+  };
+}

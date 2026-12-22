@@ -39,6 +39,7 @@ const WipPage = lazy(() => import("../../features/produccion/WipPage"));
 const RevisionTecnicaPage = lazy(() => import("../../features/produccion/RevisionTecnicaPage"));
 const OrdenesTrabajoPage = lazy(() => import("@/features/produccion/OrdenesTrabajoPage"));
 const PedidosIdsPage = lazy(() => import("@/features/produccion/PedidosIdsPage"));
+const ProgramacionPage = lazy(() => import("@/features/produccion/programacion/ProgramacionPage"));
 
 // Error
 const NotFoundPage = lazy(
@@ -111,6 +112,10 @@ export const appRoutes: AppRoute[] = [
       {
         path: "/produccion/pedidos-ids/:id",
         element: <PedidosIdsPage />,
+      },
+      {
+        path: "/produccion/programacion",
+        element: <ProgramacionPage />,
       },
       {
         path: "/cotizador",

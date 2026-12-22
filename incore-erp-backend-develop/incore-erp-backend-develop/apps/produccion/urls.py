@@ -21,6 +21,7 @@ from apps.produccion.views import (
     TransferenciaProduccionViewSet,
     ResultadoProduccionViewSet,
 )
+from apps.produccion.programacion_views import CronogramaViewSet
 from apps.produccion.revision_tecnica_views import (
     RevisionTecnicaOfertaViewSet,
     RevisionTecnicaProductoViewSet,
@@ -46,5 +47,7 @@ router.register(r"controles-calidad", ControlCalidadViewSet,basename="control-ca
 router.register(r"resultados-produccion", ResultadoProduccionViewSet,basename="resultado-produccion"),
 router.register(r"revisiones-tecnicas", RevisionTecnicaOfertaViewSet, basename="revision-tecnica-oferta")
 router.register(r"revision-tecnica-productos", RevisionTecnicaProductoViewSet, basename="revision-tecnica-producto")
+# Programación: cronogramas semanales por área.
+router.register(r"cronogramas", CronogramaViewSet, basename="cronograma")
 
 urlpatterns = router.urls

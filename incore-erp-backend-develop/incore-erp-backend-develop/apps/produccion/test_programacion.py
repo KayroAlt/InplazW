@@ -1,0 +1,370 @@
+"""Pruebas del módulo Programación (cronogramas semanales por área)."""
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from unittest.mock import MagicMock, patch
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.produccion.models import OrdenProduccion, PlanProduccion, PlanVersion
+from apps.produccion.services import programacion_service as svc
+from apps.recursos.models import AreaProduccion, Equipo, Maquinaria
+
+URL = "/api/v1/produccion/cronogramas/"
+LUNES = date(2026, 12, 21)
+
+
+def momento(dia: date, hora: int = 12) -> datetime:
+    return datetime(dia.year, dia.month, dia.day, hora, 0, tzinfo=svc.ZONA_OPERATIVA)
+
+
+@contextmanager
+def reloj(dt: datetime):
+    """Congela la hora usada por el servicio."""
+    with patch.object(svc.timezone, "now", return_value=dt):
+        yield
+
+
+def id_cartera(orden, objetivo, ruta, fases=None, estado="aprobada_jefe", avance=0.0):
+    return {
+        "id": orden.id,
+        "numero": orden.numero,
+        "estado": estado,
+        "objetivo": str(objetivo),
+        "kg_objetivo": str(objetivo),
+        "avance": avance,
+        "ruta": [{"clave": svc.normalizar(r), "nombre": r} for r in ruta],
+        "fases": fases or [],
+    }
+
+
+def fase(nombre, producido):
+    return {"clave": svc.normalizar(nombre), "nombre": nombre, "producido": str(producido)}
+
+
+class ProgramacionBase(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.jefe = User.objects.create_user(username="jefe", email="jefe@inplaz.test", password="x")
+        self.jefe.groups.add(Group.objects.get_or_create(name="Jefe de Producción")[0])
+        self.operador = User.objects.create_user(username="operador", email="operador@inplaz.test", password="x")
+
+        self.ext = AreaProduccion.objects.create(nombre="Extrusión")
+        self.flex = AreaProduccion.objects.create(nombre="Flexografía")
+        self.ext1 = self._maquina("EXT-01", self.ext)
+        self.ext2 = self._maquina("EXT-02", self.ext)
+        self.flex1 = self._maquina("FLEX-01", self.flex)
+
+        self.o1 = self._orden("OT-00001", 200)
+        self.o2 = self._orden("OT-00002", 100)
+        self.o3 = self._orden("OT-00003", 80)
+        self.cartera = {
+            "resumen": {},
+            "results": [{
+                "id": 1, "numero": "PED-001", "cliente": "Cliente Andino",
+                "fecha_entrega": "2026-12-26T12:00:00+00:00",
+                "productos": [
+                    {"id": 11, "nombre": "Bolsa impresa", "objetivo": "200", "importe_bs": "7200",
+                     "unidad": "kg", "especificaciones": {"material": "BD negro", "ancho": "40", "largo": "60"},
+                     "ruta": [], "ids": [id_cartera(self.o1, 200, ["Extrusión", "Flexografía"],
+                                                     [fase("Extrusión", 50), fase("Flexografía", 0)])]},
+                    {"id": 12, "nombre": "Bobina natural", "objetivo": "100", "importe_bs": "3000",
+                     "unidad": "kg", "especificaciones": {}, "ruta": [],
+                     "ids": [id_cartera(self.o2, 100, ["Paso 1 - extrusion"])]},
+                    {"id": 13, "nombre": "Bolsa terminada", "objetivo": "80", "importe_bs": None,
+                     "unidad": "kg", "especificaciones": {}, "ruta": [],
+                     "ids": [id_cartera(self.o3, 80, ["Extrusión"], estado="completada", avance=100)]},
+                ],
+            }],
+        }
+        patcher = patch.object(svc, "obtener_cartera_pedidos_ids", side_effect=lambda params: self.cartera)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        procesados = patch.object(svc, "kg_procesados", side_effect=self._procesados)
+        procesados.start()
+        self.addCleanup(procesados.stop)
+        self.procesado = {}
+
+        self.api = APIClient()
+        self.api.force_authenticate(self.jefe)
+
+    def _procesados(self, orden_ids, area, inicio, fin, ratios=None):
+        return {i: Decimal(str(self.procesado.get((i, area, inicio.date()), 0))) for i in orden_ids}
+
+    def _maquina(self, codigo, area):
+        equipo = Equipo.objects.create(codigo=codigo, nombre=codigo, tipo_equipo="maquinaria")
+        Maquinaria.objects.create(equipo=equipo, area_produccion=area)
+        return equipo
+
+    def _orden(self, numero, cantidad):
+        ahora = momento(LUNES)
+        return OrdenProduccion.objects.create(
+            numero=numero, cantidad_planificada=cantidad,
+            fecha_inicio_planificada=ahora, fecha_fin_planificada=ahora,
+        )
+
+    def crear(self, lineas, area=None, fecha=LUNES, cliente=None):
+        cliente = cliente or self.api
+        return cliente.post(URL, {
+            "area_produccion": (area or self.ext).id,
+            "fecha_inicio": fecha.isoformat(),
+            "lineas": lineas,
+        }, format="json")
+
+    def linea(self, orden, equipo=None, kg="100.00", **extra):
+        return {"orden_produccion": orden.id, "equipo": (equipo or self.ext1).id,
+                "cantidad_programada": kg, **extra}
+
+
+class CalendarioTests(TestCase):
+    def test_jornada_operativa_corta_a_las_7(self):
+        self.assertEqual(svc.jornada_operativa(momento(LUNES, 6)), LUNES - timedelta(days=1))
+        self.assertEqual(svc.jornada_operativa(momento(LUNES, 7)), LUNES)
+
+    def test_semana_y_ventana(self):
+        self.assertEqual(svc.semana_de(date(2026, 12, 24)), (LUNES, date(2026, 12, 27)))
+        inicio, fin = svc.ventana_semana(LUNES)
+        self.assertEqual(inicio, momento(LUNES, 7))
+        self.assertEqual(fin, momento(LUNES + timedelta(days=7), 7))
+
+    def test_coincidencia_de_areas_sin_tildes(self):
+        self.assertTrue(svc.coincide_area("Extrusión", "Paso 1 - extrusion"))
+        self.assertTrue(svc.coincide_area("Flexografía", "flexografia"))
+        self.assertFalse(svc.coincide_area("Extrusión", "Confección"))
+        self.assertFalse(svc.coincide_area("", "Extrusión"))
+
+    def test_kg_de_un_resultado(self):
+        self.assertEqual(svc._kg_resultado("10", "bolsas", "2.5", None), Decimal("2.5"))
+        self.assertEqual(svc._kg_resultado("12", "Kg", None, None), Decimal("12"))
+        self.assertEqual(svc._kg_resultado("100", "bolsas", None, Decimal("0.02")), Decimal("2.00"))
+        self.assertEqual(svc._kg_resultado("100", "bolsas", None, None), Decimal("0"))
+
+    def test_kg_procesados_filtra_por_area(self):
+        filas = [
+            {"cantidad": "40", "unidad_medida": "kg", "peso_obtenido": None,
+             "produccion_operacion__orden_ruta__orden_produccion_id": 7,
+             "produccion_operacion__ruta_operacion__ruta_paso__nombre": "Extrusión"},
+            {"cantidad": "99", "unidad_medida": "kg", "peso_obtenido": None,
+             "produccion_operacion__orden_ruta__orden_produccion_id": 7,
+             "produccion_operacion__ruta_operacion__ruta_paso__nombre": "Flexografía"},
+        ]
+        qs = MagicMock()
+        qs.exclude.return_value.exclude.return_value.values.return_value = filas
+        with patch.object(svc.ResultadoProduccion.objects, "filter", return_value=qs):
+            inicio, fin = svc.ventana_semana(LUNES)
+            self.assertEqual(svc.kg_procesados([7], "Extrusión", inicio, fin), {7: Decimal("40")})
+
+
+class CrearYValidarTests(ProgramacionBase):
+    def test_crea_borrador_numerado_desde_100_en_lunes(self):
+        with reloj(momento(LUNES + timedelta(days=1))):
+            r = self.crear([self.linea(self.o1, kg="150"), self.linea(self.o2, self.ext2, kg="60",
+                                                                       fecha_programada="2026-12-23")],
+                           fecha=date(2026, 12, 24))
+        self.assertEqual(r.status_code, 201, r.data)
+        c = r.data["cronograma"]
+        self.assertEqual((c["numero"], c["fecha_inicio"], c["fecha_fin"]), (100, "2026-12-21", "2026-12-27"))
+        self.assertEqual(c["estado_visual"], "borrador")
+        self.assertEqual(r.data["totales"]["kg_plan"], "210.00")
+        self.assertEqual([m["equipo"]["codigo"] for m in r.data["maquinas"]], ["EXT-01", "EXT-02"])
+
+    def test_solo_jefatura_modifica_pero_todos_consultan(self):
+        operador = APIClient()
+        operador.force_authenticate(self.operador)
+        self.assertEqual(self.crear([self.linea(self.o1)], cliente=operador).status_code, 403)
+        self.assertEqual(operador.get(URL).status_code, 200)
+
+    def test_rechaza_lineas_invalidas(self):
+        casos = [
+            ([self.linea(self.o1, self.flex1)], "no pertenece al área"),
+            ([self.linea(self.o1, kg="151")], "excede el saldo libre"),
+            ([self.linea(self.o3)], "finalizado"),
+            ([self.linea(self.o1), self.linea(self.o1, self.ext2)], "una sola línea por ID"),
+            ([self.linea(self.o1, fecha_programada="2026-12-28")], "debe estar entre"),
+        ]
+        for lineas, mensaje in casos:
+            with self.subTest(mensaje=mensaje):
+                r = self.crear(lineas)
+                self.assertEqual(r.status_code, 400)
+                self.assertIn(mensaje, r.data["detail"])
+        self.assertFalse(PlanProduccion.objects.exists())
+
+    def test_rechaza_id_cuya_ruta_no_incluye_el_area(self):
+        r = self.crear([self.linea(self.o2, self.flex1, kg="10")], area=self.flex)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("no incluye Flexografía", r.data["detail"])
+
+    def test_un_cronograma_por_area_y_semana(self):
+        self.assertEqual(self.crear([self.linea(self.o1)]).status_code, 201)
+        r = self.crear([self.linea(self.o2)], fecha=LUNES + timedelta(days=3))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Ya existe el cronograma N° 100", r.data["detail"])
+
+    def test_lo_reservado_en_otra_semana_reduce_el_saldo_libre(self):
+        self.assertEqual(self.crear([self.linea(self.o1, kg="100")]).status_code, 201)
+        r = self.crear([self.linea(self.o1, kg="60")], fecha=LUNES + timedelta(days=7))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("(50.00 kg)", r.data["detail"])
+        self.assertEqual(self.crear([self.linea(self.o1, kg="50")], fecha=LUNES + timedelta(days=7)).status_code, 201)
+
+    def test_edita_y_elimina_solo_borradores(self):
+        plan_id = self.crear([self.linea(self.o1)]).data["cronograma"]["id"]
+        r = self.api.patch(f"{URL}{plan_id}/", {"lineas": [self.linea(self.o2, kg="40")]}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["totales"]["kg_plan"], "40.00")
+        with reloj(momento(LUNES)):
+            self.api.post(f"{URL}{plan_id}/publicar/")
+        self.assertEqual(self.api.delete(f"{URL}{plan_id}/").status_code, 400)
+        self.assertEqual(self.api.patch(f"{URL}{plan_id}/", {"lineas": []}, format="json").status_code, 400)
+
+
+class CicloDeVidaTests(ProgramacionBase):
+    def test_publicar_reprogramar_cerrar_y_siguiente_ciclo(self):
+        plan_id = self.crear([self.linea(self.o1, kg="150"), self.linea(self.o2, self.ext2, kg="100")]).data["cronograma"]["id"]
+
+        with reloj(momento(LUNES + timedelta(days=1))):
+            r = self.api.post(f"{URL}{plan_id}/publicar/")
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertEqual(r.data["cronograma"]["estado_visual"], "vigente")
+
+            sin_motivo = self.api.post(f"{URL}{plan_id}/reprogramar/", {
+                "motivo": "", "lineas": [self.linea(self.o1, kg="120")]}, format="json")
+            self.assertEqual(sin_motivo.status_code, 400)
+
+            r = self.api.post(f"{URL}{plan_id}/reprogramar/", {
+                "motivo": "Falla en EXT-02", "lineas": [self.linea(self.o1, kg="120"), self.linea(self.o2, kg="100")],
+            }, format="json")
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertEqual(r.data["cronograma"]["version"], 1)
+            historial = self.api.get(f"{URL}{plan_id}/historial/").data
+            self.assertEqual(historial[0]["version"], 0)
+            self.assertEqual(historial[0]["motivo"], "Falla en EXT-02")
+            self.assertEqual({l["equipo_codigo"] for l in historial[0]["lineas"]}, {"EXT-01", "EXT-02"})
+
+            antes = self.api.post(f"{URL}{plan_id}/cerrar/")
+            self.assertEqual(antes.status_code, 400)
+            self.assertIn("2026-12-28 a las 07:00", antes.data["detail"])
+
+        # Se produjeron 80 kg del ID 1 durante la semana.
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 80
+        with reloj(momento(LUNES + timedelta(days=7), 8)):
+            tablero = self.api.get(f"{URL}{plan_id}/tablero/").data
+            self.assertEqual(tablero["cronograma"]["estado_visual"], "pendiente_cierre")
+            ext1 = tablero["maquinas"][0]
+            self.assertEqual(ext1["lineas"][0]["kg_procesados"], "80.00")
+            self.assertEqual(ext1["lineas"][0]["kg_saldo"], "40.00")
+            self.assertEqual(ext1["totales"]["cumplimiento"], 36.36)
+
+            r = self.api.post(f"{URL}{plan_id}/cerrar/")
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertEqual(r.data["cronograma"]["estado"], "cerrado")
+            plan = PlanProduccion.objects.get(pk=plan_id)
+            self.assertEqual(plan.cerrado_por, self.jefe)
+            self.assertEqual(len(plan.evaluacion_cierre["lineas"]), 2)
+
+            # En la cartera, Extrusión del ID 1 ahora suma 130 kg (50 previos + 80).
+            self.cartera["results"][0]["productos"][0]["ids"][0]["fases"][0]["producido"] = "130"
+            r = self.api.post(f"{URL}{plan_id}/siguiente-ciclo/")
+            self.assertEqual(r.status_code, 201, r.data)
+            nuevo = r.data["cronograma"]
+            self.assertEqual((nuevo["fecha_inicio"], nuevo["estado"], nuevo["origen"]["id"]),
+                             ("2026-12-28", "borrador", plan_id))
+            kg = {l["orden_produccion"]["numero"]: l["kg_plan"] for m in r.data["maquinas"] for l in m["lineas"]}
+            self.assertEqual(kg, {"OT-00001": "40.00", "OT-00002": "100.00"})
+
+            otra_vez = self.api.post(f"{URL}{plan_id}/siguiente-ciclo/")
+            self.assertEqual(otra_vez.status_code, 400)
+        self.assertEqual(PlanVersion.objects.count(), 1)
+
+    def test_no_publica_vacio_ni_semanas_pasadas(self):
+        vacio = self.crear([]).data["cronograma"]["id"]
+        with reloj(momento(LUNES)):
+            self.assertIn("al menos un ID", self.api.post(f"{URL}{vacio}/publicar/").data["detail"])
+        pasado = self.crear([self.linea(self.o1)], fecha=LUNES - timedelta(days=7)).data["cronograma"]["id"]
+        with reloj(momento(LUNES)):
+            self.assertIn("ya terminó", self.api.post(f"{URL}{pasado}/publicar/").data["detail"])
+
+    def test_estado_futuro(self):
+        plan_id = self.crear([self.linea(self.o1)], fecha=LUNES + timedelta(days=7)).data["cronograma"]["id"]
+        with reloj(momento(LUNES)):
+            r = self.api.post(f"{URL}{plan_id}/publicar/")
+        self.assertEqual(r.data["cronograma"]["estado_visual"], "publicado_futuro")
+
+
+class LecturasTests(ProgramacionBase):
+    def test_pendientes_del_area_con_saldo_libre(self):
+        self.crear([self.linea(self.o1, kg="100")])
+        r = self.api.get(URL + "pendientes/", {"area": self.ext.id})
+        self.assertEqual(r.status_code, 200)
+        filas = {f["orden_produccion"]["numero"]: f for f in r.data}
+        self.assertEqual(set(filas), {"OT-00001", "OT-00002"})
+        self.assertEqual(filas["OT-00001"]["kg_saldo_area"], "150.00")
+        self.assertEqual(filas["OT-00001"]["kg_libre"], "50.00")
+        self.assertEqual(filas["OT-00001"]["importe_bs"], "7200.00")
+        self.assertEqual(self.api.get(URL + "pendientes/", {"area": self.ext.id, "search": "bobina"}).data[0]
+                         ["orden_produccion"]["numero"], "OT-00002")
+
+    def test_tablero_incluye_maquinas_sin_carga_y_resumen_del_area(self):
+        plan_id = self.crear([self.linea(self.o1, kg="100")]).data["cronograma"]["id"]
+        t = self.api.get(f"{URL}{plan_id}/tablero/").data
+        self.assertEqual([(m["equipo"]["codigo"], len(m["lineas"])) for m in t["maquinas"]], [("EXT-01", 1), ("EXT-02", 0)])
+        self.assertEqual(t["resumen"]["ids_pendientes_area"], 2)
+        self.assertEqual(t["resumen"]["kg_pendientes_area"], "250.00")
+        self.assertEqual(t["resumen"]["kg_libres"], "150.00")
+        self.assertEqual(t["maquinas"][0]["lineas"][0]["importe_bs"], "7200.00")
+        fases = t["maquinas"][0]["lineas"][0]["fases"]
+        self.assertEqual([(f["etapa"], f["hecho_kg"], f["pendiente_kg"]) for f in fases],
+                         [("Extrusión", "50.00", "150.00"), ("Flexografía", "0.00", "200.00")])
+
+    def test_tablero_integral_suma_areas_publicadas(self):
+        with reloj(momento(LUNES)):
+            a = self.crear([self.linea(self.o1, kg="100")]).data["cronograma"]["id"]
+            b = self.crear([self.linea(self.o1, self.flex1, kg="200")], area=self.flex).data["cronograma"]["id"]
+            self.api.post(f"{URL}{a}/publicar/")
+            self.api.post(f"{URL}{b}/publicar/")
+            r = self.api.get(URL + "tablero-integral/", {"semana": "2026-12-23"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([t["cronograma"]["area"]["nombre"] for t in r.data["areas"]], ["Extrusión", "Flexografía"])
+        self.assertEqual(r.data["resumen"]["kg_plan"], "300.00")
+        self.assertEqual(r.data["resumen"]["ids"], 1)
+
+    def test_calendario_y_areas(self):
+        self.crear([self.linea(self.o1)])
+        lista = self.api.get(URL, {"desde": "2026-12-01", "hasta": "2026-12-31"}).data
+        self.assertEqual([(c["numero"], c["ids"], c["kg_plan"]) for c in lista], [(100, 1, "100.00")])
+        areas = self.api.get(URL + "areas/").data
+        self.assertTrue(areas["puede_programar"])
+        self.assertEqual({a["nombre"]: len(a["maquinas"]) for a in areas["areas"]}, {"Extrusión": 2, "Flexografía": 1})
+
+
+class RutaComercialTests(ProgramacionBase):
+    """IDs recién generados (sin OrdenRuta) usan la ruta prevista del producto."""
+
+    def setUp(self):
+        super().setUp()
+        self.o4 = self._orden("OT-00016", 6500)
+        self.cartera["results"][0]["productos"].append({
+            "id": 14, "nombre": "BLS PEBD BLANCO", "objetivo": "6500", "importe_bs": "234000", "unidad": "kg",
+            "especificaciones": {"material": "PEBD"}, "ruta": [],
+            "ids": [{**id_cartera(self.o4, 6500, []), "ruta": [], "fases": []}],
+        })
+
+    def test_id_sin_ruta_aparece_con_la_ruta_comercial_y_se_puede_programar(self):
+        with patch.object(svc, "_rutas_comerciales", return_value={14: ["Extrusión", "Confección"]}) as rutas:
+            r = self.api.get(URL + "pendientes/", {"area": self.ext.id})
+            fila = next(f for f in r.data if f["orden_produccion"]["numero"] == "OT-00016")
+            self.assertEqual(fila["ruta_origen"], "comercial")
+            self.assertEqual([f["etapa"] for f in fila["fases"]], ["Extrusión", "Confección"])
+            self.assertEqual(fila["fases"][0]["pendiente_kg"], "6500.00")
+            self.assertEqual(fila["kg_libre"], "6500.00")
+            self.assertEqual(self.crear([self.linea(self.o4, kg="3000")]).status_code, 201)
+            flex = self.api.get(URL + "pendientes/", {"area": self.flex.id}).data
+            self.assertNotIn("OT-00016", [f["orden_produccion"]["numero"] for f in flex])
+        rutas.assert_called()
+
+    def test_sin_especificacion_no_rompe(self):
+        self.assertEqual(svc._rutas_comerciales([999999]), {})
+        self.assertEqual(svc._rutas_comerciales([]), {})

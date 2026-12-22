@@ -93,6 +93,8 @@ export interface PedidoIdsPedido {
   pendiente: string;
   kg_objetivo: string | null;
   kg_objetivo_completo: boolean;
+  /** Suma de los kg conocidos aunque falten detalles sin peso. */
+  kg_objetivo_parcial?: string | null;
   detalles_sin_kg: number;
   kg_terminado: string | null;
   kg_pendiente: string | null;
@@ -122,4 +124,11 @@ export interface PedidoIdsParams {
   estado_pedido?: string;
   pedido_id?: number;
   page?: number;
+  page_size?: number;
+}
+
+/** Parámetros que se envían al backend para traer la cartera completa. */
+export interface PedidoIdsCarteraParams {
+  desde?: string;
+  hasta?: string;
 }

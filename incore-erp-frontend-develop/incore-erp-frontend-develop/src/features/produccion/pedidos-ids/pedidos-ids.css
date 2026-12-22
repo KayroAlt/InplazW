@@ -1,0 +1,1128 @@
+/*
+ * Pedidos e IDs — estilos replicados del prototipo INCORE V0.52-T.1.
+ * Todo queda bajo `.pid` para no afectar al resto de la aplicación.
+ * Los colores son variables: el tema oscuro las reemplaza por los tokens de la app.
+ */
+
+.pid {
+  --pid-text: #1d2b40;
+  --pid-text-2: #263648;
+  --pid-muted: #6e7e94;
+  --pid-muted-2: #697682;
+  --pid-muted-3: #687582;
+  --pid-eyebrow: #3566a7;
+  --pid-card: #ffffff;
+  --pid-surface: #fafbfc;
+  --pid-border: #dfe6f0;
+  --pid-border-2: #e1e5ea;
+  --pid-border-3: #d9dfe5;
+  --pid-divider: #e2e8ef;
+  --pid-input-border: #cdd8e6;
+  --pid-th-bg: #f0f3f7;
+  --pid-th-text: #344152;
+  --pid-row-hover: #f7f9fc;
+  --pid-row-open: #f4f8fd;
+  --pid-panel-bg: #f6f8fb;
+  --pid-blue: #1768c5;
+  --pid-btn-blue: #3466aa;
+  --pid-btn-blue-hover: #2b5690;
+  --pid-btn-text: #1d3765;
+  --pid-btn-border: #cad6e5;
+  --pid-toggle-border: #dce3e9;
+  --pid-toggle-text: #526478;
+  --pid-track: #e8edf2;
+  --pid-green: #15803d;
+  --pid-green-kpi: #198754;
+  --pid-amber-kpi: #b4740c;
+  --pid-yellow: #b77906;
+  --pid-red: #d12432;
+  --pid-late: #9e1d2c;
+  --pid-gray: #64748b;
+  --pid-gray-icon: #8391a2;
+  --pid-badge-open-bg: #e4f0ff;
+  --pid-badge-open: #14599c;
+  --pid-badge-pend-bg: #fff2d6;
+  --pid-badge-pend: #8a5a00;
+  --pid-badge-done-bg: #e1f5e9;
+  --pid-badge-done: #17693c;
+  --pid-badge-neutral-bg: #eef1f5;
+  --pid-badge-neutral: #556273;
+  --pid-date-red-bg: #fee9eb;
+  --pid-date-red: #ae202b;
+  --pid-date-yellow-bg: #fff4dc;
+  --pid-date-yellow: #8f5b00;
+  --pid-date-green-bg: #e6f6ec;
+  --pid-date-green: #15803d;
+  --pid-date-closed-bg: #eef1f5;
+  --pid-date-closed: #64748b;
+  --pid-note-bg: #edf4fd;
+  --pid-note-border: #d8e7fa;
+  --pid-note-text: #3d5e83;
+  --pid-error-bg: #fdecee;
+  --pid-error-border: #f5c2c8;
+  --pid-ok-bg: #eaf7ef;
+  --pid-ok-border: #bfe5cc;
+  --pid-shadow: 0 4px 17px rgba(23, 55, 92, 0.03);
+  --pid-shadow-sm: 0 1px 3px rgba(20, 44, 70, 0.063);
+
+  color: var(--pid-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dark .pid {
+  --pid-text: var(--foreground);
+  --pid-text-2: var(--foreground);
+  --pid-muted: var(--muted-foreground);
+  --pid-muted-2: var(--muted-foreground);
+  --pid-muted-3: var(--muted-foreground);
+  --pid-eyebrow: #7fb0f0;
+  --pid-card: var(--card);
+  --pid-surface: color-mix(in srgb, var(--card) 92%, white 8%);
+  --pid-border: var(--border);
+  --pid-border-2: var(--border);
+  --pid-border-3: var(--border);
+  --pid-divider: var(--border);
+  --pid-input-border: var(--border);
+  --pid-th-bg: color-mix(in srgb, var(--card) 85%, white 15%);
+  --pid-th-text: var(--foreground);
+  --pid-row-hover: color-mix(in srgb, var(--card) 94%, white 6%);
+  --pid-row-open: color-mix(in srgb, var(--card) 90%, #1768c5 10%);
+  --pid-panel-bg: color-mix(in srgb, var(--card) 94%, black 6%);
+  --pid-blue: #5ea2ef;
+  --pid-btn-text: var(--foreground);
+  --pid-btn-border: var(--border);
+  --pid-toggle-border: var(--border);
+  --pid-toggle-text: var(--muted-foreground);
+  --pid-track: color-mix(in srgb, var(--card) 75%, white 25%);
+  --pid-green: #4ade80;
+  --pid-green-kpi: #4ade80;
+  --pid-amber-kpi: #fbbf24;
+  --pid-yellow: #fbbf24;
+  --pid-red: #f87171;
+  --pid-late: #fb7185;
+  --pid-gray: #94a3b8;
+  --pid-badge-open-bg: rgba(94, 162, 239, 0.16);
+  --pid-badge-open: #9cc8fa;
+  --pid-badge-pend-bg: rgba(251, 191, 36, 0.16);
+  --pid-badge-pend: #fcd34d;
+  --pid-badge-done-bg: rgba(74, 222, 128, 0.14);
+  --pid-badge-done: #86efac;
+  --pid-badge-neutral-bg: rgba(148, 163, 184, 0.16);
+  --pid-badge-neutral: #cbd5e1;
+  --pid-date-red-bg: rgba(248, 113, 113, 0.16);
+  --pid-date-red: #fca5a5;
+  --pid-date-yellow-bg: rgba(251, 191, 36, 0.16);
+  --pid-date-yellow: #fcd34d;
+  --pid-date-green-bg: rgba(74, 222, 128, 0.14);
+  --pid-date-green: #86efac;
+  --pid-date-closed-bg: rgba(148, 163, 184, 0.16);
+  --pid-date-closed: #cbd5e1;
+  --pid-note-bg: rgba(94, 162, 239, 0.1);
+  --pid-note-border: rgba(94, 162, 239, 0.25);
+  --pid-note-text: #9cc8fa;
+  --pid-error-bg: rgba(248, 113, 113, 0.1);
+  --pid-error-border: rgba(248, 113, 113, 0.3);
+  --pid-ok-bg: rgba(74, 222, 128, 0.1);
+  --pid-ok-border: rgba(74, 222, 128, 0.3);
+  --pid-shadow: none;
+  --pid-shadow-sm: none;
+}
+
+.pid *,
+.pid-modal * {
+  box-sizing: border-box;
+}
+
+/* ---------------------------------------------------------------- Encabezado */
+
+.pid-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.pid-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  line-height: 15px;
+  text-transform: uppercase;
+  color: var(--pid-eyebrow);
+}
+
+.pid-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.7px;
+  line-height: 36px;
+  color: var(--pid-text);
+}
+
+.pid-subtitle {
+  margin: 4px 0 0;
+  color: var(--pid-muted);
+}
+
+.pid-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.pid-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--pid-badge-open-bg);
+  color: var(--pid-badge-open);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pid-date-today {
+  font-size: 12px;
+  color: var(--pid-muted-2);
+}
+
+/* ------------------------------------------------------------------- Botones */
+
+.pid-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--pid-btn-border);
+  border-radius: 8px;
+  background: var(--pid-card);
+  color: var(--pid-btn-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16.5px;
+  padding: 7px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.pid-btn:hover:not(:disabled) {
+  border-color: var(--pid-blue);
+}
+
+.pid-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pid-btn:focus-visible,
+.pid-toggle:focus-visible,
+.pid-link:focus-visible,
+.pid-kpi:focus-visible,
+.pid-risk:focus-visible {
+  outline: 2px solid var(--pid-blue);
+  outline-offset: 2px;
+}
+
+.pid-btn.mini {
+  font-size: 11px;
+  padding: 5px 9px;
+}
+
+.pid-btn.blue {
+  background: var(--pid-btn-blue);
+  border-color: var(--pid-btn-blue);
+  color: #fff;
+}
+
+.pid-btn.blue:hover:not(:disabled) {
+  background: var(--pid-btn-blue-hover);
+  border-color: var(--pid-btn-blue-hover);
+}
+
+.pid-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pid-spin {
+  animation: pid-spin 0.9s linear infinite;
+}
+
+@keyframes pid-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --------------------------------------------------------------------- Cards */
+
+.pid-card {
+  background: var(--pid-card);
+  border: 1px solid var(--pid-border);
+  border-radius: 13px;
+  box-shadow: var(--pid-shadow);
+}
+
+.pid-filter {
+  padding: 10px 14px;
+  margin-bottom: 8px;
+}
+
+.pid-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.pid-filter-row label.pid-field-label {
+  font-weight: 700;
+  color: var(--pid-text);
+}
+
+.pid-select,
+.pid-input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--pid-text);
+  background: var(--pid-card);
+  border: 1px solid var(--pid-input-border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  min-height: 40px;
+}
+
+.pid-select:focus,
+.pid-input:focus {
+  outline: 2px solid color-mix(in srgb, var(--pid-blue) 35%, transparent);
+  border-color: var(--pid-blue);
+}
+
+.pid-filter .pid-select {
+  width: 240px;
+}
+
+.pid-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pid-muted-2);
+  font-size: 12px;
+}
+
+.pid-range .pid-input {
+  min-height: 36px;
+  padding: 6px 8px;
+}
+
+.pid-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--pid-muted-2);
+  cursor: pointer;
+}
+
+.pid-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--pid-blue);
+}
+
+.pid-filter-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--pid-muted-2);
+}
+
+.pid-banner {
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--pid-note-border);
+  background: var(--pid-note-bg);
+  color: var(--pid-note-text);
+  font-size: 12px;
+}
+
+.pid-banner.error {
+  border-color: var(--pid-error-border);
+  background: var(--pid-error-bg);
+  color: var(--pid-red);
+}
+
+.pid-banner.ok {
+  border-color: var(--pid-ok-border);
+  background: var(--pid-ok-bg);
+  color: var(--pid-green);
+}
+
+/* ---------------------------------------------------------- KPIs de estado */
+
+.pid-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.pid-kpi {
+  display: block;
+  text-align: left;
+  font: inherit;
+  color: var(--pid-text-2);
+  background: var(--pid-card);
+  border: 1px solid var(--pid-border);
+  border-radius: 7px;
+  padding: 9px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.pid-kpi:hover {
+  border-color: color-mix(in srgb, var(--pid-blue) 55%, var(--pid-border));
+}
+
+.pid-kpi.sel {
+  border-color: var(--pid-blue);
+  box-shadow: inset 0 0 0 1px var(--pid-blue);
+}
+
+.pid-kpi small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--pid-muted-2);
+}
+
+.pid-kpi b {
+  display: block;
+  margin-top: 4px;
+  font-size: 25px;
+  font-weight: 900;
+  line-height: 1.25;
+  color: var(--pid-text-2);
+}
+
+.pid-kpi.green b { color: var(--pid-green-kpi); }
+.pid-kpi.amber b { color: var(--pid-amber-kpi); }
+.pid-kpi.late b { color: var(--pid-late); }
+.pid-kpi.gray b { color: var(--pid-gray); }
+
+.pid-kpi span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16.5px;
+  color: var(--pid-muted-2);
+}
+
+/* ---------------------------------------------------------- Tarjetas riesgo */
+
+.pid-risks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pid-risk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--pid-text-2);
+  background: var(--pid-card);
+  border: 1px solid var(--pid-border-3);
+  border-left: 3px solid var(--pid-tone);
+  border-radius: 6px;
+  padding: 8px 11px;
+  box-shadow: var(--pid-shadow-sm);
+  cursor: pointer;
+  transition: box-shadow 0.15s;
+}
+
+.pid-risk.green { --pid-tone: var(--pid-green); }
+.pid-risk.yellow { --pid-tone: var(--pid-yellow); }
+.pid-risk.red { --pid-tone: var(--pid-red); }
+.pid-risk.late { --pid-tone: var(--pid-late); }
+
+.pid-risk.sel {
+  box-shadow: inset 0 0 0 1px var(--pid-tone), var(--pid-shadow-sm);
+  background: color-mix(in srgb, var(--pid-card) 94%, var(--pid-tone) 6%);
+}
+
+.pid-risk-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.pid-risk-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 18px;
+  color: var(--pid-tone);
+}
+
+.pid-risk-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 14.7px;
+  color: var(--pid-muted-2);
+}
+
+.pid-risk-count {
+  font-size: 23px;
+  font-weight: 900;
+  line-height: 23px;
+  color: var(--pid-tone);
+}
+
+/* ------------------------------------------------------------- Señal ▲ */
+
+.pid-signal {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+
+.pid-signal svg {
+  width: 20px;
+  height: 20px;
+}
+
+.pid-signal.sm {
+  width: 16px;
+  height: 16px;
+}
+
+.pid-signal.sm svg {
+  width: 15px;
+  height: 15px;
+}
+
+.pid-signal.green { color: var(--pid-green); }
+.pid-signal.yellow { color: #e0a015; }
+.pid-signal.red { color: var(--pid-red); }
+.pid-signal.late { color: var(--pid-late); }
+.pid-signal.none { color: var(--pid-gray-icon); }
+
+/* ----------------------------------------------------------------- Cartera */
+
+.pid-portfolio {
+  overflow: hidden;
+}
+
+.pid-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--pid-border-2);
+}
+
+.pid-toolbar h2 {
+  margin: 0 auto 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--pid-text-2);
+}
+
+.pid-toolbar .pid-input {
+  width: 260px;
+  min-height: 34px;
+  padding: 7px 9px;
+  font-size: 12px;
+}
+
+.pid-toolbar .pid-select {
+  min-height: 34px;
+  padding: 6px 9px;
+}
+
+.pid-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 13px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--pid-border-2);
+  font-size: 11px;
+  color: #637487;
+}
+
+.dark .pid-legend {
+  color: var(--pid-muted);
+}
+
+.pid-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pid-legend .pid-signal {
+  width: 14px;
+  height: 14px;
+}
+
+.pid-legend .pid-signal svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pid-legend-hint {
+  margin-left: 4px;
+  font-size: 10px;
+}
+
+.pid-risk-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.pid-scroll {
+  overflow-x: auto;
+}
+
+/* ------------------------------------------------------------------- Tabla */
+
+.pid-table {
+  width: 100%;
+  min-width: 1080px;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--pid-text-2);
+}
+
+.pid-table th {
+  padding: 6px 7px;
+  background: var(--pid-th-bg);
+  border-bottom: 1px solid var(--pid-border-2);
+  color: var(--pid-th-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
+  line-height: 12.6px;
+  text-transform: uppercase;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.pid-table thead tr:nth-child(2) th {
+  padding: 5px 6px;
+  background: var(--pid-surface);
+  color: var(--pid-muted-3);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
+}
+
+.pid-table th.left,
+.pid-table td.left {
+  text-align: left;
+}
+
+.pid-table th small {
+  display: block;
+  font-size: 11px;
+  color: var(--pid-muted-3);
+}
+
+.pid-table td {
+  padding: 6px 7px;
+  border-bottom: 1px solid var(--pid-border-2);
+  vertical-align: middle;
+  text-align: center;
+}
+
+.pid-table td.num,
+.pid-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pid-table .divider {
+  border-left: 1px solid var(--pid-divider);
+}
+
+.pid-row:hover > td {
+  background: var(--pid-row-hover);
+}
+
+.pid-row.open > td {
+  background: var(--pid-row-open);
+}
+
+.pid-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.pid-name small {
+  display: block;
+  color: var(--pid-muted-2);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.pid-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--pid-toggle-border);
+  border-radius: 4px;
+  background: var(--pid-card);
+  color: var(--pid-toggle-text);
+  cursor: pointer;
+}
+
+.pid-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pid-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pid-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--pid-blue);
+  cursor: pointer;
+  text-align: left;
+}
+
+.pid-link:hover {
+  text-decoration: underline;
+}
+
+.pid-date {
+  display: inline-block;
+  padding: 3px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 16.5px;
+  white-space: nowrap;
+}
+
+.pid-date.red { background: var(--pid-date-red-bg); color: var(--pid-date-red); }
+.pid-date.late { color: var(--pid-late); }
+.pid-date.yellow { background: var(--pid-date-yellow-bg); color: var(--pid-date-yellow); }
+.pid-date.green { background: var(--pid-date-green-bg); color: var(--pid-date-green); }
+.pid-date.closed { background: var(--pid-date-closed-bg); color: var(--pid-date-closed); }
+.pid-date.none { color: var(--pid-muted-2); }
+
+.pid-days {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--pid-muted-2);
+}
+
+.pid-days.red,
+.pid-days.late { color: var(--pid-late); }
+.pid-days.yellow { color: var(--pid-date-yellow); }
+
+.pid-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.pid-badge.en_curso { background: var(--pid-badge-open-bg); color: var(--pid-badge-open); }
+.pid-badge.pendiente { background: var(--pid-badge-pend-bg); color: var(--pid-badge-pend); }
+.pid-badge.finalizado { background: var(--pid-badge-done-bg); color: var(--pid-badge-done); }
+.pid-badge.neutral { background: var(--pid-badge-neutral-bg); color: var(--pid-badge-neutral); }
+
+.pid-prog {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 86px;
+}
+
+.pid-track {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--pid-track);
+  overflow: hidden;
+}
+
+.pid-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--pid-blue);
+}
+
+.pid-track i.done { background: var(--pid-green); }
+
+.pid-prog small {
+  min-width: 30px;
+  font-size: 10px;
+  color: var(--pid-muted-2);
+  text-align: right;
+}
+
+.pid-pair {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.pid-pair strong {
+  font-weight: 700;
+  font-size: 12.5px;
+}
+
+.pid-pair small {
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--pid-muted-3);
+}
+
+.pid-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.pid-empty {
+  padding: 40px 16px !important;
+  color: var(--pid-muted-2);
+}
+
+/* -------------------------------------------------------- Panel de IDs */
+
+.pid-panel-cell {
+  padding: 8px 14px 10px 20px !important;
+  background: var(--pid-panel-bg);
+}
+
+.pid-panel {
+  border: 1px solid var(--pid-border-2);
+  border-radius: 6px;
+  background: var(--pid-card);
+  overflow: hidden;
+}
+
+.pid-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--pid-border-2);
+  font-size: 11px;
+  color: var(--pid-muted-2);
+}
+
+.pid-panel-head strong {
+  color: var(--pid-text-2);
+  font-weight: 700;
+}
+
+.pid-subtable {
+  min-width: 980px;
+}
+
+.pid-subtable td {
+  padding: 7px 7px;
+}
+
+.pid-table td.pid-product,
+.pid-product {
+  text-align: left;
+  max-width: 280px;
+}
+
+.pid-product b {
+  display: block;
+  font-weight: 500;
+  font-size: 12px;
+}
+
+.pid-product small {
+  display: block;
+  font-size: 11px;
+  color: var(--pid-muted-2);
+}
+
+.pid-sin-id {
+  color: var(--pid-muted-2);
+  font-style: italic;
+}
+
+/* ---------------------------------------------------- Avance por áreas */
+
+.pid-areas-cell {
+  padding: 8px 12px 12px !important;
+  background: var(--pid-panel-bg);
+}
+
+.pid-areas {
+  border: 1px solid var(--pid-border-2);
+  border-radius: 6px;
+  background: var(--pid-card);
+  padding: 10px 12px 12px;
+}
+
+.pid-areas-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.pid-areas-head h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pid-text-2);
+}
+
+.pid-areas-head span {
+  font-size: 11px;
+  color: var(--pid-muted-2);
+}
+
+.pid-areas-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.pid-areas-table th {
+  padding: 5px 7px;
+  background: var(--pid-th-bg);
+  color: var(--pid-th-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.25px;
+  text-align: right;
+}
+
+.pid-areas-table th:first-child,
+.pid-areas-table td:first-child {
+  text-align: left;
+}
+
+.pid-areas-table td {
+  padding: 6px 7px;
+  border-bottom: 1px solid var(--pid-border-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pid-areas-table td.prog,
+.pid-areas-table th.prog {
+  width: 190px;
+  text-align: left;
+}
+
+.pid-areas-table td.state,
+.pid-areas-table th.state {
+  text-align: left;
+  width: 110px;
+}
+
+.pid-area-state {
+  font-size: 10.5px;
+  color: var(--pid-muted-2);
+}
+
+.pid-area-state.completada {
+  color: var(--pid-green);
+  font-weight: 700;
+}
+
+.pid-area-state.en_proceso {
+  color: var(--pid-blue);
+  font-weight: 700;
+}
+
+.pid-areas-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: var(--pid-muted-2);
+}
+
+/* -------------------------------------------------------------- Pie */
+
+.pid-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--pid-surface);
+  font-size: 11px;
+  color: var(--pid-muted-3);
+}
+
+.pid-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pid-pages b {
+  color: var(--pid-text-2);
+}
+
+.pid-pages .pid-select {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.pid-footnote {
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--pid-border-2);
+  font-size: 10.5px;
+  color: var(--pid-muted-3);
+}
+
+/* ------------------------------------------------------------ Modales */
+
+.pid-modal {
+  color: var(--pid-text, #1d2b40);
+  font-size: 13px;
+}
+
+.pid-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--pid-border-2, #e1e5ea);
+}
+
+.pid-modal-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.pid-modal-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--pid-muted-2, #697682);
+}
+
+.pid-modal-body {
+  padding: 16px 20px;
+  max-height: min(65vh, 640px);
+  overflow-y: auto;
+}
+
+.pid-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--pid-border-2, #e1e5ea);
+}
+
+.pid-step {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--pid-eyebrow, #3566a7);
+}
+
+.pid-modal .pid-table {
+  min-width: 0;
+}
+
+.pid-modal .pid-input {
+  min-height: 32px;
+  padding: 5px 8px;
+  width: 120px;
+  text-align: right;
+}
+
+/* -------------------------------------------------------- Responsive */
+
+@media (max-width: 1280px) {
+  .pid-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .pid-kpis,
+  .pid-risks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pid-toolbar .pid-input {
+    width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .pid-kpis,
+  .pid-risks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pid-filter .pid-select {
+    width: 100%;
+  }
+}

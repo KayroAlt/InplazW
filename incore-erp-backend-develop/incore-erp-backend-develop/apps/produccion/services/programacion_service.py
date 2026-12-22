@@ -1,0 +1,1263 @@
+"""
+Programación de producción: cronogramas semanales por área.
+
+Reglas (acordadas a partir del prototipo INCORE V0.52):
+- Un cronograma = un área × una semana (lunes a domingo). Corte operativo:
+  lunes 07:00 hora de Bolivia. La producción entre el lunes 07:00 y el lunes
+  siguiente 07:00 cuenta para esa semana.
+- Se planifica en kilogramos. Una línea por ID por cronograma; la máquina debe
+  pertenecer al área. El día es opcional y debe caer dentro de la semana.
+- La suma planificada de un ID en un área no puede superar su saldo real
+  (kg objetivo − kg ya hechos en el área − lo reservado en otros cronogramas
+  abiertos del área).
+- Estados guardados: borrador, publicado, cerrado, cancelado. «Vigente»,
+  «Publicado · futuro» y «Pendiente de cierre» se calculan con las fechas.
+- Reprogramar crea una versión nueva y guarda la anterior en PlanVersion.
+- El cierre es manual y solo después de terminar la semana.
+
+Los datos de pedidos, IDs, rutas, fases y kg vienen del read model de
+Pedidos e IDs (`obtener_cartera_pedidos_ids`) para no duplicar cálculos.
+"""
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
+from typing import Any, Iterable
+from zoneinfo import ZoneInfo
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.produccion.models import (
+    HabilitacionJornada,
+    OrdenProduccion,
+    PlanDetalle,
+    PlanProduccion,
+    PlanVersion,
+    ResultadoProduccion,
+    SecuenciaOrdenProduccion,
+)
+from apps.comercial.models import PedidoDetalle
+from apps.produccion.services.pedidos_ids_service import (
+    NOMBRES_FASE,
+    _ruta_comercial,
+    obtener_cartera_pedidos_ids,
+)
+from apps.recursos.models import AreaProduccion, Equipo
+
+ZONA_OPERATIVA = ZoneInfo("America/La_Paz")
+HORA_CORTE = time(7, 0)
+CLAVE_SECUENCIA = "cronograma_produccion"
+PRIMER_NUMERO = 100
+TOLERANCIA = Decimal("0.005")
+CERO = Decimal("0")
+GRUPO_PROGRAMACION = "Jefe de Producción"
+ESTADOS_ID_CERRADOS = {"completada", "cancelada", "finalizada"}
+ESTADOS_ABIERTOS = (PlanProduccion.Estado.BORRADOR, PlanProduccion.Estado.PUBLICADO)
+UNIDADES_KG = {"kg", "kgs", "kilo", "kilos", "kilogramo", "kilogramos"}
+
+
+class ProgramacionError(ValueError):
+    """Error de negocio con mensaje para mostrar al usuario."""
+
+    def __init__(self, mensaje: str, campo: str | None = None):
+        super().__init__(mensaje)
+        self.mensaje = mensaje
+        self.campo = campo
+
+
+# ---------------------------------------------------------------------------
+# Utilidades
+# ---------------------------------------------------------------------------
+
+def _dec(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _q(value: Decimal | None) -> str | None:
+    """Decimal a texto con 2 decimales (formato de la API)."""
+    if value is None:
+        return None
+    return str(value.quantize(Decimal("0.01")))
+
+
+def _pct(parte: Decimal | None, total: Decimal | None) -> float | None:
+    if parte is None or not total:
+        return None
+    return round(float(min(parte / total * 100, Decimal("100"))), 2)
+
+
+def normalizar(texto: str | None) -> str:
+    texto = unicodedata.normalize("NFD", str(texto or ""))
+    return "".join(c for c in texto if unicodedata.category(c) != "Mn").strip().lower()
+
+
+def coincide_area(area: str | None, fase: str | None) -> bool:
+    """Compara un área con un paso de ruta sin tildes ni mayúsculas.
+
+    «Paso 1 - extrusion» coincide con «Extrusión».
+    """
+    a, f = normalizar(area), normalizar(fase)
+    if not a or not f:
+        return False
+    return a == f or a in f or f in a
+
+
+def puede_programar(usuario) -> bool:
+    if not usuario or not usuario.is_authenticated:
+        return False
+    return bool(
+        usuario.is_superuser
+        or usuario.groups.filter(name=GRUPO_PROGRAMACION).exists()
+        or usuario.has_perm("produccion.change_planproduccion")
+    )
+
+
+# ---------------------------------------------------------------------------
+# Calendario operativo
+# ---------------------------------------------------------------------------
+
+def jornada_operativa(ahora: datetime | None = None) -> date:
+    """Fecha operativa en Bolivia: antes de las 07:00 aún cuenta el día anterior."""
+    local = timezone.localtime(ahora or timezone.now(), ZONA_OPERATIVA)
+    dia = local.date()
+    return dia - timedelta(days=1) if local.time() < HORA_CORTE else dia
+
+
+def semana_de(fecha: date) -> tuple[date, date]:
+    lunes = fecha - timedelta(days=fecha.weekday())
+    return lunes, lunes + timedelta(days=6)
+
+
+def ventana_semana(lunes: date) -> tuple[datetime, datetime]:
+    inicio = datetime.combine(lunes, HORA_CORTE, tzinfo=ZONA_OPERATIVA)
+    return inicio, inicio + timedelta(days=7)
+
+
+def estado_visual(plan: PlanProduccion, ahora: datetime | None = None) -> str:
+    if plan.estado == PlanProduccion.Estado.BORRADOR:
+        return "borrador"
+    if plan.estado == PlanProduccion.Estado.CANCELADO:
+        return "cancelado"
+    if plan.estado == PlanProduccion.Estado.CERRADO:
+        return "cerrado"
+    hoy = jornada_operativa(ahora)
+    if plan.fecha_fin and hoy > plan.fecha_fin:
+        return "pendiente_cierre"
+    if plan.fecha_inicio and hoy < plan.fecha_inicio:
+        return "publicado_futuro"
+    return "vigente"
+
+
+ESTADO_VISUAL_LABEL = {
+    "borrador": "Borrador",
+    "vigente": "Vigente",
+    "publicado_futuro": "Publicado · futuro",
+    "pendiente_cierre": "Pendiente de cierre",
+    "cerrado": "Cerrado",
+    "cancelado": "Cancelado",
+}
+
+
+def siguiente_numero() -> int:
+    """Correlativo de cronogramas (desde 100). Debe llamarse dentro de una transacción."""
+    secuencia, _ = SecuenciaOrdenProduccion.objects.select_for_update().get_or_create(
+        clave=CLAVE_SECUENCIA, defaults={"ultimo_numero": PRIMER_NUMERO - 1},
+    )
+    secuencia.ultimo_numero = max(secuencia.ultimo_numero, PRIMER_NUMERO - 1) + 1
+    secuencia.save(update_fields=["ultimo_numero"])
+    return secuencia.ultimo_numero
+
+
+# ---------------------------------------------------------------------------
+# Máquinas
+# ---------------------------------------------------------------------------
+
+def maquinas_del_area(area: AreaProduccion):
+    return Equipo.objects.filter(maquinaria__area_produccion=area).order_by("codigo")
+
+
+def _equipo_json(equipo: Equipo | None) -> dict | None:
+    if equipo is None:
+        return None
+    return {"id": equipo.id, "codigo": equipo.codigo, "nombre": equipo.nombre, "estado": equipo.estado}
+
+
+# ---------------------------------------------------------------------------
+# Cartera (IDs, rutas, saldos)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ContextoId:
+    orden_id: int
+    numero: str
+    estado: str
+    avance: float
+    pedido: dict
+    producto: dict
+    data: dict
+    ruta: list[str] = field(default_factory=list)
+    # "orden": ruta asignada al ID (OrdenRuta). "comercial": ruta prevista según el
+    # tipo de producto, para IDs que aún no tienen ruta de producción creada.
+    ruta_origen: str = "orden"
+
+    @property
+    def objetivo(self) -> Decimal:
+        return _dec(self.data.get("objetivo")) or CERO
+
+    @property
+    def kg_objetivo(self) -> Decimal | None:
+        return _dec(self.data.get("kg_objetivo"))
+
+    @property
+    def ratio_kg(self) -> Decimal | None:
+        """Kg por unidad comercial del ID (1 si se vende por kilo)."""
+        if self.kg_objetivo is None or not self.objetivo:
+            return None
+        return self.kg_objetivo / self.objetivo
+
+    @property
+    def cerrado(self) -> bool:
+        return self.estado in ESTADOS_ID_CERRADOS or self.avance >= 100
+
+    def en_ruta(self, area: str) -> bool:
+        return any(coincide_area(area, paso) for paso in self.ruta)
+
+    def kg_hechos_area(self, area: str) -> Decimal | None:
+        ratio = self.ratio_kg
+        if ratio is None:
+            return None
+        for fase in self.data.get("fases") or []:
+            if coincide_area(area, fase.get("nombre")) or coincide_area(area, fase.get("clave")):
+                return (_dec(fase.get("producido")) or CERO) * ratio
+        return CERO
+
+    def saldo_area(self, area: str) -> Decimal | None:
+        if self.kg_objetivo is None:
+            return None
+        hechos = self.kg_hechos_area(area) or CERO
+        return max(self.kg_objetivo - hechos, CERO)
+
+    @property
+    def importe_bs(self) -> Decimal | None:
+        total = _dec(self.producto.get("importe_bs"))
+        objetivo_producto = _dec(self.producto.get("objetivo"))
+        if total is None or not objetivo_producto:
+            return None
+        return total * min(self.objetivo / objetivo_producto, Decimal("1"))
+
+    def medida(self) -> str:
+        s = self.producto.get("especificaciones") or {}
+        ancho = s.get("ancho_desdoblado") or s.get("ancho") or s.get("ancho_doblado")
+        largo = s.get("largo_desdoblado") or s.get("largo") or s.get("largo_doblado")
+        partes = [p for p in (ancho, largo, s.get("micraje")) if p]
+        return "×".join(str(p) for p in partes)
+
+    def fases_kg(self) -> list[dict]:
+        """Avance por etapa de la ruta, en kg (para el reporte «Avance productivo»).
+
+        Si el ID ya tiene ruta de producción, usa sus fases reales; si no, lista las
+        etapas de la ruta prevista con avance 0.
+        """
+        ratio = self.ratio_kg
+        objetivo_kg = self.kg_objetivo
+        fases = self.data.get("fases") or []
+        filas = []
+        if fases:
+            for fase in fases:
+                hecho = _dec(fase.get("producido")) or CERO
+                hecho_kg = hecho * ratio if ratio is not None else None
+                if fase.get("avance") is not None:
+                    avance = float(fase["avance"])
+                else:
+                    avance = _pct(min(hecho, self.objetivo), self.objetivo) or 0.0
+                filas.append({
+                    "etapa": fase.get("nombre") or fase.get("clave"),
+                    "objetivo_kg": _q(objetivo_kg),
+                    "hecho_kg": _q(hecho_kg),
+                    "pendiente_kg": _q(max(objetivo_kg - hecho_kg, CERO)) if objetivo_kg is not None and hecho_kg is not None else None,
+                    "avance": round(avance, 2),
+                    "estado": fase.get("estado", "pendiente"),
+                })
+        else:
+            for etapa in self.ruta:
+                filas.append({
+                    "etapa": etapa,
+                    "objetivo_kg": _q(objetivo_kg),
+                    "hecho_kg": _q(CERO) if objetivo_kg is not None else None,
+                    "pendiente_kg": _q(objetivo_kg),
+                    "avance": 0.0,
+                    "estado": "pendiente",
+                })
+        return filas
+
+    def json_basico(self) -> dict:
+        espec = self.producto.get("especificaciones") or {}
+        return {
+            "orden_produccion": {"id": self.orden_id, "numero": self.numero, "estado": self.estado},
+            "pedido": self.pedido,
+            "producto": {
+                "detalle_id": self.producto.get("id"),
+                "nombre": self.producto.get("nombre"),
+                "medida": self.medida(),
+                "material": espec.get("material", ""),
+                "unidad": self.producto.get("unidad"),
+            },
+            "objetivo": _q(self.objetivo),
+            "avance_id": self.avance,
+            "importe_bs": _q(self.importe_bs),
+            "kg_objetivo": _q(self.kg_objetivo),
+            "sin_kg_objetivo": self.kg_objetivo is None,
+            "ruta_origen": self.ruta_origen,
+            "ruta": self.ruta,
+            "fases": self.fases_kg(),
+            # Producto terminado aceptado del ID (kg), según resultados finales registrados.
+            "kg_pt": _q(_dec(self.data.get("kg_terminado"))),
+        }
+
+
+def _rutas_comerciales(detalle_ids: Iterable[int]) -> dict[int, list[str]]:
+    """Ruta prevista por tipo de producto (bolsa/bobina, con o sin impresión).
+
+    Es la misma regla que usa Pedidos e IDs para los productos sin ID. Sirve para
+    programar IDs recién generados que todavía no tienen OrdenRuta.
+    """
+    ids = list(set(detalle_ids))
+    if not ids:
+        return {}
+    detalles = PedidoDetalle.objects.filter(id__in=ids).select_related(
+        "producto_version", "especificacion_producto_solicitado_version",
+    )
+    rutas: dict[int, list[str]] = {}
+    for detalle in detalles:
+        try:
+            claves = _ruta_comercial(detalle)
+        except Exception:  # especificación incompleta: sin ruta prevista
+            claves = []
+        rutas[detalle.id] = [NOMBRES_FASE.get(clave, clave) for clave in claves]
+    return rutas
+
+
+def indice_cartera() -> dict[int, ContextoId]:
+    """IDs de pedidos en seguimiento productivo, indexados por id de OrdenProduccion."""
+    cartera = obtener_cartera_pedidos_ids({})
+    indice: dict[int, ContextoId] = {}
+    sin_ruta: list[ContextoId] = []
+    for pedido in cartera["results"]:
+        pedido_json = {
+            "id": pedido["id"],
+            "numero": pedido["numero"],
+            "cliente": pedido.get("cliente", ""),
+            "fecha_entrega": pedido.get("fecha_entrega"),
+        }
+        for producto in pedido.get("productos", []):
+            ruta_producto = [p.get("nombre") or p.get("clave") for p in producto.get("ruta") or []]
+            for id_data in producto.get("ids", []):
+                ruta = [p.get("nombre") or p.get("clave") for p in id_data.get("ruta") or []] or ruta_producto
+                ctx = ContextoId(
+                    orden_id=id_data["id"],
+                    numero=id_data["numero"],
+                    estado=id_data.get("estado", ""),
+                    avance=float(id_data.get("avance") or 0),
+                    pedido=pedido_json,
+                    producto=producto,
+                    data=id_data,
+                    ruta=[r for r in ruta if r],
+                )
+                indice[ctx.orden_id] = ctx
+                if not ctx.ruta:
+                    sin_ruta.append(ctx)
+    if sin_ruta:
+        rutas = _rutas_comerciales(c.producto.get("id") for c in sin_ruta if c.producto.get("id"))
+        for ctx in sin_ruta:
+            ctx.ruta = rutas.get(ctx.producto.get("id"), [])
+            ctx.ruta_origen = "comercial"
+    return indice
+
+
+# ---------------------------------------------------------------------------
+# Kg procesados (producción real registrada)
+# ---------------------------------------------------------------------------
+
+def _kg_resultado(cantidad: Any, unidad: str, peso: Any, ratio: Decimal | None) -> Decimal:
+    peso_d = _dec(peso)
+    if peso_d is not None:
+        return peso_d
+    cantidad_d = _dec(cantidad) or CERO
+    if normalizar(unidad) in UNIDADES_KG:
+        return cantidad_d
+    if ratio is not None:
+        return cantidad_d * ratio
+    return CERO
+
+
+def kg_procesados(
+    orden_ids: Iterable[int],
+    area: str,
+    inicio: datetime,
+    fin: datetime,
+    ratios: dict[int, Decimal | None] | None = None,
+) -> dict[int, Decimal]:
+    """Kg producidos por ID en un área dentro de la ventana [inicio, fin)."""
+    ids = list(set(orden_ids))
+    resultado: dict[int, Decimal] = {i: CERO for i in ids}
+    if not ids:
+        return resultado
+    ratios = ratios or {}
+    filas = (
+        ResultadoProduccion.objects.filter(
+            produccion_operacion__orden_ruta__orden_produccion_id__in=ids,
+            created_at__gte=inicio,
+            created_at__lt=fin,
+        )
+        .exclude(produccion_operacion__estado="cancelada")
+        .exclude(produccion_operacion__orden_ruta__estado="cancelada")
+        .values(
+            "cantidad",
+            "unidad_medida",
+            "peso_obtenido",
+            "produccion_operacion__orden_ruta__orden_produccion_id",
+            "produccion_operacion__ruta_operacion__ruta_paso__nombre",
+        )
+    )
+    for fila in filas:
+        if not coincide_area(area, fila["produccion_operacion__ruta_operacion__ruta_paso__nombre"]):
+            continue
+        orden_id = fila["produccion_operacion__orden_ruta__orden_produccion_id"]
+        resultado[orden_id] += _kg_resultado(
+            fila["cantidad"], fila["unidad_medida"], fila["peso_obtenido"], ratios.get(orden_id),
+        )
+    return resultado
+
+
+def _procesado_por_linea(plan: PlanProduccion, lineas, indice: dict[int, ContextoId]) -> dict[int, Decimal]:
+    if not plan.fecha_inicio or not plan.area_produccion_id:
+        return {linea.orden_produccion_id: CERO for linea in lineas}
+    inicio, fin = ventana_semana(plan.fecha_inicio)
+    ids = [linea.orden_produccion_id for linea in lineas]
+    ratios = {i: indice[i].ratio_kg if i in indice else None for i in ids}
+    return kg_procesados(ids, plan.area_produccion.nombre, inicio, fin, ratios)
+
+
+def reservado_en_otros(
+    area: AreaProduccion,
+    orden_ids: Iterable[int],
+    indice: dict[int, ContextoId],
+    excluir_plan_id: int | None = None,
+) -> dict[int, Decimal]:
+    """Kg planificados y aún no procesados de cada ID en otros cronogramas abiertos del área."""
+    ids = list(set(orden_ids))
+    reservado = {i: CERO for i in ids}
+    if not ids:
+        return reservado
+    lineas = (
+        PlanDetalle.objects.filter(
+            plan_produccion__area_produccion=area,
+            plan_produccion__estado__in=ESTADOS_ABIERTOS,
+            orden_produccion_id__in=ids,
+        )
+        .exclude(plan_produccion_id=excluir_plan_id)
+        .select_related("plan_produccion", "plan_produccion__area_produccion")
+    )
+    por_plan: dict[int, list[PlanDetalle]] = {}
+    for linea in lineas:
+        por_plan.setdefault(linea.plan_produccion_id, []).append(linea)
+    for grupo in por_plan.values():
+        procesado = _procesado_por_linea(grupo[0].plan_produccion, grupo, indice)
+        for linea in grupo:
+            pendiente = max(linea.cantidad_programada - procesado.get(linea.orden_produccion_id, CERO), CERO)
+            reservado[linea.orden_produccion_id] += pendiente
+    return reservado
+
+
+# ---------------------------------------------------------------------------
+# Validación de líneas
+# ---------------------------------------------------------------------------
+
+@dataclass
+class LineaValidada:
+    orden: OrdenProduccion
+    equipo: Equipo
+    cantidad: Decimal
+    fecha: date | None
+    posicion: int
+    observaciones: str = ""
+
+
+def validar_lineas(
+    area: AreaProduccion,
+    lunes: date,
+    lineas: list[dict],
+    excluir_plan_id: int | None = None,
+    indice: dict[int, ContextoId] | None = None,
+) -> list[LineaValidada]:
+    indice = indice if indice is not None else indice_cartera()
+    domingo = lunes + timedelta(days=6)
+    maquinas = {e.id: e for e in maquinas_del_area(area)}
+    vistos: set[int] = set()
+    validadas: list[LineaValidada] = []
+
+    orden_ids = []
+    for i, linea in enumerate(lineas):
+        try:
+            orden_ids.append(int(linea.get("orden_produccion")))
+        except (TypeError, ValueError):
+            raise ProgramacionError(f"Línea {i + 1}: indica el ID (orden de producción).", "lineas")
+    ordenes = {o.id: o for o in OrdenProduccion.objects.filter(id__in=orden_ids)}
+    reservado = reservado_en_otros(area, orden_ids, indice, excluir_plan_id)
+
+    for i, linea in enumerate(lineas):
+        n = i + 1
+        orden_id = orden_ids[i]
+        if orden_id in vistos:
+            raise ProgramacionError(f"Línea {n}: el ID ya está en este cronograma. Usa una sola línea por ID.", "lineas")
+        vistos.add(orden_id)
+        orden = ordenes.get(orden_id)
+        ctx = indice.get(orden_id)
+        if orden is None or ctx is None:
+            raise ProgramacionError(f"Línea {n}: el ID {orden_id} no está en la cartera de pedidos confirmados.", "lineas")
+        if ctx.cerrado:
+            raise ProgramacionError(f"Línea {n}: el ID {ctx.numero} ya está finalizado o cancelado.", "lineas")
+        if not ctx.en_ruta(area.nombre):
+            raise ProgramacionError(f"Línea {n}: la ruta del ID {ctx.numero} no incluye {area.nombre}.", "lineas")
+
+        try:
+            equipo_id = int(linea.get("equipo"))
+        except (TypeError, ValueError):
+            raise ProgramacionError(f"Línea {n}: selecciona una máquina para el ID {ctx.numero}.", "lineas")
+        equipo = maquinas.get(equipo_id)
+        if equipo is None:
+            raise ProgramacionError(f"Línea {n}: la máquina no pertenece al área {area.nombre}.", "lineas")
+
+        cantidad = _dec(linea.get("cantidad_programada"))
+        if cantidad is None or cantidad <= 0:
+            raise ProgramacionError(f"Línea {n}: la cantidad de kg del ID {ctx.numero} debe ser mayor que 0.", "lineas")
+        cantidad = cantidad.quantize(Decimal("0.01"))
+
+        fecha = linea.get("fecha_programada") or None
+        if fecha:
+            if isinstance(fecha, str):
+                try:
+                    fecha = date.fromisoformat(fecha)
+                except ValueError:
+                    raise ProgramacionError(f"Línea {n}: fecha inválida (usa AAAA-MM-DD).", "lineas")
+            if not (lunes <= fecha <= domingo):
+                raise ProgramacionError(f"Línea {n}: el día debe estar entre {lunes} y {domingo}.", "lineas")
+
+        saldo = ctx.saldo_area(area.nombre)
+        if saldo is not None:
+            libre = max(saldo - reservado.get(orden_id, CERO), CERO)
+            if cantidad > libre + TOLERANCIA:
+                raise ProgramacionError(
+                    f"Línea {n}: {cantidad} kg excede el saldo libre del ID {ctx.numero} en "
+                    f"{area.nombre} ({_q(libre)} kg).",
+                    "lineas",
+                )
+
+        posicion = linea.get("posicion")
+        validadas.append(LineaValidada(
+            orden=orden,
+            equipo=equipo,
+            cantidad=cantidad,
+            fecha=fecha,
+            posicion=int(posicion) if posicion not in (None, "") else n,
+            observaciones=str(linea.get("observaciones") or ""),
+        ))
+    return validadas
+
+
+def _guardar_lineas(plan: PlanProduccion, lineas: list[LineaValidada]) -> None:
+    plan.detalles.all().delete()
+    PlanDetalle.objects.bulk_create([
+        PlanDetalle(
+            plan_produccion=plan,
+            orden_produccion=l.orden,
+            equipo=l.equipo,
+            cantidad_programada=l.cantidad,
+            fecha_programada=l.fecha,
+            posicion=l.posicion,
+            observaciones=l.observaciones,
+        )
+        for l in lineas
+    ])
+
+
+def _snapshot_lineas(plan: PlanProduccion) -> list[dict]:
+    return [
+        {
+            "orden_produccion": d.orden_produccion_id,
+            "numero": d.orden_produccion.numero,
+            "equipo": d.equipo_id,
+            "equipo_codigo": d.equipo.codigo if d.equipo else None,
+            "cantidad_programada": _q(d.cantidad_programada),
+            "fecha_programada": d.fecha_programada.isoformat() if d.fecha_programada else None,
+            "posicion": d.posicion,
+        }
+        for d in plan.detalles.select_related("orden_produccion", "equipo")
+    ]
+
+
+def _area(area_id) -> AreaProduccion:
+    try:
+        return AreaProduccion.objects.get(pk=area_id)
+    except (AreaProduccion.DoesNotExist, ValueError, TypeError):
+        raise ProgramacionError("Selecciona un área de producción válida.", "area_produccion")
+
+
+def _fecha(valor, campo="fecha_inicio") -> date:
+    if isinstance(valor, date):
+        return valor
+    try:
+        return date.fromisoformat(str(valor))
+    except (TypeError, ValueError):
+        raise ProgramacionError("Indica una fecha válida (AAAA-MM-DD).", campo)
+
+
+def _cronograma_activo(area: AreaProduccion, lunes: date, excluir_id: int | None = None):
+    qs = PlanProduccion.objects.filter(area_produccion=area, fecha_inicio=lunes).exclude(
+        estado=PlanProduccion.Estado.CANCELADO
+    )
+    if excluir_id:
+        qs = qs.exclude(pk=excluir_id)
+    return qs.first()
+
+
+def liberar_habilitaciones(plan: PlanProduccion, causa: str, usuario=None, motivo: str = "",
+                           version: int | None = None) -> int:
+    """Libera las habilitaciones de jornada abiertas del cronograma (no borra historia)."""
+    qs = HabilitacionJornada.objects.filter(plan_produccion=plan, liberado_en__isnull=True)
+    if version is not None:
+        qs = qs.filter(version=version)
+    return qs.update(
+        liberado_en=timezone.now(),
+        liberado_por=usuario if getattr(usuario, "is_authenticated", False) else None,
+        causa_liberacion=causa,
+        motivo_liberacion=motivo[:255],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Operaciones
+# ---------------------------------------------------------------------------
+
+@transaction.atomic
+def crear_borrador(usuario, area_id, fecha, lineas: list[dict] | None = None, observaciones: str = "",
+                   origen: PlanProduccion | None = None, motivo: str = "") -> PlanProduccion:
+    area = _area(area_id)
+    lunes, domingo = semana_de(_fecha(fecha))
+    existente = _cronograma_activo(area, lunes)
+    if existente:
+        raise ProgramacionError(
+            f"Ya existe el cronograma N° {existente.numero} de {area.nombre} para la semana del {lunes}.",
+            "fecha_inicio",
+        )
+    validadas = validar_lineas(area, lunes, lineas or [])
+    plan = PlanProduccion.objects.create(
+        numero=siguiente_numero(),
+        area_produccion=area,
+        fecha_plan=lunes,
+        fecha_inicio=lunes,
+        fecha_fin=domingo,
+        version=0,
+        estado=PlanProduccion.Estado.BORRADOR,
+        observaciones=observaciones or "",
+        motivo_ultimo_cambio=motivo or "",
+        origen=origen,
+        creado_por=usuario if getattr(usuario, "is_authenticated", False) else None,
+    )
+    _guardar_lineas(plan, validadas)
+    return plan
+
+
+@transaction.atomic
+def actualizar_borrador(plan: PlanProduccion, usuario, lineas: list[dict] | None = None,
+                        observaciones: str | None = None) -> PlanProduccion:
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado != PlanProduccion.Estado.BORRADOR:
+        raise ProgramacionError("Solo se edita directamente un borrador. Para cambiar un cronograma publicado usa Reprogramar.")
+    if lineas is not None:
+        validadas = validar_lineas(plan.area_produccion, plan.fecha_inicio, lineas, excluir_plan_id=plan.pk)
+        _guardar_lineas(plan, validadas)
+    if observaciones is not None:
+        plan.observaciones = observaciones
+        plan.save(update_fields=["observaciones", "updated_at"])
+    return plan
+
+
+@transaction.atomic
+def eliminar_borrador(plan: PlanProduccion) -> None:
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado != PlanProduccion.Estado.BORRADOR:
+        raise ProgramacionError("Solo se puede eliminar un borrador.")
+    plan.detalles.all().delete()
+    plan.delete()
+
+
+@transaction.atomic
+def publicar(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> PlanProduccion:
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado != PlanProduccion.Estado.BORRADOR:
+        raise ProgramacionError("Solo se publica un borrador.")
+    if not plan.area_produccion_id or not plan.fecha_inicio:
+        raise ProgramacionError("El cronograma no tiene área o semana definida.")
+    if jornada_operativa(ahora) > plan.fecha_fin:
+        raise ProgramacionError("No se puede publicar un cronograma de una semana que ya terminó.")
+    actuales = [
+        {
+            "orden_produccion": d.orden_produccion_id,
+            "equipo": d.equipo_id,
+            "cantidad_programada": d.cantidad_programada,
+            "fecha_programada": d.fecha_programada,
+            "posicion": d.posicion,
+            "observaciones": d.observaciones,
+        }
+        for d in plan.detalles.all()
+    ]
+    if not actuales:
+        raise ProgramacionError("Añade al menos un ID antes de publicar.")
+    validar_lineas(plan.area_produccion, plan.fecha_inicio, actuales, excluir_plan_id=plan.pk)
+    plan.estado = PlanProduccion.Estado.PUBLICADO
+    plan.publicado_por = usuario if getattr(usuario, "is_authenticated", False) else None
+    plan.publicado_en = timezone.now()
+    plan.save(update_fields=["estado", "publicado_por", "publicado_en", "updated_at"])
+    return plan
+
+
+@transaction.atomic
+def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
+                observaciones: str | None = None, ahora: datetime | None = None) -> PlanProduccion:
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado != PlanProduccion.Estado.PUBLICADO:
+        raise ProgramacionError("Solo se reprograma un cronograma publicado y abierto.")
+    if jornada_operativa(ahora) > plan.fecha_fin:
+        raise ProgramacionError("La semana ya terminó: cierra el cronograma y usa Siguiente ciclo.")
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise ProgramacionError("Indica el motivo de la reprogramación.", "motivo")
+    if not lineas:
+        raise ProgramacionError("El cronograma reprogramado debe tener al menos un ID.", "lineas")
+    validadas = validar_lineas(plan.area_produccion, plan.fecha_inicio, lineas, excluir_plan_id=plan.pk)
+    PlanVersion.objects.create(
+        plan_produccion=plan,
+        version=plan.version,
+        motivo=motivo,
+        usuario=usuario if getattr(usuario, "is_authenticated", False) else None,
+        fecha_inicio=plan.fecha_inicio,
+        fecha_fin=plan.fecha_fin,
+        lineas=_snapshot_lineas(plan),
+    )
+    _guardar_lineas(plan, validadas)
+    liberar_habilitaciones(
+        plan, HabilitacionJornada.Causa.REPROGRAMACION, usuario,
+        f"Reprogramación a V{plan.version + 1}: {motivo}", version=plan.version,
+    )
+    plan.version += 1
+    plan.motivo_ultimo_cambio = motivo
+    campos = ["version", "motivo_ultimo_cambio", "updated_at"]
+    if observaciones is not None:
+        plan.observaciones = observaciones
+        campos.append("observaciones")
+    plan.save(update_fields=campos)
+    return plan
+
+
+@transaction.atomic
+def cerrar(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> PlanProduccion:
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado != PlanProduccion.Estado.PUBLICADO:
+        raise ProgramacionError("Solo se cierra un cronograma publicado.")
+    hoy = jornada_operativa(ahora)
+    if hoy <= plan.fecha_fin:
+        raise ProgramacionError(
+            f"El cierre se habilita al terminar la semana: desde el {plan.fecha_fin + timedelta(days=1)} a las 07:00."
+        )
+    evaluacion = tablero(plan, ahora=ahora)
+    plan.evaluacion_cierre = {
+        "cerrado_en": timezone.now().isoformat(),
+        "resumen": evaluacion["resumen"],
+        "lineas": [
+            {
+                "orden_produccion": l["orden_produccion"]["id"],
+                "numero": l["orden_produccion"]["numero"],
+                "equipo": (l["equipo"] or {}).get("id"),
+                "kg_plan": l["kg_plan"],
+                "kg_procesados": l["kg_procesados"],
+                "kg_saldo": l["kg_saldo"],
+            }
+            for maquina in evaluacion["maquinas"]
+            for l in maquina["lineas"]
+        ],
+    }
+    liberar_habilitaciones(plan, HabilitacionJornada.Causa.CIERRE, usuario, "Cierre semanal · saldo liberado")
+    plan.estado = PlanProduccion.Estado.CERRADO
+    plan.cerrado_por = usuario if getattr(usuario, "is_authenticated", False) else None
+    plan.cerrado_en = timezone.now()
+    plan.save(update_fields=["estado", "evaluacion_cierre", "cerrado_por", "cerrado_en", "updated_at"])
+    return plan
+
+
+@transaction.atomic
+def siguiente_ciclo(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> PlanProduccion:
+    """Crea el borrador de la semana siguiente con los saldos no producidos."""
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado != PlanProduccion.Estado.CERRADO:
+        raise ProgramacionError("Primero cierra el cronograma para arrastrar sus saldos.")
+    if plan.siguientes.exclude(estado=PlanProduccion.Estado.CANCELADO).exists():
+        siguiente = plan.siguientes.exclude(estado=PlanProduccion.Estado.CANCELADO).first()
+        raise ProgramacionError(f"Ya existe el siguiente ciclo: cronograma N° {siguiente.numero}.")
+    hoy = jornada_operativa(ahora)
+    lunes = plan.fecha_inicio + timedelta(days=7)
+    if lunes + timedelta(days=6) < hoy:
+        lunes, _ = semana_de(hoy)
+    indice = indice_cartera()
+    pendientes = [
+        l for l in (plan.evaluacion_cierre or {}).get("lineas", [])
+        if (_dec(l.get("kg_saldo")) or CERO) > 0
+    ]
+    reservado = reservado_en_otros(plan.area_produccion, [l["orden_produccion"] for l in pendientes], indice)
+    lineas = []
+    for l in pendientes:
+        ctx = indice.get(l["orden_produccion"])
+        if ctx is None or ctx.cerrado or not ctx.en_ruta(plan.area_produccion.nombre) or not l.get("equipo"):
+            continue
+        saldo = ctx.saldo_area(plan.area_produccion.nombre)
+        cantidad = _dec(l["kg_saldo"]) or CERO
+        if saldo is not None:
+            cantidad = min(cantidad, max(saldo - reservado.get(ctx.orden_id, CERO), CERO))
+        if cantidad > 0:
+            lineas.append({
+                "orden_produccion": ctx.orden_id,
+                "equipo": l["equipo"],
+                "cantidad_programada": cantidad,
+                "posicion": len(lineas) + 1,
+            })
+    return crear_borrador(
+        usuario, plan.area_produccion_id, lunes, lineas,
+        observaciones=f"Arrastre de saldos del cronograma N° {plan.numero}.",
+        origen=plan,
+        motivo=f"Arrastre de N° {plan.numero}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Lecturas (tablero, integral, pendientes, calendario)
+# ---------------------------------------------------------------------------
+
+def cronograma_json(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
+    visual = estado_visual(plan, ahora)
+    inicio, fin = ventana_semana(plan.fecha_inicio) if plan.fecha_inicio else (None, None)
+    usuario = lambda u: (u.get_full_name() or u.username) if u else None  # noqa: E731
+    return {
+        "id": plan.id,
+        "numero": plan.numero,
+        "area": {"id": plan.area_produccion_id, "nombre": plan.area_produccion.nombre} if plan.area_produccion_id else None,
+        "fecha_inicio": plan.fecha_inicio.isoformat() if plan.fecha_inicio else None,
+        "fecha_fin": plan.fecha_fin.isoformat() if plan.fecha_fin else None,
+        "semana_iso": plan.fecha_inicio.isocalendar()[1] if plan.fecha_inicio else None,
+        "corte_inicio": inicio.isoformat() if inicio else None,
+        "corte_fin": fin.isoformat() if fin else None,
+        "version": plan.version,
+        "estado": plan.estado,
+        "estado_visual": visual,
+        "estado_visual_label": ESTADO_VISUAL_LABEL[visual],
+        "observaciones": plan.observaciones,
+        "motivo_ultimo_cambio": plan.motivo_ultimo_cambio,
+        "origen": {"id": plan.origen_id, "numero": plan.origen.numero} if plan.origen_id else None,
+        "creado_por": usuario(plan.creado_por),
+        "publicado_por": usuario(plan.publicado_por),
+        "publicado_en": plan.publicado_en.isoformat() if plan.publicado_en else None,
+        "cerrado_por": usuario(plan.cerrado_por),
+        "cerrado_en": plan.cerrado_en.isoformat() if plan.cerrado_en else None,
+        "puede_cerrar": visual == "pendiente_cierre",
+        "puede_reprogramar": visual in {"vigente", "publicado_futuro"},
+        "puede_editar": plan.estado == PlanProduccion.Estado.BORRADOR,
+    }
+
+
+def _totales(lineas: list[dict]) -> dict:
+    plan = sum((_dec(l["kg_plan"]) or CERO for l in lineas), CERO)
+    procesado = sum((_dec(l["kg_procesados"]) or CERO for l in lineas), CERO)
+    procesado_plan = sum((min(_dec(l["kg_procesados"]) or CERO, _dec(l["kg_plan"]) or CERO) for l in lineas), CERO)
+    saldo = sum((_dec(l["kg_saldo"]) or CERO for l in lineas), CERO)
+    montos = [_dec(l["importe_bs"]) for l in lineas]
+    return {
+        "ids": len({l["orden_produccion"]["id"] for l in lineas}),
+        "kg_plan": _q(plan),
+        "kg_procesados": _q(procesado),
+        "kg_saldo": _q(saldo),
+        "cumplimiento": _pct(procesado_plan, plan),
+        "monto_bs": _q(sum((m for m in montos if m is not None), CERO)),
+        "monto_parcial": any(m is None for m in montos),
+    }
+
+
+def resumen_area(area: AreaProduccion, indice: dict[int, ContextoId]) -> dict:
+    """Indicadores de cartera del área: IDs pendientes, kg pendientes y kg libres por asignar."""
+    candidatos = [c for c in indice.values() if not c.cerrado and c.en_ruta(area.nombre)]
+    con_saldo = [c for c in candidatos if (c.saldo_area(area.nombre) or CERO) > TOLERANCIA or c.kg_objetivo is None]
+    reservado = reservado_en_otros(area, [c.orden_id for c in con_saldo], indice)
+    kg_objetivo = sum((c.kg_objetivo or CERO for c in con_saldo), CERO)
+    kg_pendiente = sum((c.saldo_area(area.nombre) or CERO for c in con_saldo), CERO)
+    kg_libre = sum(
+        (max((c.saldo_area(area.nombre) or CERO) - reservado.get(c.orden_id, CERO), CERO) for c in con_saldo),
+        CERO,
+    )
+    return {
+        "ids_pendientes_area": len(con_saldo),
+        "kg_objetivo_cartera": _q(kg_objetivo),
+        "kg_pendientes_area": _q(kg_pendiente),
+        "kg_libres": _q(kg_libre),
+    }
+
+
+def tablero(plan: PlanProduccion, ahora: datetime | None = None, indice: dict[int, ContextoId] | None = None) -> dict:
+    """Datos de la pantalla de un cronograma: máquinas → líneas con plan vs. real."""
+    indice = indice if indice is not None else indice_cartera()
+    lineas = list(plan.detalles.select_related("orden_produccion", "equipo").order_by("posicion", "id"))
+    procesado = _procesado_por_linea(plan, lineas, indice)
+
+    filas: list[dict] = []
+    for linea in lineas:
+        ctx = indice.get(linea.orden_produccion_id)
+        kg_plan = linea.cantidad_programada
+        kg_hecho = procesado.get(linea.orden_produccion_id, CERO)
+        base = ctx.json_basico() if ctx else {
+            "orden_produccion": {"id": linea.orden_produccion_id, "numero": linea.orden_produccion.numero,
+                                 "estado": linea.orden_produccion.estado},
+            "pedido": None, "producto": None, "avance_id": None, "importe_bs": None,
+            "kg_objetivo": None, "sin_kg_objetivo": True,
+        }
+        filas.append({
+            "linea_id": linea.id,
+            "posicion": linea.posicion,
+            "fecha_programada": linea.fecha_programada.isoformat() if linea.fecha_programada else None,
+            "equipo": _equipo_json(linea.equipo),
+            **base,
+            "kg_plan": _q(kg_plan),
+            "kg_procesados": _q(kg_hecho),
+            "kg_saldo": _q(max(kg_plan - kg_hecho, CERO)),
+            "avance_plan": _pct(min(kg_hecho, kg_plan), kg_plan),
+            "observaciones": linea.observaciones,
+            "fuera_de_cartera": ctx is None,
+        })
+
+    maquinas_area = list(maquinas_del_area(plan.area_produccion)) if plan.area_produccion_id else []
+    grupos: list[dict] = []
+    for equipo in maquinas_area:
+        propias = [f for f in filas if f["equipo"] and f["equipo"]["id"] == equipo.id]
+        grupos.append({"equipo": _equipo_json(equipo), "lineas": propias, "totales": _totales(propias)})
+    ids_area = {e.id for e in maquinas_area}
+    huerfanas = [f for f in filas if not f["equipo"] or f["equipo"]["id"] not in ids_area]
+    if huerfanas:
+        grupos.append({"equipo": None, "lineas": huerfanas, "totales": _totales(huerfanas)})
+
+    resumen = _totales(filas)
+    if plan.area_produccion_id:
+        resumen.update(resumen_area(plan.area_produccion, indice))
+    return {
+        "cronograma": cronograma_json(plan, ahora),
+        "resumen": resumen,
+        "maquinas": grupos,
+        "totales": _totales(filas),
+    }
+
+
+def tablero_integral(fecha: date, ahora: datetime | None = None, incluir_borradores: bool = False) -> dict:
+    """Suma de todas las áreas para una semana."""
+    lunes, domingo = semana_de(fecha)
+    estados = [PlanProduccion.Estado.PUBLICADO, PlanProduccion.Estado.CERRADO]
+    if incluir_borradores:
+        estados.append(PlanProduccion.Estado.BORRADOR)
+    planes = (
+        PlanProduccion.objects.filter(fecha_inicio=lunes, estado__in=estados, area_produccion__isnull=False)
+        .select_related("area_produccion", "origen", "creado_por", "publicado_por", "cerrado_por")
+        .order_by("area_produccion__nombre")
+    )
+    indice = indice_cartera()
+    areas = [tablero(p, ahora=ahora, indice=indice) for p in planes]
+    todas = [l for t in areas for m in t["maquinas"] for l in m["lineas"]]
+    resumen = _totales(todas)
+    resumen["ids"] = len({l["orden_produccion"]["id"] for l in todas})
+    return {
+        "semana": {"fecha_inicio": lunes.isoformat(), "fecha_fin": domingo.isoformat(),
+                   "semana_iso": lunes.isocalendar()[1]},
+        "resumen": resumen,
+        "areas": areas,
+    }
+
+
+def pendientes(area: AreaProduccion, plan: PlanProduccion | None = None, busqueda: str = "") -> list[dict]:
+    """Cola de IDs del área con saldo, ordenados por fecha de entrega."""
+    indice = indice_cartera()
+    en_plan = set(plan.detalles.values_list("orden_produccion_id", flat=True)) if plan else set()
+    candidatos = [c for c in indice.values() if not c.cerrado and c.en_ruta(area.nombre)]
+    reservado = reservado_en_otros(area, [c.orden_id for c in candidatos], indice,
+                                   excluir_plan_id=plan.pk if plan else None)
+    q = normalizar(busqueda)
+    filas = []
+    for c in candidatos:
+        saldo = c.saldo_area(area.nombre)
+        if saldo is not None and saldo <= TOLERANCIA:
+            continue
+        texto = normalizar(" ".join(str(x) for x in (
+            c.numero, c.pedido["numero"], c.pedido["cliente"], c.producto.get("nombre"),
+            (c.producto.get("especificaciones") or {}).get("material", ""),
+        )))
+        if q and q not in texto:
+            continue
+        libre = None if saldo is None else max(saldo - reservado.get(c.orden_id, CERO), CERO)
+        filas.append({
+            **c.json_basico(),
+            "kg_hechos_area": _q(c.kg_hechos_area(area.nombre)),
+            "kg_saldo_area": _q(saldo),
+            "kg_reservado_otros": _q(reservado.get(c.orden_id, CERO)),
+            "kg_libre": _q(libre),
+            "en_cronograma": c.orden_id in en_plan,
+        })
+    filas.sort(key=lambda f: (f["pedido"]["fecha_entrega"] or "9999", f["orden_produccion"]["numero"]))
+    return filas
+
+
+def areas_con_maquinas() -> list[dict]:
+    return [
+        {
+            "id": area.id,
+            "nombre": area.nombre,
+            "maquinas": [_equipo_json(e) for e in maquinas_del_area(area)],
+        }
+        for area in AreaProduccion.objects.order_by("nombre")
+    ]
+
+
+def historial(plan: PlanProduccion) -> list[dict]:
+    usuario = lambda u: (u.get_full_name() or u.username) if u else None  # noqa: E731
+    return [
+        {
+            "version": v.version,
+            "motivo": v.motivo,
+            "usuario": usuario(v.usuario),
+            "fecha": v.created_at.isoformat(),
+            "fecha_inicio": v.fecha_inicio.isoformat() if v.fecha_inicio else None,
+            "fecha_fin": v.fecha_fin.isoformat() if v.fecha_fin else None,
+            "lineas": v.lineas,
+        }
+        for v in plan.versiones.select_related("usuario").order_by("-version")
+    ]
+
+
+def listar(area_id=None, desde: date | None = None, hasta: date | None = None, estado: str | None = None,
+           ahora: datetime | None = None) -> list[dict]:
+    """Cronogramas para el calendario mensual, con totales de plan."""
+    qs = PlanProduccion.objects.select_related(
+        "area_produccion", "origen", "creado_por", "publicado_por", "cerrado_por",
+    ).order_by("fecha_inicio", "area_produccion__nombre")
+    if area_id:
+        qs = qs.filter(area_produccion_id=area_id)
+    if desde:
+        qs = qs.filter(Q(fecha_fin__gte=desde) | Q(fecha_fin__isnull=True))
+    if hasta:
+        qs = qs.filter(Q(fecha_inicio__lte=hasta) | Q(fecha_inicio__isnull=True))
+    if estado:
+        qs = qs.filter(estado=estado)
+    salida = []
+    for plan in qs:
+        detalles = list(plan.detalles.all())
+        salida.append({
+            **cronograma_json(plan, ahora),
+            "ids": len(detalles),
+            "kg_plan": _q(sum((d.cantidad_programada for d in detalles), CERO)),
+        })
+    return salida
+
+
+# ---------------------------------------------------------------------------
+# Documento imprimible y evaluación semanal
+# ---------------------------------------------------------------------------
+
+def documento(plan: PlanProduccion, version: int | None = None, ahora: datetime | None = None) -> dict:
+    """Datos del «Ver cronograma»: máquinas → IDs con plan, hecho y pendiente.
+
+    Para una versión anterior se usa la copia guardada al reprogramar (solo plan).
+    """
+    cabecera = cronograma_json(plan, ahora)
+    if version is None or version == plan.version:
+        datos = tablero(plan, ahora=ahora)
+        maquinas = [
+            {
+                "equipo": m["equipo"],
+                "lineas": [
+                    {
+                        "posicion": l["posicion"],
+                        "fecha_programada": l["fecha_programada"],
+                        "orden_produccion": l["orden_produccion"],
+                        "pedido": l["pedido"],
+                        "producto": l["producto"],
+                        "kg_plan": l["kg_plan"],
+                        "kg_procesados": l["kg_procesados"],
+                        "kg_saldo": l["kg_saldo"],
+                    }
+                    for l in m["lineas"]
+                ],
+                "totales": {k: m["totales"][k] for k in ("kg_plan", "kg_procesados", "kg_saldo")},
+            }
+            for m in datos["maquinas"] if m["lineas"]
+        ]
+        totales = {k: datos["totales"][k] for k in ("kg_plan", "kg_procesados", "kg_saldo")}
+        return {
+            "cronograma": cabecera,
+            "version": plan.version,
+            "historico": False,
+            "estado_label": cabecera["estado_visual_label"],
+            "motivo": plan.motivo_ultimo_cambio,
+            "maquinas": maquinas,
+            "totales": totales,
+        }
+
+    copia = plan.versiones.filter(version=version).select_related("usuario").first()
+    if copia is None:
+        raise ProgramacionError(f"No existe la versión V0.{version} de este cronograma.", "version")
+    indice = indice_cartera()
+    equipos = {e.id: e for e in Equipo.objects.filter(id__in={l.get("equipo") for l in copia.lineas if l.get("equipo")})}
+    grupos: dict[int | None, list[dict]] = {}
+    for l in sorted(copia.lineas, key=lambda x: (x.get("posicion") or 0)):
+        ctx = indice.get(l.get("orden_produccion"))
+        base = ctx.json_basico() if ctx else {
+            "orden_produccion": {"id": l.get("orden_produccion"), "numero": l.get("numero"), "estado": None},
+            "pedido": None, "producto": None,
+        }
+        grupos.setdefault(l.get("equipo"), []).append({
+            "posicion": l.get("posicion"),
+            "fecha_programada": l.get("fecha_programada"),
+            "orden_produccion": base["orden_produccion"],
+            "pedido": base["pedido"],
+            "producto": base["producto"],
+            "kg_plan": l.get("cantidad_programada"),
+            "kg_procesados": None,
+            "kg_saldo": None,
+        })
+    maquinas = []
+    for equipo_id, lineas in sorted(grupos.items(), key=lambda kv: (equipos[kv[0]].codigo if kv[0] in equipos else "zz")):
+        maquinas.append({
+            "equipo": _equipo_json(equipos.get(equipo_id)),
+            "lineas": lineas,
+            "totales": {"kg_plan": _q(sum((_dec(x["kg_plan"]) or CERO for x in lineas), CERO)),
+                        "kg_procesados": None, "kg_saldo": None},
+        })
+    total = sum((_dec(x["kg_plan"]) or CERO for m in maquinas for x in m["lineas"]), CERO)
+    usuario = (copia.usuario.get_full_name() or copia.usuario.username) if copia.usuario else None
+    return {
+        "cronograma": {**cabecera, "version": version},
+        "version": version,
+        "historico": True,
+        "estado_label": "Sustituido",
+        "motivo": copia.motivo,
+        "sustituido_en": copia.created_at.isoformat(),
+        "sustituido_por": usuario,
+        "maquinas": maquinas,
+        "totales": {"kg_plan": _q(total), "kg_procesados": None, "kg_saldo": None},
+    }
+
+
+def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
+    """Evaluación semanal: plan inicial, plan final, procesado, saldo y cumplimiento por ID."""
+    if plan.estado == PlanProduccion.Estado.BORRADOR:
+        raise ProgramacionError("Un borrador no se evalúa: publícalo primero.")
+    indice = indice_cartera()
+    area = plan.area_produccion.nombre if plan.area_produccion_id else ""
+    copias = list(plan.versiones.order_by("version"))
+    actuales = list(plan.detalles.select_related("orden_produccion", "equipo"))
+
+    filas: dict[int, dict] = {}
+
+    def fila(orden_id: int, numero: str | None) -> dict:
+        if orden_id not in filas:
+            filas[orden_id] = {"orden_id": orden_id, "numero": numero, "equipo_id": None,
+                               "inicial": CERO, "final": CERO}
+        return filas[orden_id]
+
+    if copias:
+        for l in copias[0].lineas:
+            f = fila(l["orden_produccion"], l.get("numero"))
+            f["inicial"] += _dec(l.get("cantidad_programada")) or CERO
+            f["equipo_id"] = l.get("equipo")
+        for copia in copias[1:]:
+            for l in copia.lineas:
+                f = fila(l["orden_produccion"], l.get("numero"))
+                f["equipo_id"] = l.get("equipo") or f["equipo_id"]
+    for d in actuales:
+        f = fila(d.orden_produccion_id, d.orden_produccion.numero)
+        f["final"] = d.cantidad_programada
+        f["equipo_id"] = d.equipo_id
+        if not copias:
+            f["inicial"] = d.cantidad_programada
+
+    cierre = {l["orden_produccion"]: l for l in (plan.evaluacion_cierre or {}).get("lineas", [])}
+    ratios = {i: indice[i].ratio_kg if i in indice else None for i in filas}
+    if plan.fecha_inicio and plan.area_produccion_id:
+        inicio, fin = ventana_semana(plan.fecha_inicio)
+        procesado = kg_procesados(list(filas), area, inicio, fin, ratios)
+    else:
+        procesado = {i: CERO for i in filas}
+    for orden_id, l in cierre.items():
+        if orden_id in procesado and l.get("kg_procesados") is not None:
+            procesado[orden_id] = _dec(l["kg_procesados"]) or CERO
+
+    habilitado: dict[int, Decimal] = {}
+    for h in HabilitacionJornada.objects.filter(plan_produccion=plan).values("orden_produccion_id", "kg_habilitados"):
+        habilitado[h["orden_produccion_id"]] = habilitado.get(h["orden_produccion_id"], CERO) + h["kg_habilitados"]
+
+    equipos = {e.id: e for e in Equipo.objects.filter(id__in={f["equipo_id"] for f in filas.values() if f["equipo_id"]})}
+    salida = []
+    for f in filas.values():
+        ctx = indice.get(f["orden_id"])
+        hecho = procesado.get(f["orden_id"], CERO)
+        base = ctx.json_basico() if ctx else {
+            "orden_produccion": {"id": f["orden_id"], "numero": f["numero"], "estado": None},
+            "pedido": None, "producto": None,
+        }
+        salida.append({
+            "equipo": _equipo_json(equipos.get(f["equipo_id"])),
+            "orden_produccion": base["orden_produccion"],
+            "pedido": base["pedido"],
+            "producto": base["producto"],
+            "kg_inicial": _q(f["inicial"]),
+            "kg_final": _q(f["final"]),
+            "kg_procesados": _q(hecho),
+            "kg_pendiente": _q(max(f["final"] - hecho, CERO)),
+            "kg_habilitados": _q(habilitado.get(f["orden_id"], CERO)),
+            "kg_saldo_area": _q(ctx.saldo_area(area)) if ctx else None,
+            "retirado_del_plan": f["final"] == CERO and f["inicial"] > CERO,
+        })
+    salida.sort(key=lambda x: ((x["equipo"] or {}).get("codigo") or "zz", x["orden_produccion"]["numero"] or ""))
+
+    inicial = sum((_dec(x["kg_inicial"]) for x in salida), CERO)
+    final = sum((_dec(x["kg_final"]) for x in salida), CERO)
+    hecho_total = sum((_dec(x["kg_procesados"]) for x in salida), CERO)
+    hecho_plan = sum((min(_dec(x["kg_procesados"]), _dec(x["kg_final"])) for x in salida), CERO)
+    return {
+        "cronograma": cronograma_json(plan, ahora),
+        "versiones": len(copias) + 1,
+        "resumen": {
+            "kg_plan_inicial": _q(inicial),
+            "kg_plan_final": _q(final),
+            "kg_procesados": _q(hecho_total),
+            "kg_saldo": _q(sum((_dec(x["kg_pendiente"]) for x in salida), CERO)),
+            "kg_habilitados": _q(sum((_dec(x["kg_habilitados"]) for x in salida), CERO)),
+            "cumplimiento": _pct(hecho_plan, final),
+        },
+        "filas": salida,
+        "cierre": {
+            "cerrado_en": plan.cerrado_en.isoformat() if plan.cerrado_en else None,
+            "cerrado_por": (plan.cerrado_por.get_full_name() or plan.cerrado_por.username) if plan.cerrado_por else None,
+            "siguiente": next(({"id": p.id, "numero": p.numero} for p in
+                               plan.siguientes.exclude(estado=PlanProduccion.Estado.CANCELADO)), None),
+        },
+    }

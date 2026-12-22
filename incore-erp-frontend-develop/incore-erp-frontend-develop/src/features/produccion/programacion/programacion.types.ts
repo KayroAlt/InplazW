@@ -1,0 +1,331 @@
+/** Tipos de la API /produccion/cronogramas/ (módulo Programación). */
+
+export type EstadoCronograma = "borrador" | "publicado" | "cerrado" | "cancelado";
+export type EstadoVisual = "borrador" | "vigente" | "publicado_futuro" | "pendiente_cierre" | "cerrado" | "cancelado";
+
+export interface Maquina {
+  id: number;
+  codigo: string;
+  nombre: string;
+  estado: string;
+}
+
+export interface AreaConMaquinas {
+  id: number;
+  nombre: string;
+  maquinas: Maquina[];
+}
+
+export interface AreasResponse {
+  areas: AreaConMaquinas[];
+  jornada_operativa: string;
+  puede_programar: boolean;
+}
+
+export interface Cronograma {
+  id: number;
+  numero: number | null;
+  area: { id: number; nombre: string } | null;
+  fecha_inicio: string | null;
+  fecha_fin: string | null;
+  semana_iso: number | null;
+  corte_inicio: string | null;
+  corte_fin: string | null;
+  version: number;
+  estado: EstadoCronograma;
+  estado_visual: EstadoVisual;
+  estado_visual_label: string;
+  observaciones: string;
+  motivo_ultimo_cambio: string;
+  origen: { id: number; numero: number | null } | null;
+  creado_por: string | null;
+  publicado_por: string | null;
+  publicado_en: string | null;
+  cerrado_por: string | null;
+  cerrado_en: string | null;
+  puede_cerrar: boolean;
+  puede_reprogramar: boolean;
+  puede_editar: boolean;
+}
+
+export interface CronogramaListado extends Cronograma {
+  ids: number;
+  kg_plan: string;
+}
+
+export interface PedidoRef {
+  id: number;
+  numero: string;
+  cliente: string;
+  fecha_entrega: string | null;
+}
+
+export interface ProductoRef {
+  detalle_id: number | null;
+  nombre: string | null;
+  medida: string;
+  material: string;
+  unidad: string | null;
+}
+
+/** Avance de una etapa de la ruta del ID, en kg. */
+export interface FaseKg {
+  etapa: string;
+  objetivo_kg: string | null;
+  hecho_kg: string | null;
+  pendiente_kg: string | null;
+  avance: number;
+  estado: string;
+}
+
+export interface IdBasico {
+  orden_produccion: { id: number; numero: string; estado: string | null };
+  pedido: PedidoRef | null;
+  producto: ProductoRef | null;
+  avance_id: number | null;
+  importe_bs: string | null;
+  kg_objetivo: string | null;
+  sin_kg_objetivo: boolean;
+  /** "comercial": el ID aún no tiene ruta de producción; se usa la prevista por tipo de producto. */
+  ruta_origen?: "orden" | "comercial";
+  /** Cantidad del ID en su unidad comercial. */
+  objetivo?: string | null;
+  ruta?: string[];
+  fases?: FaseKg[];
+  /** Producto terminado aceptado (kg). */
+  kg_pt?: string | null;
+}
+
+export interface LineaTablero extends IdBasico {
+  linea_id: number;
+  posicion: number;
+  fecha_programada: string | null;
+  equipo: Maquina | null;
+  kg_plan: string;
+  kg_procesados: string;
+  kg_saldo: string;
+  avance_plan: number | null;
+  observaciones: string;
+  fuera_de_cartera: boolean;
+}
+
+export interface Totales {
+  ids: number;
+  kg_plan: string;
+  kg_procesados: string;
+  kg_saldo: string;
+  cumplimiento: number | null;
+  monto_bs: string;
+  monto_parcial: boolean;
+}
+
+export interface ResumenTablero extends Totales {
+  ids_pendientes_area?: number;
+  kg_objetivo_cartera?: string;
+  kg_pendientes_area?: string;
+  kg_libres?: string;
+}
+
+export interface GrupoMaquina {
+  equipo: Maquina | null;
+  lineas: LineaTablero[];
+  totales: Totales;
+}
+
+export interface Tablero {
+  cronograma: Cronograma;
+  resumen: ResumenTablero;
+  maquinas: GrupoMaquina[];
+  totales: Totales;
+}
+
+export interface TableroIntegral {
+  semana: { fecha_inicio: string; fecha_fin: string; semana_iso: number };
+  resumen: Totales;
+  areas: Tablero[];
+}
+
+export interface IdPendiente extends IdBasico {
+  kg_hechos_area: string | null;
+  kg_saldo_area: string | null;
+  kg_reservado_otros: string;
+  kg_libre: string | null;
+  en_cronograma: boolean;
+  ruta: string[];
+}
+
+export interface VersionLinea {
+  orden_produccion: number;
+  numero: string;
+  equipo: number | null;
+  equipo_codigo: string | null;
+  cantidad_programada: string;
+  fecha_programada: string | null;
+  posicion: number;
+}
+
+export interface VersionCronograma {
+  version: number;
+  motivo: string;
+  usuario: string | null;
+  fecha: string;
+  fecha_inicio: string | null;
+  fecha_fin: string | null;
+  lineas: VersionLinea[];
+}
+
+/** Línea que se envía al backend al guardar. */
+export interface LineaInput {
+  orden_produccion: number;
+  equipo: number;
+  cantidad_programada: string;
+  fecha_programada?: string | null;
+  posicion?: number;
+  observaciones?: string;
+}
+
+export interface ErrorProgramacion {
+  detail?: string;
+  campo?: string;
+}
+
+/* ------------------------------------------------------------ Documento */
+
+export interface LineaDocumento {
+  posicion: number | null;
+  fecha_programada: string | null;
+  orden_produccion: IdBasico["orden_produccion"];
+  pedido: PedidoRef | null;
+  producto: ProductoRef | null;
+  kg_plan: string | null;
+  kg_procesados: string | null;
+  kg_saldo: string | null;
+}
+
+export interface TotalesDocumento {
+  kg_plan: string | null;
+  kg_procesados: string | null;
+  kg_saldo: string | null;
+}
+
+export interface DocumentoCronograma {
+  cronograma: Cronograma;
+  version: number;
+  historico: boolean;
+  estado_label: string;
+  motivo: string;
+  sustituido_en?: string;
+  sustituido_por?: string | null;
+  maquinas: Array<{ equipo: Maquina | null; lineas: LineaDocumento[]; totales: TotalesDocumento }>;
+  totales: TotalesDocumento;
+}
+
+/* ------------------------------------------------------------ Evaluación */
+
+export interface FilaEvaluacion {
+  equipo: Maquina | null;
+  orden_produccion: IdBasico["orden_produccion"];
+  pedido: PedidoRef | null;
+  producto: ProductoRef | null;
+  kg_inicial: string;
+  kg_final: string;
+  kg_procesados: string;
+  kg_pendiente: string;
+  kg_habilitados: string;
+  kg_saldo_area: string | null;
+  retirado_del_plan: boolean;
+}
+
+export interface EvaluacionCronograma {
+  cronograma: Cronograma;
+  versiones: number;
+  resumen: {
+    kg_plan_inicial: string;
+    kg_plan_final: string;
+    kg_procesados: string;
+    kg_saldo: string;
+    kg_habilitados: string;
+    cumplimiento: number | null;
+  };
+  filas: FilaEvaluacion[];
+  cierre: {
+    cerrado_en: string | null;
+    cerrado_por: string | null;
+    siguiente: { id: number; numero: number | null } | null;
+  };
+}
+
+/* ------------------------------------------------------------ Cola de trabajo */
+
+export type EstadoHabilitacion =
+  | "habilitado" | "futuro" | "parcial" | "completado" | "retirado" | "sustituido" | "liberado_cierre";
+
+export interface JornadaCola {
+  fecha: string;
+  etiqueta: string;
+  hoy: boolean;
+  pasada: boolean;
+}
+
+export interface CandidatoCola {
+  linea_id: number;
+  equipo: Maquina | null;
+  orden_produccion: IdBasico["orden_produccion"];
+  pedido: PedidoRef | null;
+  producto: ProductoRef | null;
+  kg_plan: string;
+  kg_procesados: string;
+  kg_en_cola: string;
+  kg_habilitable: string;
+}
+
+export interface TrabajoCola {
+  id: number;
+  referencia: string;
+  jornada: string;
+  version: number;
+  equipo: Maquina | null;
+  orden_produccion: IdBasico["orden_produccion"];
+  pedido: PedidoRef | null;
+  producto: ProductoRef | null;
+  kg_habilitados: string;
+  kg_hechos: string;
+  kg_saldo: string;
+  estado: EstadoHabilitacion;
+  estado_label: string;
+  arrastre: boolean;
+  puede_retirar: boolean;
+  creado_por: string | null;
+  creado_en: string;
+  liberado_en: string | null;
+  motivo_liberacion: string;
+}
+
+export interface ColaTrabajo {
+  cronograma: Cronograma;
+  version_consultada: number;
+  historico: boolean;
+  jornada: string;
+  jornada_etiqueta: string;
+  jornadas: JornadaCola[];
+  maquinas: Array<{ equipo: Maquina; dias: Record<string, string>; total: string }>;
+  equipo_filtrado: number | null;
+  puede_habilitar: boolean;
+  motivo_bloqueo: string | null;
+  candidatos: CandidatoCola[];
+  trabajos: TrabajoCola[];
+  resumen: {
+    kg_habilitados: string;
+    kg_hechos: string;
+    kg_saldo: string;
+    kg_arrastre: string;
+    kg_habilitable: string;
+  };
+  mensaje?: string;
+}
+
+export type ColaParams = {
+  jornada?: string;
+  equipo?: number;
+  version?: number;
+};

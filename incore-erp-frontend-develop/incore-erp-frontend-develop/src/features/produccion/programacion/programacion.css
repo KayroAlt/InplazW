@@ -1,0 +1,1006 @@
+/*
+ * Programación de producción — prototipo INCORE V0.52-T.1.
+ * Se usa junto con ../pedidos-ids/pedidos-ids.css (variables, botones, tablas).
+ * Todo queda bajo `.prg`.
+ */
+
+.prg {
+  --prg-tab-bg: #dfe6ef;
+  --prg-tab-text: #2a3c55;
+  --prg-board-bg: #ffffff;
+  --prg-panel-head: #e8eff8;
+  --prg-info-bg: #eef2f6;
+  --prg-info-border: #dbe3ec;
+  --prg-group-bg: #e3ebf4;
+  --prg-total-bg: #eef2f7;
+  --prg-week-now-bg: #dcf1e4;
+  --prg-week-now-border: #2f9e5f;
+  --prg-week-sel-bg: #dbe8f7;
+  --prg-week-sel-border: #2f6db5;
+  --prg-chip-pub: #e4f4ea;
+  --prg-chip-pub-text: #1d6b3c;
+  --prg-chip-draft: #fff3d6;
+  --prg-chip-draft-text: #8a5a00;
+  --prg-chip-close: #fde4e7;
+  --prg-chip-close-text: #a3202d;
+  --prg-chip-closed: #e9edf2;
+  --prg-chip-closed-text: #4f5d6e;
+  --prg-edit-bg: #fffaf0;
+}
+
+.dark .prg {
+  --prg-tab-bg: color-mix(in srgb, var(--card) 80%, white 20%);
+  --prg-tab-text: var(--foreground);
+  --prg-board-bg: var(--card);
+  --prg-panel-head: color-mix(in srgb, var(--card) 85%, #2f6db5 15%);
+  --prg-info-bg: color-mix(in srgb, var(--card) 90%, white 10%);
+  --prg-info-border: var(--border);
+  --prg-group-bg: color-mix(in srgb, var(--card) 85%, #2f6db5 15%);
+  --prg-total-bg: color-mix(in srgb, var(--card) 88%, white 12%);
+  --prg-week-now-bg: rgba(74, 222, 128, 0.12);
+  --prg-week-now-border: #4ade80;
+  --prg-week-sel-bg: rgba(94, 162, 239, 0.16);
+  --prg-week-sel-border: #5ea2ef;
+  --prg-chip-pub: rgba(74, 222, 128, 0.14);
+  --prg-chip-pub-text: #86efac;
+  --prg-chip-draft: rgba(251, 191, 36, 0.16);
+  --prg-chip-draft-text: #fcd34d;
+  --prg-chip-close: rgba(248, 113, 113, 0.16);
+  --prg-chip-close-text: #fca5a5;
+  --prg-chip-closed: rgba(148, 163, 184, 0.16);
+  --prg-chip-closed-text: #cbd5e1;
+  --prg-edit-bg: color-mix(in srgb, var(--card) 92%, #fbbf24 8%);
+}
+
+/* ------------------------------------------------------------ Pestañas */
+
+.prg-section-label {
+  margin: 4px 0 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+  color: var(--pid-muted-2);
+}
+
+.prg-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.prg-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 12px 9px;
+  border: 1px solid var(--pid-border);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: var(--prg-tab-bg);
+  color: var(--prg-tab-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.prg-tab svg {
+  width: 14px;
+  height: 14px;
+}
+
+.prg-tab.sel {
+  background: var(--prg-board-bg);
+  color: var(--pid-blue);
+  border-top: 3px solid var(--pid-btn-blue);
+  padding-top: 8px;
+}
+
+.prg-board {
+  background: var(--prg-board-bg);
+  border: 1px solid var(--pid-border);
+  border-radius: 0 0 12px 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.prg-top {
+  display: grid;
+  grid-template-columns: minmax(0, 46%) minmax(0, 54%);
+  gap: 14px;
+  align-items: start;
+}
+
+/* ------------------------------------------------------------ Calendario */
+
+.prg-cal {
+  border: 1px solid var(--pid-border-2);
+  border-radius: 8px;
+  padding: 8px 8px 6px;
+}
+
+.prg-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 6px;
+}
+
+.prg-cal-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.prg-cal-nav {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--pid-btn-border);
+  border-radius: 6px;
+  background: var(--pid-card);
+  color: var(--pid-text);
+  cursor: pointer;
+}
+
+.prg-cal-nav svg {
+  width: 13px;
+  height: 13px;
+}
+
+.prg-cal table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+}
+
+.prg-cal th {
+  padding: 4px 2px;
+  background: var(--pid-th-bg);
+  color: var(--pid-muted-2);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.prg-cal td {
+  padding: 0;
+  text-align: center;
+  border-bottom: 1px solid var(--pid-border-2);
+}
+
+.prg-week {
+  cursor: pointer;
+}
+
+.prg-week td {
+  height: 40px;
+}
+
+.prg-week:hover td {
+  background: var(--pid-row-hover);
+}
+
+.prg-week.now td {
+  background: var(--prg-week-now-bg);
+  border-top: 2px solid var(--prg-week-now-border);
+  border-bottom: 2px solid var(--prg-week-now-border);
+}
+
+.prg-week.now td:first-child {
+  border-left: 2px solid var(--prg-week-now-border);
+}
+
+.prg-week.now td:last-child {
+  border-right: 2px solid var(--prg-week-now-border);
+}
+
+.prg-week.sel td {
+  background: var(--prg-week-sel-bg);
+  border-top: 2px solid var(--prg-week-sel-border);
+  border-bottom: 2px solid var(--prg-week-sel-border);
+}
+
+.prg-week.sel td:first-child {
+  border-left: 2px solid var(--prg-week-sel-border);
+}
+
+.prg-week.sel td:last-child {
+  border-right: 2px solid var(--prg-week-sel-border);
+}
+
+.prg-weeknum {
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.prg-weeknum small {
+  display: block;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--prg-week-now-border);
+}
+
+.prg-day {
+  position: relative;
+}
+
+.prg-day.out {
+  color: var(--pid-muted);
+  opacity: 0.6;
+}
+
+.prg-day.today::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--pid-blue);
+}
+
+.prg-chip {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.prg-chip.pub { background: var(--prg-chip-pub); color: var(--prg-chip-pub-text); }
+.prg-chip.draft { background: var(--prg-chip-draft); color: var(--prg-chip-draft-text); }
+.prg-chip.close { background: var(--prg-chip-close); color: var(--prg-chip-close-text); }
+.prg-chip.closed { background: var(--prg-chip-closed); color: var(--prg-chip-closed-text); }
+.prg-chip.none { color: var(--pid-muted); font-weight: 500; }
+
+.prg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 2px 0;
+  font-size: 10.5px;
+  color: var(--pid-muted-2);
+}
+
+.prg-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.prg-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid var(--pid-border);
+}
+
+.prg-legend i.pub { background: var(--prg-chip-pub); }
+.prg-legend i.draft { background: var(--prg-chip-draft); }
+.prg-legend i.close { background: var(--prg-chip-close); }
+.prg-legend i.closed { background: var(--prg-chip-closed); }
+.prg-legend i.now { background: var(--prg-week-now-bg); border-color: var(--prg-week-now-border); }
+.prg-legend i.sel { background: var(--prg-week-sel-bg); border-color: var(--prg-week-sel-border); }
+
+/* ------------------------------------------------------------ Panel */
+
+.prg-panel-head {
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  background: var(--prg-panel-head);
+  border-left: 4px solid var(--pid-btn-blue);
+}
+
+.prg-panel-head small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--pid-muted-2);
+}
+
+.prg-panel-head h2 {
+  margin: 4px 0 2px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.prg-panel-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--pid-muted-2);
+}
+
+.prg-info {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.prg-info div {
+  padding: 7px 9px;
+  background: var(--prg-info-bg);
+  border: 1px solid var(--prg-info-border);
+  border-radius: 4px;
+}
+
+.prg-info small {
+  display: block;
+  font-size: 11px;
+  color: var(--pid-muted-2);
+}
+
+.prg-info b {
+  font-size: 12.5px;
+}
+
+.prg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.prg-row + .prg-row {
+  margin-top: 10px;
+}
+
+.prg-field-label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pid-muted-2);
+}
+
+.prg-select-full {
+  width: 100%;
+}
+
+.prg-btn-lg {
+  padding: 10px 14px !important;
+  font-size: 13px !important;
+}
+
+.pid-btn.sel {
+  background: var(--pid-btn-blue);
+  border-color: var(--pid-btn-blue);
+  color: #fff;
+}
+
+.pid-btn.danger {
+  color: var(--pid-red);
+}
+
+/* ------------------------------------------------------------ KPIs */
+
+.prg-kpi-title {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.prg-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.prg-kpi {
+  padding: 9px 11px;
+  border: 1px solid var(--pid-border);
+  border-left: 3px solid #c6d4e5;
+  border-radius: 6px;
+  background: var(--pid-card);
+}
+
+.dark .prg-kpi {
+  border-left-color: var(--pid-btn-blue);
+}
+
+.prg-kpi small {
+  display: block;
+  font-size: 12px;
+  color: var(--pid-muted-2);
+}
+
+.prg-kpi b {
+  display: block;
+  margin-top: 4px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------- Columnas */
+
+.prg-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.prg-cols.max {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.prg-card {
+  padding: 12px;
+}
+
+.prg-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.prg-card-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.prg-note {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--pid-muted-2);
+}
+
+/* ------------------------------------------------- Programa de trabajo */
+
+.prg-table {
+  min-width: 760px;
+}
+
+.prg-table td,
+.prg-table th {
+  text-align: right;
+}
+
+.prg-table td {
+  white-space: nowrap;
+}
+
+.prg-table td.prg-prod,
+.prg-table td.prg-idcell {
+  white-space: normal;
+}
+
+.prg-table td.left,
+.prg-table th.left {
+  text-align: left;
+}
+
+.prg-group > td {
+  background: var(--prg-group-bg) !important;
+  font-weight: 700;
+}
+
+.prg-group-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prg-group button.pid-link,
+.prg-group-name button.pid-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.prg-group-name small {
+  font-weight: 600;
+  color: var(--pid-muted-2);
+}
+
+.prg-assign {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--pid-btn-blue);
+  color: #fff;
+  cursor: pointer;
+}
+
+.prg-assign:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.prg-assign svg {
+  width: 13px;
+  height: 13px;
+}
+
+.prg-total > td {
+  background: var(--prg-total-bg) !important;
+  font-weight: 700;
+}
+
+.prg-idcell {
+  text-align: left;
+  font-size: 11px;
+  color: var(--pid-muted-2);
+  line-height: 1.35;
+}
+
+.prg-idcell b {
+  display: block;
+  color: var(--pid-blue);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.prg-idcell span {
+  white-space: nowrap;
+}
+
+.prg-prod {
+  text-align: left !important;
+  max-width: 260px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--pid-muted-2);
+}
+
+.prg-prod b {
+  display: block;
+  font-size: 12px;
+  color: var(--pid-text-2);
+}
+
+.prg-good {
+  color: var(--pid-green);
+}
+
+.prg-av {
+  min-width: 96px;
+  text-align: left !important;
+}
+
+.prg-av small {
+  display: block;
+  font-size: 10px;
+  color: var(--pid-muted-2);
+}
+
+.prg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.prg-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--pid-btn-border);
+  border-radius: 6px;
+  background: var(--pid-card);
+  color: var(--pid-btn-text);
+  cursor: pointer;
+}
+
+.prg-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.prg-icon-btn.danger {
+  color: var(--pid-red);
+}
+
+.prg-icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.prg-edit-row > td {
+  background: var(--prg-edit-bg);
+}
+
+.prg-input-kg {
+  width: 84px;
+  min-height: 28px !important;
+  padding: 3px 6px !important;
+  font-size: 12px !important;
+  text-align: right;
+}
+
+.prg-input-sm {
+  min-height: 28px !important;
+  padding: 3px 6px !important;
+  font-size: 11.5px !important;
+}
+
+.prg-empty-machine td {
+  color: var(--pid-muted);
+  font-size: 11px;
+  text-align: left !important;
+  padding-left: 28px !important;
+}
+
+/* ------------------------------------------------------ ID pendientes */
+
+.prg-pend-search {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.prg-pend-scroll {
+  max-height: 640px;
+  overflow: auto;
+  border: 1px solid var(--pid-border-2);
+  border-radius: 6px;
+}
+
+.prg-pend {
+  min-width: 470px;
+  font-size: 11.5px;
+}
+
+.prg-pend .pid-number,
+.prg-pend .pid-number b {
+  white-space: nowrap;
+}
+
+.prg-pend td.prg-prod {
+  min-width: 150px;
+}
+
+.prg-pend td.num {
+  white-space: nowrap;
+}
+
+.prg-pend th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.prg-pend td {
+  vertical-align: top;
+  padding: 6px 5px;
+}
+
+.prg-pend .saldo {
+  text-align: right;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--pid-muted-2);
+  line-height: 1.35;
+}
+
+.prg-pend .saldo b {
+  display: block;
+  font-size: 12px;
+  color: var(--pid-text-2);
+}
+
+.prg-pend .in-plan > td {
+  opacity: 0.55;
+}
+
+.prg-mini-bar {
+  display: inline-block;
+  min-width: 46px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #b9d3f2 var(--pct, 0%), var(--pid-track) var(--pct, 0%));
+  color: var(--pid-text-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.prg-pend-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.prg-pend-foot .pid-select {
+  min-height: 34px;
+  padding: 5px 8px;
+}
+
+/* ------------------------------------------------------ Edición */
+
+.prg-edit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.prg-edit-bar label {
+  flex: 1;
+  min-width: 260px;
+}
+
+.prg-edit-bar .pid-input {
+  width: 100%;
+}
+
+.prg-banner-edit {
+  border-color: #f0d79a;
+  background: var(--prg-edit-bg);
+  color: var(--pid-badge-pend);
+}
+
+/* ------------------------------------------------------ Responsive */
+
+@media (max-width: 1200px) {
+  .prg-top,
+  .prg-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prg-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .prg-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .prg-tabs {
+    overflow-x: auto;
+  }
+
+  .prg-tab {
+    flex: none;
+  }
+}
+
+/* ------------------------------------------------------------ Ventanas (documento, avance, cola, evaluación) */
+
+.prg-modal-wide {
+  max-width: min(1180px, 96vw) !important;
+}
+
+.prg-modal-body {
+  max-height: min(72vh, 780px);
+}
+
+.prg.pid-modal h4 {
+  margin: 14px 0 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--pid-eyebrow, #3566a7);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.prg-doc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 2px solid var(--pid-btn-blue, #2f6db5);
+}
+
+.prg-doc-head small {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--pid-eyebrow, #3566a7);
+  text-transform: uppercase;
+}
+
+.prg-doc-head h3 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.prg-doc-ref {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--pid-muted-2);
+}
+
+.prg-doc-ref b {
+  font-size: 14px;
+  color: var(--pid-text);
+}
+
+.prg-doc-machine {
+  margin-top: 12px;
+}
+
+.prg-doc-machine h4 {
+  margin-top: 0 !important;
+}
+
+.prg-doc-total {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: var(--prg-total-bg);
+  font-size: 12.5px;
+}
+
+.prg-info.prg-info-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.prg-info.prg-info-3 small + small {
+  margin-top: 2px;
+}
+
+.prg-status-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.prg-kpis.prg-kpis-5 {
+  margin-bottom: 6px;
+}
+
+.prg-kpis.prg-kpis-5 > div {
+  padding: 9px 11px;
+  border: 1px solid var(--pid-border);
+  border-left: 3px solid #c6d4e5;
+  border-radius: 6px;
+  background: var(--pid-card);
+}
+
+.dark .prg-kpis.prg-kpis-5 > div {
+  border-left-color: var(--pid-btn-blue);
+}
+
+.prg-kpis.prg-kpis-5 small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--pid-muted-2);
+}
+
+.prg-kpis.prg-kpis-5 b {
+  display: block;
+  margin-top: 3px;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.prg-cola-cal td,
+.prg-cola-cal th {
+  text-align: center;
+}
+
+.prg-cola-cal .pid-btn.mini {
+  min-width: 58px;
+  justify-content: center;
+}
+
+.prg-hoy {
+  color: var(--pid-btn-blue, #2f6db5) !important;
+}
+
+.dark .prg-hoy {
+  color: #8fb8ee !important;
+}
+
+.prg-cola-bottom {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.prg-arrastre > td {
+  background: var(--prg-edit-bg);
+}
+
+.prg-bar-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.prg-bar-btn:hover .pid-track {
+  outline: 2px solid var(--pid-btn-blue, #2f6db5);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------ Arrastrar y soltar */
+
+.prg-grip {
+  display: inline-flex;
+  margin-right: 2px;
+  color: var(--pid-muted-2);
+  cursor: grab;
+  vertical-align: middle;
+}
+
+.prg-grip svg,
+.prg-grip-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--pid-muted-2);
+  flex: 0 0 auto;
+}
+
+.prg-draggable {
+  cursor: grab;
+}
+
+.prg-draggable:active {
+  cursor: grabbing;
+}
+
+.prg-drop-over > td {
+  background: var(--prg-week-sel-bg) !important;
+  box-shadow: inset 0 0 0 1px var(--prg-week-sel-border);
+}
+
+.prg-drop-empty > td {
+  padding: 10px !important;
+  border: 1px dashed var(--prg-info-border);
+  color: var(--pid-muted-2);
+  font-size: 12px;
+  text-align: center !important;
+}
+
+@media (max-width: 900px) {
+  .prg-info.prg-info-3,
+  .prg-kpis.prg-kpis-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
