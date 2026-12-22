@@ -68,7 +68,7 @@ def revisar_orden_produccion_comercial(
 ):
     """Registra la aceptación o rechazo comercial de una OT individual."""
     orden = (
-        OrdenProduccion.objects.select_for_update()
+        OrdenProduccion.objects.select_for_update(of=("self",))
         .select_related("pedido_detalle__pedido")
         .get(id=orden_produccion_id)
     )

@@ -5,7 +5,7 @@ from importlib import import_module
 
 from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.db import connection
 from django.test import TestCase
 from django.utils import timezone
@@ -322,6 +322,23 @@ class EjecucionTests(EjecucionBase):
         self.assertEqual((data["paso"], data["ruta"]), ("crear_ruta", ["Extrusión", "Confección"]))
         self.assertIn("pendiente de revisión comercial", data["bloqueo"])
         self.assertEqual(self.api.get(f"{API}ejecucion/999999/").status_code, 404)
+
+    def test_revision_comercial_por_api_desbloquea_el_inicio(self):
+        OrdenProduccion.objects.filter(pk=self.orden.pk).update(estado_revision_comercial="pendiente")
+        self.crear_ruta()
+        self.api.post(f"{API}ordenes-produccion/{self.orden.id}/aprobar_jefe/")
+        operacion = self.operaciones()[0]
+        self.assertEqual(self.accion(operacion, "iniciar").status_code, 400)
+
+        url = f"{API}ordenes-produccion/{self.orden.id}/revisar-comercialmente/"
+        self.assertEqual(self.op.post(url, {"decision": "aceptar"}, format="json").status_code, 403)
+        self.otro.user_permissions.add(Permission.objects.get(codename="approve_pedido_comercial"))
+        comercial = self.cliente(get_user_model().objects.get(pk=self.otro.pk))
+        self.assertEqual(comercial.post(url, {"decision": "rechazar"}, format="json").status_code, 400)
+        r = comercial.post(url, {"decision": "aceptar"}, format="json")
+        self.assertEqual((r.status_code, r.data["estado_revision_comercial"]), (200, "aceptada"))
+        self.assertEqual(comercial.post(url, {"decision": "aceptar"}, format="json").status_code, 400)
+        self.assertEqual(self.accion(operacion, "iniciar").status_code, 200)
 
     def test_avisa_si_la_maquina_programada_es_otra(self):
         self.crear_ruta()
