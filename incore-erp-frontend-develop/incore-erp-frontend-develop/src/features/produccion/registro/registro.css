@@ -1,0 +1,195 @@
+/* Registro por área. Usa las variables de ../pedidos-ids y ../programacion. */
+
+.reg-cuerpo {
+  padding: 12px;
+  border: 1px solid var(--pid-border);
+  border-radius: 0 0 8px 8px;
+  background: var(--prg-board-bg);
+}
+
+.reg-trabajos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.reg-trabajo {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--pid-border);
+  border-radius: 8px;
+  background: var(--pid-card);
+  color: var(--pid-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reg-trabajo.sel {
+  border-color: var(--pid-btn-blue);
+  box-shadow: 0 0 0 1px var(--pid-btn-blue);
+}
+
+.reg-trabajo strong {
+  font-size: 17px;
+}
+
+.reg-trabajo small {
+  font-size: 12px;
+  color: var(--pid-muted-2);
+}
+
+.reg-linea {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.reg-barra {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--pid-track);
+}
+
+.reg-barra i {
+  display: block;
+  height: 100%;
+  background: var(--pid-green);
+}
+
+.reg-hoja {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.reg-datos,
+.reg-totales {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 0 0 8px;
+}
+
+.reg-datos dt,
+.reg-totales dt {
+  font-size: 11.5px;
+  color: var(--pid-muted-2);
+}
+
+.reg-datos dd,
+.reg-totales dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.reg-totales {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--prg-info-bg);
+}
+
+.reg-totales dd {
+  font-size: 16px;
+}
+
+.reg-form {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--prg-info-bg);
+}
+
+.reg-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  align-items: end;
+  gap: 10px;
+}
+
+.reg-campos .ancho {
+  grid-column: span 2;
+}
+
+.reg-form .eje-campo .pid-input {
+  min-height: 42px;
+  font-size: 16px;
+}
+
+/* .pid-modal .pid-input es angosto y alineado a la derecha; aquí son textos. */
+.pid-modal .reg-form .eje-campo .pid-input {
+  width: 100%;
+  text-align: left;
+}
+
+.eje-campo .reg-maquina {
+  max-width: 280px;
+  margin-bottom: 10px;
+}
+
+.reg-neto small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pid-muted-2);
+}
+
+.reg-neto output {
+  display: block;
+  min-height: 42px;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 42px;
+  color: var(--pid-green);
+}
+
+.reg-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.reg-pie .pid-btn {
+  min-height: 42px;
+  padding-inline: 20px;
+}
+
+.reg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  font-size: 14px;
+}
+
+.reg-check input {
+  width: 18px;
+  height: 18px;
+}
+
+.reg-anulada td {
+  color: var(--pid-muted-2);
+  text-decoration: line-through;
+}
+
+.reg-anulada td.reg-notas {
+  text-decoration: none;
+}
+
+.prg-table td.reg-notas {
+  white-space: normal;
+}
+
+.reg-paradas {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

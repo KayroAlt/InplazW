@@ -16,6 +16,8 @@ export interface Operacion {
   equipo: Maquina;
   /** Máquina del cronograma publicado, solo si es distinta de la asignada. */
   maquina_programada: Maquina | null;
+  /** Tiene una parada abierta en Registro por área. */
+  detenida: boolean;
   iniciada_en: string | null;
   finalizada_en: string | null;
   /** Motivo escrito al finalizar; obligatorio si faltan kg para el objetivo. */

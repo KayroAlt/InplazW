@@ -1,0 +1,189 @@
+"""Pruebas del Registro por área: bobinas, paquetes, insumos de impresión, paradas y anulación."""
+from datetime import datetime
+from decimal import Decimal
+from unittest.mock import patch
+
+from apps.produccion.models import (
+    BobinaProduccion, LoteProduccion, MermaProduccion, ParametrosFlexografiaOT, ProduccionOperacion, RegistroPieza,
+    ResultadoProduccion,
+)
+from apps.produccion.services import programacion_service as prog
+from apps.produccion.services import registro_service as svc
+from apps.produccion.test_ejecucion import API, EjecucionBase
+
+
+class RegistroBase(EjecucionBase):
+    def setUp(self):
+        super().setUp()
+        self.extrusion, self.confeccion = self.en_proceso()
+
+    def hoja(self, operacion):
+        r = self.op.get(f"{API}registro/{operacion.id}/")
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.data
+
+    def enviar(self, operacion, ruta, datos=None, cliente=None):
+        return (cliente or self.op).post(f"{API}registro/{operacion.id}/{ruta}/", datos or {}, format="json")
+
+    def pieza(self, operacion, bruto, codigo=201, **datos):
+        r = self.enviar(operacion, "piezas", {"peso_bruto": str(bruto), "operadores": "Ana", **datos})
+        self.assertEqual(r.status_code, codigo, r.data)
+        return r.data
+
+    def abrir_confeccion(self, kg):
+        self.pasar(self.extrusion, kg)
+        self.assertEqual(self.accion(self.confeccion, "iniciar").status_code, 200)
+
+
+class ExtrusionTests(RegistroBase):
+    def test_calcula_el_neto_y_mueve_el_avance(self):
+        r = self.pieza(self.extrusion, "51.7", peso_cono="1.1", peso_forro="0.6", scrap_kg="2.5", scrap_motivo="Arranque",
+                       etiquetado=True)
+        self.assertEqual(r["mensaje"], "OT-1-1-001: 50.00 kg netos registrados.")
+        self.assertEqual((ResultadoProduccion.objects.get().cantidad, BobinaProduccion.objects.get().peso), (50, 50))
+        hoja = self.hoja(self.extrusion)
+        self.assertEqual((hoja["totales"]["kg_neto"], hoja["totales"]["kg_scrap"], hoja["totales"]["kg_diferencia"]),
+                         ("50.00", "2.50", None))
+        self.assertEqual(hoja["fase"]["avance"], 25.0)
+        self.assertEqual((hoja["piezas"][0]["numero"], hoja["piezas"][0]["scrap_motivo"], hoja["piezas"][0]["etiquetado"]),
+                         (1, "Arranque", True))
+        self.assertEqual((hoja["sugerido"]["operadores"], hoja["sugerido"]["peso_cono"]), ("Ana", "1.100"))
+
+    def test_rechaza_datos_invalidos_sin_dejar_restos(self):
+        self.pieza(self.extrusion, "1.7", 400, peso_cono="1.1", peso_forro="0.6")
+        self.pieza(self.extrusion, "50", 400, conforme=False)
+        self.pieza(self.extrusion, "50", 400, operadores=" ")
+        self.pieza(self.extrusion, "-1", 400)
+        self.assertEqual(self.enviar(self.extrusion, "bobinas", {"bobina": "1", "unidades": 5, "operadores": "A", "scrap_kg": "1"}).status_code, 400)
+        self.assertEqual(self.enviar(self.extrusion, "insumos", {"camara": 1, "color": "Azul"}).status_code, 400)
+        self.assertEqual((MermaProduccion.objects.count(), LoteProduccion.objects.count()), (0, 0))
+
+    def test_no_conforme_no_se_puede_entregar(self):
+        self.pieza(self.extrusion, 30)
+        self.pieza(self.extrusion, 20, conforme=False, defecto="Líneas")
+        hoja = self.hoja(self.extrusion)
+        self.assertEqual((hoja["totales"]["kg_neto"], hoja["totales"]["kg_no_conforme"], hoja["totales"]["kg_scrap"]),
+                         ("50.00", "20.00", "0.00"))
+        self.assertEqual(hoja["operacion"]["wip"]["por_entregar"], "30.00")
+
+    def test_anular_quita_la_pieza_y_no_repite_el_numero(self):
+        self.pieza(self.extrusion, 30)
+        b = self.pieza(self.extrusion, 300, scrap_kg="3", conforme=False, defecto="x")["id"]
+        self.assertEqual(self.enviar(self.extrusion, f"piezas/{b}/anular").status_code, 400)
+        self.assertEqual(self.enviar(self.extrusion, f"piezas/{b}/anular", {"motivo": "Error al pesar"}).status_code, 200)
+        self.assertEqual(self.enviar(self.extrusion, f"piezas/{b}/anular", {"motivo": "x"}).status_code, 400)
+        self.assertEqual((ResultadoProduccion.objects.count(), LoteProduccion.objects.count(), BobinaProduccion.objects.count(),
+                          MermaProduccion.objects.count()), (1, 1, 1, 0))
+        self.extrusion.refresh_from_db()
+        self.assertEqual(self.extrusion.cantidad_producida, 30)
+        self.pieza(self.extrusion, 25)
+        self.assertEqual([(p["numero"], p["anulada"], p["peso_neto"]) for p in self.hoja(self.extrusion)["piezas"]],
+                         [(3, False, "25.00"), (2, True, "300.00"), (1, False, "30.00")])
+
+    def test_no_se_anula_lo_ya_entregado(self):
+        a = self.pieza(self.extrusion, 30)["id"]
+        self.pieza(self.extrusion, 20)
+        self.pasar(self.extrusion, 40)
+        r = self.enviar(self.extrusion, f"piezas/{a}/anular", {"motivo": "x"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Solo quedan 10.00 kg", r.data["mensaje"])
+        self.assertEqual(RegistroPieza.objects.filter(anulada_en__isnull=True).count(), 2)
+
+    def test_la_parada_bloquea_registrar_y_finalizar(self):
+        self.pieza(self.extrusion, 30)
+        self.assertEqual(self.enviar(self.extrusion, "reanudar").status_code, 400)
+        self.assertEqual(self.enviar(self.extrusion, "detener").status_code, 400)
+        self.assertEqual(self.enviar(self.extrusion, "detener", {"motivo": "Cambio de malla"}).status_code, 201)
+        self.assertEqual(self.enviar(self.extrusion, "detener", {"motivo": "x"}).status_code, 400)
+        self.assertTrue(self.hoja(self.extrusion)["operacion"]["detenida"])
+        self.pieza(self.extrusion, 30, 400)
+        r = self.accion(self.extrusion, "finalizar", {"motivo": "x"})
+        self.assertEqual((r.status_code, "detenida" in r.data["mensaje"]), (400, True))
+        self.assertEqual(self.enviar(self.extrusion, "reanudar").status_code, 200)
+        self.assertIsNotNone(self.hoja(self.extrusion)["paradas"][0]["minutos"])
+        self.finalizar(self.extrusion)
+
+    def test_permisos_y_etapas(self):
+        otro = self.cliente(self.otro)
+        self.assertEqual(otro.get(f"{API}registro/{self.extrusion.id}/").status_code, 200)
+        self.assertEqual(self.enviar(self.extrusion, "piezas", {"peso_bruto": "1", "operadores": "A"}, otro).status_code, 403)
+        self.assertEqual(self.op.get(f"{API}registro/999999/").status_code, 404)
+        self.assertEqual(self.enviar(self.confeccion, "piezas", {"peso_bruto": "1", "operadores": "A", "unidades": 5}).status_code, 400)
+
+    def test_las_horas_cruzan_la_medianoche(self):
+        ahora = datetime(2026, 12, 22, 0, 10, tzinfo=prog.ZONA_OPERATIVA)
+        with patch.object(svc.timezone, "now", return_value=ahora):
+            self.pieza(self.extrusion, 30, hora_inicio="22:40", hora_fin="23:50")
+            self.pieza(self.extrusion, 30, hora_inicio="23:50", hora_fin="00:12")
+        a, b = RegistroPieza.objects.order_by("id")
+        local = [h.astimezone(prog.ZONA_OPERATIVA).strftime("%d %H:%M") for h in (a.hora_inicio, a.hora_fin, b.hora_inicio, b.hora_fin)]
+        self.assertEqual(local, ["21 22:40", "21 23:50", "21 23:50", "22 00:12"])
+        self.assertEqual((a.turno, svc.turno_de(ahora.replace(hour=7))), ("nocturno", "diurno"))
+
+
+class ConfeccionTests(RegistroBase):
+    def test_bobinas_y_paquetes_son_listas_aparte(self):
+        self.pieza(self.extrusion, 60)
+        self.pieza(self.extrusion, 40)
+        self.abrir_confeccion(100)
+        self.assertEqual(self.hoja(self.confeccion)["bobinas_disponibles"],
+                         [{"bobina": "1", "peso": "60.00", "usada": False}, {"bobina": "2", "peso": "40.00", "usada": False}])
+        datos = {"bobina": "1", "peso": "60", "unidades": 2900, "operadores": "Luis", "scrap_kg": "1.5", "scrap_motivo": "Troquel"}
+        bobina = self.enviar(self.confeccion, "bobinas", datos)
+        self.assertEqual(bobina.status_code, 201, bobina.data)
+        self.assertEqual(self.enviar(self.confeccion, "bobinas", {"bobina": "1", "unidades": 50, "operadores": "Luis"}).status_code, 201)
+        self.pieza(self.confeccion, 20, 400)
+        for _ in range(2):
+            self.pieza(self.confeccion, 20, unidades=1000)
+        hoja = self.hoja(self.confeccion)
+        t = hoja["totales"]
+        self.assertEqual((t["kg_entrada"], t["kg_neto"], t["kg_scrap"], t["kg_diferencia"]), ("60.00", "40.00", "1.50", "18.50"))
+        self.assertEqual((t["unidades"], t["unidades_confeccionadas"], hoja["fase"]["avance"]), (2000, 2950, 20.0))
+        self.assertEqual([b["usada"] for b in hoja["bobinas_disponibles"]], [True, False])
+        self.assertEqual(self.enviar(self.confeccion, f"bobinas/{bobina.data['id']}/anular", {"motivo": "x"}).status_code, 200)
+        t = self.hoja(self.confeccion)["totales"]
+        self.assertEqual((t["kg_scrap"], t["unidades_confeccionadas"], t["kg_diferencia"]), ("0.00", 50, None))
+
+    def test_vendido_por_kilo_cuenta_kg(self):
+        detalle = self.orden.pedido_detalle
+        detalle.venta_por = "kilo"
+        detalle.cantidad = 200
+        detalle.save()
+        self.pieza(self.extrusion, 60)
+        self.abrir_confeccion(60)
+        self.pieza(self.confeccion, 20)
+        self.pieza(self.confeccion, 20, unidades=1000)
+        self.assertEqual(set(self.confeccion.resultados_produccion.values_list("cantidad", "unidad_medida")), {(Decimal("20"), "kg")})
+        self.assertEqual(self.hoja(self.confeccion)["totales"]["unidades"], 1000)
+
+
+class FlexografiaTests(RegistroBase):
+    def setUp(self):
+        super().setUp()
+        # La segunda etapa pasa a ser impresión: basta para probar la hoja de Flexografía.
+        paso = self.confeccion.ruta_operacion.ruta_paso
+        paso.nombre = "Flexografía"
+        paso.save()
+        self.flexo = ProduccionOperacion.objects.get(id=self.confeccion.id)
+        self.pieza(self.extrusion, 40)
+        self.pasar(self.extrusion, 40)
+
+    def test_bobina_impresa_y_camaras(self):
+        ParametrosFlexografiaOT.objects.create(orden_produccion=self.orden, colores_impresion=["Azul", "Rojo"], metros_min=70)
+        self.assertEqual(self.accion(self.flexo, "iniciar").status_code, 200)
+        hoja = self.hoja(self.flexo)
+        self.assertEqual([(i["camara"], i["color"], i["guardada"]) for i in hoja["insumos"]], [(1, "Azul", False), (2, "Rojo", False)])
+        self.assertEqual(hoja["instrucciones"], [{"label": "Colores", "valor": "Azul, Rojo"}])
+        camara = {"camara": 1, "color": "Azul", "tinta_inicial": "7", "solvente_inicial": "8", "obturadores": 2}
+        self.assertEqual(self.enviar(self.flexo, "insumos", camara).status_code, 200)
+        self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "tinta_final": "7.1"}).status_code, 400)
+        self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "camara": 7}).status_code, 400)
+        self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "tinta_final": "4.5"}).status_code, 200)
+        self.assertEqual([(i["camara"], i["tinta_final"], i["guardada"]) for i in self.hoja(self.flexo)["insumos"]], [(1, "4.500", True)])
+
+        self.pieza(self.flexo, "39.2", peso_cono="1.7", bobina_entrada="1", peso_entrada="40", metros="1650", scrap_kg="1")
+        hoja = self.hoja(self.flexo)
+        t = hoja["totales"]
+        self.assertEqual((t["kg_entrada"], t["kg_neto"], t["kg_diferencia"], t["metros"]), ("40.00", "37.50", "1.50", "1650.00"))
+        self.assertTrue(hoja["bobinas_disponibles"][0]["usada"])
+        self.assertEqual(self.enviar(self.flexo, "bobinas", {"bobina": "1", "unidades": 5, "operadores": "A"}).status_code, 400)

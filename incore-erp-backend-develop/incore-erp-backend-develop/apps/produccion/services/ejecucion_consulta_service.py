@@ -46,6 +46,7 @@ def _ordenes(ids):
             "reaperturas__control_calidad",
             "entregas_emitidas",
             "entregas_recibidas",
+            "paradas",
             Prefetch(
                 "controles_calidad",
                 queryset=ControlCalidad.objects.filter(
@@ -162,6 +163,7 @@ def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio):
         "maquina_programada": (
             prog._equipo_json(programada) if programada and programada.id != operacion.equipo_id else None
         ),
+        "detenida": any(p.fin is None for p in operacion.paradas.all()),
         "iniciada_en": operacion.fecha_inicio_real,
         "finalizada_en": operacion.fecha_fin_real,
         "motivo_cierre": _motivo_cierre(operacion),

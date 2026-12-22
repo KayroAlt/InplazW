@@ -1,4 +1,4 @@
-import { Home, PanelsTopLeft, BriefcaseBusiness, Package, UserPlus2, PhoneCallIcon, ShoppingCart, Workflow, Factory, CalculatorIcon, HandCoins, ClipboardList, Tags, CalendarRange, ListOrdered, CirclePlay, BadgeCheck, Blend, ArrowRightLeft, MonitorPlay } from "lucide-react";
+import { Home, PanelsTopLeft, BriefcaseBusiness, Package, UserPlus2, PhoneCallIcon, ShoppingCart, Workflow, Factory, CalculatorIcon, HandCoins, ClipboardList, Tags, CalendarRange, ListOrdered, CirclePlay, BadgeCheck, Blend, ArrowRightLeft, MonitorPlay, NotebookPen } from "lucide-react";
 
 import type { SidebarItem } from "../../components/navigation";
 
@@ -106,6 +106,12 @@ export const navigationItems: NavigationItem[] = [
     label: "Ejecución",
     href: "/produccion/ejecucion",
     icon: <CirclePlay className="size-5" />,
+  },
+  {
+    id: "registro",
+    label: "Registro por área",
+    href: "/produccion/registro",
+    icon: <NotebookPen className="size-5" />,
   },
   {
     id: "wip",

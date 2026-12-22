@@ -1,6 +1,6 @@
 from django.db import models
 from django.db.models import Q
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.contrib.postgres.fields import ArrayField
 from django.utils import timezone
 from django.conf import settings
@@ -869,6 +869,143 @@ class MermaProduccion(models.Model):
     
     def __str__(self):
         return f"Merma {self.clasificacion} - {self.cantidad} {self.unidad_medida} - {self.produccion_operacion}"
+
+class RegistroAreaBase(models.Model):
+    """Lo común a cada renglón de la hoja de trabajo: quién, cuándo, scrap y anulación."""
+
+    operadores = models.CharField(max_length=200,)
+    hora_inicio = models.DateTimeField(null=True,blank=True,)
+    hora_fin = models.DateTimeField()
+    observaciones = models.TextField(blank=True,default="",)
+    created_at = models.DateTimeField(auto_now_add=True)
+    anulada_en = models.DateTimeField(null=True,blank=True,)
+    motivo_anulacion = models.CharField(max_length=300,blank=True,default="",)
+    scrap = models.OneToOneField("produccion.MermaProduccion",on_delete=models.PROTECT,related_name="+",null=True,blank=True,help_text="Scrap anotado en el mismo renglón")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="+",)
+    anulada_por = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="+",null=True,blank=True,)
+
+    class Meta:
+        abstract = True
+
+
+class RegistroPieza(RegistroAreaBase):
+    """
+    Una bobina (Extrusión, Flexografía) o un paquete (Confección) que sale de la etapa.
+
+    Guarda el pesaje; los kg que cuentan en avances, cola y WIP son los de `resultado`. Una pieza
+    anulada pierde ese resultado y conserva aquí lo que se había escrito.
+    """
+
+    class Turno(models.TextChoices):
+        DIURNO = "diurno", "Diurno"
+        NOCTURNO = "nocturno", "Nocturno"
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="piezas",)
+    resultado = models.OneToOneField("produccion.ResultadoProduccion",on_delete=models.PROTECT,related_name="pieza",null=True,blank=True,help_text="Vacío si la pieza se anuló")
+    no_conforme = models.OneToOneField("produccion.MermaProduccion",on_delete=models.PROTECT,related_name="+",null=True,blank=True,help_text="Merma que genera una pieza no conforme")
+    codigo = models.CharField(max_length=46,unique=True,)
+    numero = models.PositiveIntegerField(help_text="Número de bobina o paquete dentro de la etapa")
+    turno = models.CharField(max_length=10,choices=Turno.choices,)
+    peso_bruto = models.DecimalField(max_digits=12,decimal_places=3,)
+    peso_cono = models.DecimalField(max_digits=10,decimal_places=3,default=0,)
+    peso_forro = models.DecimalField(max_digits=10,decimal_places=3,default=0,)
+    peso_neto = models.DecimalField(max_digits=12,decimal_places=2,)
+    unidades = models.PositiveIntegerField(null=True,blank=True,)
+    etiquetado = models.BooleanField(default=False,)
+    conforme = models.BooleanField(default=True,)
+    defecto = models.CharField(max_length=200,blank=True,default="",)
+    # Flexografía: la bobina que entra a imprimirse.
+    bobina_entrada = models.CharField(max_length=30,blank=True,default="",)
+    peso_entrada = models.DecimalField(max_digits=12,decimal_places=3,null=True,blank=True,)
+    metros = models.DecimalField(max_digits=12,decimal_places=2,null=True,blank=True,)
+
+    class Meta:
+        db_table = "registro_pieza"
+        verbose_name = "Pieza registrada"
+        verbose_name_plural = "Piezas registradas"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"{self.codigo} - {self.peso_neto} kg"
+
+
+class BobinaConfeccionada(RegistroAreaBase):
+    """Bobina que se convirtió en bolsas. No equivale a un paquete: una bobina da para varios."""
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="bobinas_confeccionadas",)
+    bobina = models.CharField(max_length=30,)
+    peso = models.DecimalField(max_digits=12,decimal_places=3,null=True,blank=True,help_text="Vacío si es el saldo de una bobina ya pesada")
+    unidades = models.PositiveIntegerField(help_text="Bolsas confeccionadas con la bobina")
+
+    class Meta:
+        db_table = "bobina_confeccionada"
+        verbose_name = "Bobina confeccionada"
+        verbose_name_plural = "Bobinas confeccionadas"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"{self.produccion_operacion} - bobina {self.bobina}"
+
+
+class InsumoFlexografia(models.Model):
+    """Configuración e insumos de una cámara de impresión. No descuenta inventario."""
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="insumos_flexografia",)
+    camara = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(6)],)
+    color = models.CharField(max_length=50,)
+    lpi_bcm = models.CharField(max_length=30,blank=True,default="",)
+    viscosidad = models.CharField(max_length=30,blank=True,default="",)
+    tinta_tipo = models.CharField(max_length=30,blank=True,default="",)
+    tinta_estado = models.CharField(max_length=30,blank=True,default="",)
+    tinta_inicial = models.DecimalField(max_digits=10,decimal_places=3,null=True,blank=True,)
+    tinta_final = models.DecimalField(max_digits=10,decimal_places=3,null=True,blank=True,)
+    solvente_tipo = models.CharField(max_length=30,blank=True,default="",)
+    solvente_inicial = models.DecimalField(max_digits=10,decimal_places=3,null=True,blank=True,)
+    solvente_final = models.DecimalField(max_digits=10,decimal_places=3,null=True,blank=True,)
+    tesa_metros = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    raclas_metros = models.DecimalField(max_digits=10,decimal_places=2,null=True,blank=True,)
+    obturadores = models.PositiveIntegerField(null=True,blank=True,)
+    otros = models.CharField(max_length=200,blank=True,default="",)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="+",)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "insumo_flexografia"
+        verbose_name = "Insumo de flexografía"
+        verbose_name_plural = "Insumos de flexografía"
+        ordering = ["camara"]
+        constraints = [
+            models.UniqueConstraint(fields=["produccion_operacion", "camara"], name="uq_insumo_flexo_camara"),
+        ]
+
+    def __str__(self):
+        return f"{self.produccion_operacion} - cámara {self.camara}"
+
+
+class ParadaMaquina(models.Model):
+    """Tiempo que la máquina estuvo detenida durante una etapa. Sin `fin`, sigue detenida."""
+
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="paradas",)
+    motivo = models.CharField(max_length=300,)
+    inicio = models.DateTimeField(default=timezone.now,)
+    fin = models.DateTimeField(null=True,blank=True,)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="paradas_registradas",)
+    cerrada_por = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="paradas_cerradas",null=True,blank=True,)
+
+    class Meta:
+        db_table = "parada_maquina"
+        verbose_name = "Parada de máquina"
+        verbose_name_plural = "Paradas de máquina"
+        ordering = ["-inicio", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["produccion_operacion"], condition=Q(fin__isnull=True), name="uq_parada_abierta_por_etapa",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.produccion_operacion} - {self.motivo}"
+
 
 class TransferenciaProduccion(models.Model):
 
