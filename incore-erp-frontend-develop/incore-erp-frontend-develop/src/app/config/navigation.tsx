@@ -1,4 +1,4 @@
-import { Home, PanelsTopLeft, BriefcaseBusiness, Package, UserPlus2, PhoneCallIcon, ShoppingCart, Workflow, Factory, CalculatorIcon, HandCoins, ClipboardList, Tags, CalendarRange } from "lucide-react";
+import { Home, PanelsTopLeft, BriefcaseBusiness, Package, UserPlus2, PhoneCallIcon, ShoppingCart, Workflow, Factory, CalculatorIcon, HandCoins, ClipboardList, Tags, CalendarRange, ListOrdered } from "lucide-react";
 
 import type { SidebarItem } from "../../components/navigation";
 
@@ -76,6 +76,12 @@ export const navigationItems: NavigationItem[] = [
     label: "Programación",
     href: "/produccion/programacion",
     icon: <CalendarRange className="size-5" />,
+  },
+  {
+    id: "cola-produccion",
+    label: "Cola de producción",
+    href: "/produccion/cola",
+    icon: <ListOrdered className="size-5" />,
   },
   {
     id: "revision-tecnica",

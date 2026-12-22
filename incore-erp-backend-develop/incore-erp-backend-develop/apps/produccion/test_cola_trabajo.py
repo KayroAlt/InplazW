@@ -168,6 +168,66 @@ class ColaTrabajoTests(ColaBase):
                                      {"habilitacion": h.id, "motivo": "x"}, format="json")
             self.assertEqual(otra_vez.status_code, 400)
 
+    def reordenar(self, jornada, equipo, ids, cliente=None):
+        return (cliente or self.api).post(f"{URL}{self.plan_id}/reordenar-cola/", {
+            "jornada": jornada.isoformat(), "equipo": equipo.id, "habilitaciones": ids,
+        }, format="json")
+
+    def test_reordenar_trabajos_de_una_maquina(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 10))
+            self.habilitar(MARTES, (self.o1, 20))
+            self.habilitar(MARTES, (self.o2, 5))
+            a, b, otra = HabilitacionJornada.objects.order_by("id")
+            self.assertEqual([(t["id"], t["posicion"]) for t in self.cola().data["trabajos"]],
+                             [(a.id, 1), (b.id, 2), (otra.id, 1)])
+            r = self.reordenar(MARTES, self.ext1, [b.id, a.id])
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertEqual([(t["id"], t["posicion"]) for t in r.data["trabajos"]],
+                             [(b.id, 1), (a.id, 2), (otra.id, 1)])
+            b.refresh_from_db()
+            self.assertEqual((b.secuencia, b.secuencia_por), (1, self.jefe))
+            # Un trabajo nuevo entra al final.
+            self.habilitar(MARTES, (self.o1, 15))
+            nuevo = HabilitacionJornada.objects.latest("id")
+            self.assertEqual([t["id"] for t in self.cola(equipo=self.ext1.id).data["trabajos"]],
+                             [b.id, a.id, nuevo.id])
+        # El orden se conserva en el arrastre de la jornada siguiente.
+        with reloj(momento(MIERCOLES, 10)):
+            self.assertEqual([t["id"] for t in self.cola(equipo=self.ext1.id).data["trabajos"]],
+                             [b.id, a.id, nuevo.id])
+
+    def test_reordenar_rechaza_listas_desactualizadas(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 10))
+            self.habilitar(MARTES, (self.o1, 20))
+            self.habilitar(MARTES, (self.o2, 5))
+            a, b, otra = HabilitacionJornada.objects.order_by("id")
+            for ids in ([a.id], [a.id, a.id], [a.id, b.id, b.id], [a.id, b.id, otra.id]):
+                self.assertEqual(self.reordenar(MARTES, self.ext1, ids).status_code, 400, ids)
+            self.assertEqual(self.reordenar(LUNES, self.ext1, [a.id, b.id]).status_code, 400)
+            operador = APIClient()
+            operador.force_authenticate(self.operador)
+            self.assertEqual(self.reordenar(MARTES, self.ext1, [b.id, a.id], cliente=operador).status_code, 403)
+        # Completar un trabajo lo saca de la lista que se puede ordenar.
+        self.resultado(self.o1, self.ext1, 10, MARTES, 11)
+        with reloj(momento(MARTES, 12)):
+            trabajos = self.cola(equipo=self.ext1.id).data["trabajos"]
+            self.assertEqual([(t["id"], t["posicion"]) for t in trabajos], [(a.id, None), (b.id, 1)])
+            self.assertEqual(self.reordenar(MARTES, self.ext1, [b.id, a.id]).status_code, 400)
+            self.assertEqual(self.reordenar(MARTES, self.ext1, [b.id]).status_code, 200)
+
+    def test_historial_de_la_semana(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 10))
+            self.habilitar(MIERCOLES, (self.o2, 5))
+            self.assertNotIn("historial", self.cola().data)
+            historial = self.cola(historial=1).data["historial"]
+        self.assertEqual([(t["jornada"], t["estado"], t["estado_label"]) for t in historial], [
+            (MIERCOLES.isoformat(), "futuro", "Habilitado futuro"),
+            (MARTES.isoformat(), "habilitado", "Habilitado"),
+        ])
+
     def test_reprogramar_sustituye_y_cerrar_libera(self):
         with reloj(momento(MARTES, 10)):
             self.habilitar(MARTES, (self.o1, 40))

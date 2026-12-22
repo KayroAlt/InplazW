@@ -33,7 +33,9 @@ import {
   lineasParaGuardar,
   lunesDe,
   mensajeError,
+  normalizar,
   num,
+  ordenarAreas,
   parseIso,
   semanaIso,
   semanasDelMes,
@@ -55,19 +57,6 @@ interface Edicion {
   lineas: LineaBorrador[];
   motivo: string;
   cambios: boolean;
-}
-
-const normalizar = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
-/** Orden del proceso productivo; las áreas nuevas van al final, por nombre. */
-const ORDEN_PROCESO = ["extrus", "flexo", "refil", "confec"];
-
-function ordenarAreas<T extends { nombre: string }>(areas: T[]): T[] {
-  const rango = (nombre: string) => {
-    const i = ORDEN_PROCESO.findIndex(k => normalizar(nombre).includes(k));
-    return i === -1 ? ORDEN_PROCESO.length : i;
-  };
-  return [...areas].sort((a, b) => rango(a.nombre) - rango(b.nombre) || a.nombre.localeCompare(b.nombre));
 }
 
 function mesDe(iso: string) {

@@ -292,6 +292,13 @@ class HabilitacionJornada(models.Model):
     )
     causa_liberacion = models.CharField(max_length=20, choices=Causa.choices, blank=True)
     motivo_liberacion = models.CharField(max_length=255, blank=True)
+    # Orden manual dentro de la máquina; sin valor va al final, por jornada de origen.
+    secuencia = models.PositiveIntegerField(null=True, blank=True)
+    secuencia_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="habilitaciones_ordenadas",
+    )
+    secuencia_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "habilitacion_jornada"

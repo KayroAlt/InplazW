@@ -1,6 +1,6 @@
 /** Cálculos puros para los reportes de Programación (avance, cola, documentos). */
 import { addDays, num } from "./programacion.model";
-import type { CandidatoCola, IdBasico } from "./programacion.types";
+import type { CandidatoCola, EstadoHabilitacion, IdBasico, TrabajoCola } from "./programacion.types";
 
 export const etiquetaVersion = (version: number) => `V${version}`;
 
@@ -53,6 +53,38 @@ export function plazoEntrega(fecha: string | null | undefined, hoy: string) {
   if (dias === 1) return { texto: "Vence mañana", tono: "red" as const };
   if (dias <= 3) return { texto: `Vence en ${dias} d`, tono: "yellow" as const };
   return { texto: `Vence en ${dias} d`, tono: "green" as const };
+}
+
+/** Color del estado de una habilitación. */
+export const tonoHabilitacion: Record<EstadoHabilitacion, string> = {
+  habilitado: "pub",
+  futuro: "draft",
+  parcial: "draft",
+  completado: "pub",
+  retirado: "closed",
+  sustituido: "closed",
+  liberado_cierre: "closed",
+};
+
+/** Trabajos con saldo abierto de una máquina, en el orden de la cola. */
+export function trabajosAbiertos(trabajos: TrabajoCola[], equipoId: number) {
+  return trabajos.filter(t => t.equipo?.id === equipoId && t.posicion !== null);
+}
+
+/** Trabajos anulados al reprogramar cuyo ID no se volvió a habilitar en la jornada. */
+export function sustituidosSinReponer(trabajos: TrabajoCola[]) {
+  const repuestos = new Set(trabajos.filter(t => t.estado !== "sustituido").map(t => t.orden_produccion.id));
+  return trabajos.filter(t => t.estado === "sustituido" && !repuestos.has(t.orden_produccion.id)).length;
+}
+
+/** Ids de la máquina con el trabajo movido un lugar; null si ya está en el extremo. */
+export function moverTrabajo(abiertos: TrabajoCola[], id: number, paso: -1 | 1): number[] | null {
+  const ids = abiertos.map(t => t.id);
+  const desde = ids.indexOf(id);
+  const hasta = desde + paso;
+  if (desde < 0 || hasta < 0 || hasta >= ids.length) return null;
+  [ids[desde], ids[hasta]] = [ids[hasta], ids[desde]];
+  return ids;
 }
 
 /** Valida los kg escritos en la cola antes de enviarlos. Devuelve el error o las líneas. */

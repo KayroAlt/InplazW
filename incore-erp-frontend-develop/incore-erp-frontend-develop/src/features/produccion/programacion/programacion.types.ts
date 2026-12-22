@@ -294,6 +294,8 @@ export interface TrabajoCola {
   estado: EstadoHabilitacion;
   estado_label: string;
   arrastre: boolean;
+  /** Lugar en la cola de su máquina (1, 2, …); null si no tiene saldo abierto. */
+  posicion: number | null;
   puede_retirar: boolean;
   creado_por: string | null;
   creado_en: string;
@@ -314,6 +316,8 @@ export interface ColaTrabajo {
   motivo_bloqueo: string | null;
   candidatos: CandidatoCola[];
   trabajos: TrabajoCola[];
+  /** Solo si se pide con `historial`: todas las habilitaciones de la semana, de la más nueva a la más antigua. */
+  historial?: TrabajoCola[];
   resumen: {
     kg_habilitados: string;
     kg_hechos: string;
@@ -328,4 +332,5 @@ export type ColaParams = {
   jornada?: string;
   equipo?: number;
   version?: number;
+  historial?: 1;
 };

@@ -67,7 +67,7 @@ export function useEvaluacion(id: number | null) {
 
 export function useCola(id: number | null, params: ColaParams) {
   return useQuery({
-    queryKey: [...KEY, "cola", id, params.jornada ?? null, params.equipo ?? null, params.version ?? null],
+    queryKey: [...KEY, "cola", id, params.jornada ?? null, params.equipo ?? null, params.version ?? null, params.historial ?? null],
     queryFn: () => programacionApi.cola(id!, params),
     enabled: id !== null,
     placeholderData: previous => previous,
@@ -82,6 +82,12 @@ export function useAccionesCola() {
       mutationFn: ({ id, jornada, lineas }: { id: number; jornada: string; lineas: Array<{ orden_produccion: number; kg: string }> }) =>
         programacionApi.habilitar(id, { jornada, lineas }),
       onSuccess: refrescar,
+    }),
+    reordenar: useMutation({
+      mutationFn: ({ id, ...datos }: { id: number; jornada: string; equipo: number; habilitaciones: number[] }) =>
+        programacionApi.reordenarCola(id, datos),
+      // También al fallar: el rechazo habitual es que la cola cambió.
+      onSettled: refrescar,
     }),
     retirar: useMutation({
       mutationFn: ({ id, habilitacion, motivo, jornada }: { id: number; habilitacion: number; motivo: string; jornada?: string }) =>

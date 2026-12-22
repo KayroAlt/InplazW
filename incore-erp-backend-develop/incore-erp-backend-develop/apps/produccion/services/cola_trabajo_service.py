@@ -18,6 +18,8 @@ Reglas (tomadas del prototipo INCORE V0.52, «Cola de trabajo»):
 - Retirar libera solo el saldo pendiente; lo hecho se conserva. Reprogramar
   sustituye las habilitaciones de la versión anterior y cerrar la semana libera
   todos los saldos.
+- El Jefe puede ordenar los trabajos abiertos de cada máquina sin versionar el
+  cronograma. Los que no tienen orden manual van al final, por jornada de origen.
 """
 from __future__ import annotations
 
@@ -185,6 +187,15 @@ def _saldo(h: HabilitacionJornada, hecho: Decimal) -> Decimal:
     return max(h.kg_habilitados - hecho, CERO)
 
 
+def _visible_en(h: HabilitacionJornada, hecho: Decimal, jornada: date) -> bool:
+    """Trabajos de la jornada: los suyos y el arrastre con saldo de jornadas anteriores."""
+    return h.jornada == jornada or (h.jornada < jornada and _saldo(h, hecho) > TOLERANCIA)
+
+
+def _clave_orden(h: HabilitacionJornada) -> tuple:
+    return (h.secuencia is None, h.secuencia or 0, h.jornada, h.id)
+
+
 # ---------------------------------------------------------------------------
 # Candidatos (saldo habilitable)
 # ---------------------------------------------------------------------------
@@ -253,7 +264,7 @@ def _info_id(ctx: ContextoId | None, linea=None, orden=None) -> dict:
 
 
 def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | None = None,
-         version: int | None = None, ahora: datetime | None = None) -> dict:
+         version: int | None = None, ahora: datetime | None = None, con_historial: bool = False) -> dict:
     if not plan.fecha_inicio or not plan.area_produccion_id:
         raise ProgramacionError("El cronograma no tiene área o semana definida.")
     if plan.estado == PlanProduccion.Estado.BORRADOR:
@@ -292,10 +303,9 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
             "total": _q(sum((_dec(v) or CERO for v in por_dia.values()), CERO)),
         })
 
-    def trabajo_json(h: HabilitacionJornada) -> dict:
+    def trabajo_json(h: HabilitacionJornada, posicion: int | None = None, arrastre: bool = False) -> dict:
         hecho = hechos[h.id]
         estado = estado_habilitacion(h, hecho, hoy)
-        arrastre = h.jornada < jornada
         usuario = lambda u: (u.get_full_name() or u.username) if u else None  # noqa: E731
         return {
             "id": h.id,
@@ -310,6 +320,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
             "estado": estado,
             "estado_label": ("Arrastre · " if arrastre else "") + ESTADO_LABEL[estado],
             "arrastre": arrastre,
+            "posicion": posicion,
             "puede_retirar": (not historico and not h.liberado_en and estado != "completado"
                               and plan.estado == PlanProduccion.Estado.PUBLICADO),
             "creado_por": usuario(h.creado_por),
@@ -318,15 +329,17 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
             "motivo_liberacion": h.motivo_liberacion,
         }
 
-    del_dia = [
-        h for h in visibles
-        if h.jornada == jornada
-        or (h.jornada < jornada and not h.liberado_en and _saldo(h, hechos[h.id]) > TOLERANCIA)
-    ]
+    del_dia = [h for h in visibles if _visible_en(h, hechos[h.id], jornada)]
     if equipo_id:
         del_dia = [h for h in del_dia if h.equipo_id == equipo_id]
-    del_dia.sort(key=lambda h: (h.equipo.codigo, h.jornada, h.id))
-    trabajos = [trabajo_json(h) for h in del_dia]
+    del_dia.sort(key=lambda h: (h.equipo.codigo, *_clave_orden(h)))
+    # Posición en la máquina (1, 2, …): solo cuentan los trabajos con saldo abierto.
+    trabajos, abiertos = [], {}
+    for h in del_dia:
+        posicion = None
+        if _saldo(h, hechos[h.id]) > TOLERANCIA:
+            posicion = abiertos[h.equipo_id] = abiertos.get(h.equipo_id, 0) + 1
+        trabajos.append(trabajo_json(h, posicion, arrastre=h.jornada < jornada))
 
     bloqueo = "Consulta de una versión anterior." if historico else bloqueo_habilitar(plan, jornada, ahora)
     candidatos = []
@@ -346,7 +359,15 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
                 "kg_habilitable": _q(c.saldo),
             })
 
+    extra_historial = {}
+    if con_historial:
+        extra_historial["historial"] = [
+            trabajo_json(h) for h in sorted(visibles, key=lambda h: (h.jornada, h.id), reverse=True)
+            if not equipo_id or h.equipo_id == equipo_id
+        ]
+
     return {
+        **extra_historial,
         "cronograma": cronograma_json(plan, ahora),
         "version_consultada": plan.version if version is None else version,
         "historico": historico,
@@ -437,6 +458,35 @@ def habilitar(plan: PlanProduccion, usuario, jornada, lineas: list[dict],
             creado_por=usuario if getattr(usuario, "is_authenticated", False) else None,
         ))
     return creadas
+
+
+@transaction.atomic
+def reordenar(plan: PlanProduccion, usuario, jornada: date, equipo_id: int, habilitacion_ids: list[int],
+              ahora: datetime | None = None) -> None:
+    """Guarda el orden de los trabajos abiertos de una máquina en la jornada."""
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    bloqueo = bloqueo_habilitar(plan, jornada, ahora)
+    if bloqueo:
+        raise ProgramacionError(bloqueo, "jornada")
+    # Los hechos se reparten entre todas las habilitaciones del plan, no solo las de la máquina.
+    todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan))
+    hechos = kg_hechos(plan, todas, indice_cartera())
+    abiertas = {
+        h.id: h for h in todas
+        if h.equipo_id == equipo_id
+        and _visible_en(h, hechos[h.id], jornada)
+        and _saldo(h, hechos[h.id]) > TOLERANCIA
+    }
+    if len(habilitacion_ids) != len(abiertas) or set(habilitacion_ids) != set(abiertas):
+        raise ProgramacionError("La cola de la máquina cambió. Actualiza y vuelve a ordenar.", "habilitaciones")
+    momento = ahora or timezone.now()
+    autor = usuario if getattr(usuario, "is_authenticated", False) else None
+    for posicion, habilitacion_id in enumerate(habilitacion_ids, start=1):
+        h = abiertas[habilitacion_id]
+        h.secuencia, h.secuencia_por, h.secuencia_en = posicion, autor, momento
+    HabilitacionJornada.objects.bulk_update(
+        abiertas.values(), ["secuencia", "secuencia_por", "secuencia_en"],
+    )
 
 
 @transaction.atomic
