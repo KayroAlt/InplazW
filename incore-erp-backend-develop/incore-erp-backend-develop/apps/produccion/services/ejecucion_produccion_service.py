@@ -23,6 +23,7 @@ from apps.produccion.models import (
     ConsumoProduccion,
     ResultadoProduccion,
 )
+from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.recursos.models import Equipo
 from apps.calidad.models import ControlCalidad
 from apps.productos.models import ProductoVersion
@@ -133,6 +134,18 @@ def iniciar_operacion(
             "orden_produccion": orden_produccion.id,
             "pedido_detalle": pedido_detalle.id if pedido_detalle else None,
         }
+
+    if orden_produccion.estado not in (
+        OrdenProduccion.Estado.APROBADA_JEFE,
+        OrdenProduccion.Estado.EN_PROCESO,
+    ):
+        return {
+            "exito": False,
+            "mensaje": "El Jefe de Producción debe aprobar la ruta antes de iniciar.",
+            "operacion": operacion.id,
+            "orden_produccion": orden_produccion.id,
+        }
+
     # Bloquear el equipo durante la transaccion
     equipo = (
         Equipo.objects
@@ -303,6 +316,10 @@ def iniciar_operacion(
         ]
     )
 
+    if orden_produccion.estado == OrdenProduccion.Estado.APROBADA_JEFE:
+        orden_produccion.estado = OrdenProduccion.Estado.EN_PROCESO
+        orden_produccion.save(update_fields=["estado", "updated_at"])
+
     return {
         "exito": True,
         "mensaje": "Operación iniciada correctamente.",
@@ -312,6 +329,21 @@ def iniciar_operacion(
         "estado": operacion.estado,
         "fecha_inicio": operacion.fecha_inicio_real,
     }
+
+
+def _siguiente_codigo_lote(operacion):
+    """Código de lote correlativo por operación: OT-00012-1-001."""
+    base = f"{operacion.orden_ruta.orden_produccion.numero}-{operacion.numero_operacion}"
+    numero = operacion.lotes_produccion.count() + 1
+    while LoteProduccion.objects.filter(codigo=f"{base}-{numero:03d}").exists():
+        numero += 1
+    return f"{base}-{numero:03d}"
+
+
+def _requiere_peso(orden_produccion):
+    """Un ID vendido por kilo necesita los kg aunque la etapa se cuente en unidades."""
+    detalle = orden_produccion.pedido_detalle
+    return detalle is not None and (detalle.venta_por or "").lower() == "kilo"
 
 
 @transaction.atomic
@@ -358,8 +390,7 @@ def registrar_produccion(
         }
 
     proceso = operacion.ruta_operacion.ruta_paso.nombre
-    es_confeccion = proceso == "Confección"
-    es_extrusion = proceso == "Extrusión"
+    es_extrusion = _fase_key(proceso) == "extrusion"
 
     # La versión de producto es opcional para pedidos que conservan sólo la
     # especificación solicitada. Cuando el pedido sí eligió ProductoVersion,
@@ -409,8 +440,27 @@ def registrar_produccion(
             "operacion": operacion.id,
         }
 
+    datos_resultado = datos_resultado or {}
+    if (
+        not es_unidad_kg(unidad_medida)
+        and datos_resultado.get("peso_obtenido") is None
+        and _requiere_peso(orden_produccion)
+    ):
+        return {
+            "exito": False,
+            "mensaje": "El ID se vende por kilo: indique también el peso en kg.",
+            "operacion": operacion.id,
+        }
+
     # Las bobinas solamente son obligatorias para Extrusión
     if es_extrusion:
+
+        if not es_unidad_kg(unidad_medida):
+            return {
+                "exito": False,
+                "mensaje": "La producción de Extrusión se registra en kg.",
+                "operacion": operacion.id,
+            }
 
         if not bobinas:
             return {
@@ -438,6 +488,29 @@ def registrar_produccion(
                 "cantidad_bobinas": peso_bobinas,
             }
 
+    codigo_lote = (codigo_lote or "").strip() or _siguiente_codigo_lote(operacion)
+    if LoteProduccion.objects.filter(codigo=codigo_lote).exists():
+        return {
+            "exito": False,
+            "mensaje": f"Ya existe un lote con el código {codigo_lote}.",
+            "operacion": operacion.id,
+        }
+    if es_extrusion:
+        bobinas = [
+            {**bobina, "codigo": (bobina.get("codigo") or "").strip() or f"{codigo_lote}-B{n:02d}"}
+            for n, bobina in enumerate(bobinas, start=1)
+        ]
+        codigos = [bobina["codigo"] for bobina in bobinas]
+        repetidos = {c for c in codigos if codigos.count(c) > 1} | set(
+            BobinaProduccion.objects.filter(codigo__in=codigos).values_list("codigo", flat=True)
+        )
+        if repetidos:
+            return {
+                "exito": False,
+                "mensaje": f"Código de bobina repetido: {', '.join(sorted(repetidos))}.",
+                "operacion": operacion.id,
+            }
+
     lote = LoteProduccion.objects.create(
         produccion_operacion=operacion,
         producto_version=producto_version,
@@ -446,8 +519,6 @@ def registrar_produccion(
         unidad_medida=unidad_medida,
         observaciones=observaciones,
     )
-
-    datos_resultado = datos_resultado or {}
 
     resultado_produccion = ResultadoProduccion.objects.create(
         produccion_operacion=operacion,

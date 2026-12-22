@@ -74,7 +74,8 @@ export interface FaseKg {
   objetivo_kg: string | null;
   hecho_kg: string | null;
   pendiente_kg: string | null;
-  avance: number;
+  /** null: falta el peso del producto para calcularlo. */
+  avance: number | null;
   estado: string;
 }
 

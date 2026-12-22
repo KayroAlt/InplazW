@@ -35,7 +35,7 @@ export function avanceDeId(l: IdBasico) {
 /** «En proceso · Extrusión»: estado del ID y primera etapa que no está completa. */
 export function etapaActual(l: IdBasico) {
   const fases = l.fases ?? [];
-  const pendiente = fases.find(f => f.avance < 100);
+  const pendiente = fases.find(f => (f.avance === null ? f.estado !== "completada" : f.avance < 100));
   const etapa = fases.length === 0
     ? (l.ruta ?? []).join(" → ") || "Sin ruta"
     : pendiente ? pendiente.etapa : "Ruta completa";

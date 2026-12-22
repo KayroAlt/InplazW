@@ -1,0 +1,97 @@
+/** Tipos de la API /produccion/ejecucion/ y de las acciones de ruta y etapas. */
+import type { IdBasico, Maquina } from "../programacion/programacion.types";
+
+export type PasoId = "crear_ruta" | "aprobar" | "iniciar" | "producir" | "calidad" | "completada";
+export type Unidad = "kg" | "unidad";
+export type ResultadoCalidad = "aprobado" | "observado" | "rechazado";
+
+export interface Operacion {
+  id: number;
+  numero: number;
+  clave: string;
+  etapa: string;
+  estado: "pendiente" | "en_proceso" | "completada";
+  equipo: Maquina;
+  /** Máquina del cronograma publicado, solo si es distinta de la asignada. */
+  maquina_programada: Maquina | null;
+  iniciada_en: string | null;
+  finalizada_en: string | null;
+  unidad_sugerida: Unidad;
+  /** El ID se vende por kilo: un registro en unidades necesita también los kg. */
+  requiere_peso: boolean;
+  registros: number;
+  /** null si algún registro en unidades no tiene peso. */
+  kg_producidos: string | null;
+  unidades_producidas: string | null;
+  kg_merma: string | null;
+  calidad_final: { resultado: ResultadoCalidad; observaciones: string; usuario: string; fecha: string } | null;
+}
+
+export interface IdEjecucion extends IdBasico {
+  lote: string | null;
+  revision_comercial: "pendiente" | "aceptada" | "rechazada";
+  revision_comercial_label: string;
+  paso: PasoId;
+  paso_label: string;
+  operacion_actual: number | null;
+  operaciones: Operacion[];
+}
+
+export interface Permisos {
+  puede_gestionar: boolean;
+  puede_ejecutar: boolean;
+}
+
+export interface EjecucionListado extends Permisos {
+  ids: IdEjecucion[];
+}
+
+export interface OperacionDetalle extends Operacion {
+  resultados: Array<{
+    id: number;
+    lote: string;
+    cantidad: string;
+    unidad: string;
+    peso_kg: string | null;
+    bobinas: number;
+    fecha: string;
+    observaciones: string;
+  }>;
+  mermas: Array<{
+    id: number;
+    clasificacion: string;
+    cantidad: string;
+    unidad: string;
+    fecha: string;
+    usuario: string;
+    observaciones: string;
+  }>;
+  /** Máquinas viables; solo mientras la etapa está pendiente. */
+  alternativas: Array<Maquina & { recomendada: boolean }>;
+}
+
+export interface IdEjecucionDetalle extends Omit<IdEjecucion, "operaciones">, Permisos {
+  bloqueo: string | null;
+  operaciones: OperacionDetalle[];
+}
+
+export interface RegistroProduccion {
+  cantidad: string;
+  unidad_medida: Unidad;
+  peso_kg?: string;
+  bobinas?: Array<{ peso: string }>;
+  codigo_lote?: string;
+  observaciones?: string;
+}
+
+export interface RegistroMerma {
+  cantidad: string;
+  unidad_medida: Unidad;
+  clasificacion: string;
+  observaciones?: string;
+}
+
+export interface Respuesta {
+  exito: boolean;
+  mensaje: string;
+}

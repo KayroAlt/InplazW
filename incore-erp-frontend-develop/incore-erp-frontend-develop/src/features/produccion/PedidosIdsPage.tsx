@@ -11,6 +11,9 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 
 import { useAuthStore } from "@/app/store/auth.store";
 import { LoadingState } from "@/components/ui/States";
+import { ejecucionApi } from "./ejecucion/ejecucion.api";
+import { useAccionEjecucion } from "./ejecucion/ejecucion.hooks";
+import { mensajeError } from "./programacion/programacion.model";
 import { useCarteraPedidosIdsCompleta } from "./pedidos-ids.hooks";
 import { AgregarIdModal } from "./pedidos-ids/AgregarIdModal";
 import { NuevoPedidoModal } from "./pedidos-ids/NuevoPedidoModal";
@@ -47,6 +50,9 @@ export default function PedidosIdsPage() {
   const roles = useAuthStore(state => state.roles);
   const hasCreatePermission = useAuthStore(state => state.hasPermission("add_ordenproduccion"));
   const canCreateId = roles.some(role => role.name === "Jefe de Producción") || hasCreatePermission;
+  const canChangeOrden = useAuthStore(state => state.hasPermission("change_ordenproduccion"));
+  const canCrearRuta = roles.some(role => role.name === "Jefe de Producción") || canChangeOrden;
+  const accionRuta = useAccionEjecucion();
   const rolPrincipal = roles[0]?.name;
   const nombreUsuario = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.username || "";
 
@@ -160,6 +166,9 @@ export default function PedidosIdsPage() {
         <div className="pid-banner error" role="alert">
           No se pudo cargar la cartera. {(error as Error)?.message}
         </div>
+      )}
+      {accionRuta.error && (
+        <div className="pid-banner error" role="alert">No se pudo crear la ruta. {mensajeError(accionRuta.error)}</div>
       )}
       {feedback && (
         <div className="pid-banner ok" role="status">
@@ -286,6 +295,14 @@ export default function PedidosIdsPage() {
             onToggleArea={toggleArea}
             onAgregarId={pedido => setAgregarIdPara(pedido.id)}
             onPdf={(pedido, idId) => descargarPdf(pedido.id, idId)}
+            canCrearRuta={canCrearRuta}
+            creandoRuta={accionRuta.isPending}
+            onCrearRuta={id => {
+              setFeedback("");
+              accionRuta.mutate(() => ejecucionApi.crearRuta(id.id), {
+                onSuccess: () => setFeedback(`Ruta del ID ${id.numero} creada. Revisa las máquinas y apruébala en Ejecución.`),
+              });
+            }}
           />
         )}
 

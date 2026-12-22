@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { RiskSignal } from "./RiskSignal";
 import {
@@ -24,7 +25,13 @@ import {
 } from "./pedidos-ids.model";
 import type { PedidoIdProduccion, PedidoIdsPedido, PedidoIdsProducto } from "../pedidos-ids.types";
 
-export interface PedidosIdsTablaProps {
+interface RutaProps {
+  canCrearRuta: boolean;
+  creandoRuta: boolean;
+  onCrearRuta: (id: PedidoIdProduccion) => void;
+}
+
+export interface PedidosIdsTablaProps extends RutaProps {
   pedidos: PedidoIdsPedido[];
   expandedPedidos: Set<number>;
   expandedAreas: Set<number>;
@@ -154,7 +161,7 @@ export function PedidosIdsTabla(props: PedidosIdsTablaProps) {
   );
 }
 
-function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf }: PedidosIdsTablaProps & { pedido: PedidoIdsPedido }) {
+function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf, canCrearRuta, creandoRuta, onCrearRuta }: PedidosIdsTablaProps & { pedido: PedidoIdsPedido }) {
   const filas = filasIds(pedido);
   const riesgo = riesgoPedido(pedido);
   return (
@@ -197,6 +204,7 @@ function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf }: P
                 onToggleArea={onToggleArea}
                 onAgregarId={onAgregarId}
                 onPdf={onPdf}
+                ruta={{ canCrearRuta, creandoRuta, onCrearRuta }}
               />
             ))}
           </tbody>
@@ -206,7 +214,7 @@ function PanelIds({ pedido, expandedAreas, onToggleArea, onAgregarId, onPdf }: P
   );
 }
 
-function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, onAgregarId, onPdf }: {
+function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, onAgregarId, onPdf, ruta }: {
   fila: FilaId;
   pedido: PedidoIdsPedido;
   riesgoPedido: ReturnType<typeof riesgoPedido>;
@@ -214,6 +222,7 @@ function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, 
   onToggleArea: (idId: number) => void;
   onAgregarId: (pedido: PedidoIdsPedido) => void;
   onPdf: (pedido: PedidoIdsPedido, idId?: number) => void;
+  ruta: RutaProps;
 }) {
   const { producto, id } = fila;
   const specs = especificacionesLegibles(producto);
@@ -284,7 +293,7 @@ function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, 
       {abierta && (
         <tr>
           <td colSpan={10} className="pid-areas-cell">
-            <AvanceAreas id={id} producto={producto} onPdf={() => onPdf(pedido, id.id)} />
+            <AvanceAreas id={id} producto={producto} onPdf={() => onPdf(pedido, id.id)} {...ruta} />
           </td>
         </tr>
       )}
@@ -292,7 +301,11 @@ function FilaIdRow({ fila, pedido, riesgoPedido: riesgo, abierta, onToggleArea, 
   );
 }
 
-export function AvanceAreas({ id, producto, onPdf }: { id: PedidoIdProduccion; producto: PedidoIdsProducto; onPdf: () => void }) {
+export function AvanceAreas({ id, producto, onPdf, canCrearRuta, creandoRuta, onCrearRuta }: RutaProps & {
+  id: PedidoIdProduccion;
+  producto: PedidoIdsProducto;
+  onPdf: () => void;
+}) {
   const unidad = producto.unidad || "unid.";
   const material = producto.especificaciones?.material;
   return (
@@ -322,7 +335,7 @@ export function AvanceAreas({ id, producto, onPdf }: { id: PedidoIdProduccion; p
                 <td>{fmt(fase.objetivo)}</td>
                 <td>{fmt(fase.producido)}</td>
                 <td>{fmt(fase.pendiente)}</td>
-                <td className="prog"><Progress value={fase.avance} /></td>
+                <td className="prog">{fase.avance === null ? <span title="Falta el peso del producto">—</span> : <Progress value={fase.avance} />}</td>
                 <td className="state">
                   <span className={`pid-area-state ${fase.estado}`}>
                     {fase.estado === "completada" ? "Completada" : fase.estado === "en_proceso" ? "En proceso" : "Pendiente"}
@@ -335,7 +348,13 @@ export function AvanceAreas({ id, producto, onPdf }: { id: PedidoIdProduccion; p
       )}
       <div className="pid-areas-foot">
         <span>Cantidades en la unidad comercial de la línea. Las etapas no se suman entre sí.</span>
-        <button type="button" className="pid-btn mini" onClick={onPdf}>PDF seguimiento</button>
+        <span className="pid-actions">
+          {id.fases.length === 0 && canCrearRuta && (
+            <button type="button" className="pid-btn mini blue" disabled={creandoRuta} onClick={() => onCrearRuta(id)}>Crear ruta</button>
+          )}
+          <Link className="pid-btn mini" to={`/produccion/ejecucion?id=${id.id}`}>Ejecución</Link>
+          <button type="button" className="pid-btn mini" onClick={onPdf}>PDF seguimiento</button>
+        </span>
       </div>
     </section>
   );

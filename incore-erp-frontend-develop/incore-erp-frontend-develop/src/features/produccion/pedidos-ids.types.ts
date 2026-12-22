@@ -15,9 +15,10 @@ export interface PedidoIdsFase {
   clave: string;
   nombre: string;
   objetivo: string;
-  producido: string;
-  pendiente: string;
-  avance: number;
+  /** null: la etapa tiene registros en kg y el producto no tiene peso para convertirlos. */
+  producido: string | null;
+  pendiente: string | null;
+  avance: number | null;
   estado: "completada" | "en_proceso" | "pendiente";
 }
 

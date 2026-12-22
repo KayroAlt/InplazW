@@ -43,6 +43,7 @@ from apps.produccion.models import (
 from apps.comercial.models import PedidoDetalle
 from apps.produccion.services.pedidos_ids_service import (
     NOMBRES_FASE,
+    UNIDADES_KG,
     _ruta_comercial,
     obtener_cartera_pedidos_ids,
 )
@@ -57,7 +58,6 @@ CERO = Decimal("0")
 GRUPO_PROGRAMACION = "Jefe de Producción"
 ESTADOS_ID_CERRADOS = {"completada", "cancelada", "finalizada"}
 ESTADOS_ABIERTOS = (PlanProduccion.Estado.BORRADOR, PlanProduccion.Estado.PUBLICADO)
-UNIDADES_KG = {"kg", "kgs", "kilo", "kilos", "kilogramo", "kilogramos"}
 
 
 class ProgramacionError(ValueError):
@@ -185,6 +185,38 @@ def maquinas_del_area(area: AreaProduccion):
     return Equipo.objects.filter(maquinaria__area_produccion=area).order_by("codigo")
 
 
+def lineas_programadas(orden_ids: Iterable[int]) -> list[PlanDetalle]:
+    """Líneas con máquina en cronogramas publicados, primero las semanas vigentes o futuras."""
+    hoy = jornada_operativa()
+    lineas = (
+        PlanDetalle.objects.filter(
+            orden_produccion_id__in=list(orden_ids),
+            equipo__isnull=False,
+            plan_produccion__estado=PlanProduccion.Estado.PUBLICADO,
+            plan_produccion__area_produccion__isnull=False,
+        )
+        .select_related("equipo", "plan_produccion__area_produccion")
+    )
+
+    def prioridad(linea):
+        plan = linea.plan_produccion
+        if plan.fecha_fin and plan.fecha_fin >= hoy:
+            return (0, plan.fecha_inicio.toordinal() if plan.fecha_inicio else 0)
+        return (1, -(plan.fecha_inicio.toordinal() if plan.fecha_inicio else 0))
+
+    return sorted(lineas, key=prioridad)
+
+
+def maquina_programada(orden_id: int, proceso: str, lineas: list[PlanDetalle] | None = None) -> Equipo | None:
+    """Máquina en la que está programado el ID para un proceso. La cola solo cuenta lo hecho en ella."""
+    for linea in lineas_programadas([orden_id]) if lineas is None else lineas:
+        if linea.orden_produccion_id == orden_id and coincide_area(
+            linea.plan_produccion.area_produccion.nombre, proceso,
+        ):
+            return linea.equipo
+    return None
+
+
 def _equipo_json(equipo: Equipo | None) -> dict | None:
     if equipo is None:
         return None
@@ -274,9 +306,10 @@ class ContextoId:
         if fases:
             for fase in fases:
                 hecho = _dec(fase.get("producido")) or CERO
-                hecho_kg = hecho * ratio if ratio is not None else None
-                if fase.get("avance") is not None:
-                    avance = float(fase["avance"])
+                # Sin peso por unidad se muestran los kg reales registrados en la etapa.
+                hecho_kg = hecho * ratio if ratio is not None else _dec(fase.get("producido_kg"))
+                if "avance" in fase:
+                    avance = float(fase["avance"]) if fase["avance"] is not None else None
                 else:
                     avance = _pct(min(hecho, self.objetivo), self.objetivo) or 0.0
                 filas.append({
@@ -284,7 +317,7 @@ class ContextoId:
                     "objetivo_kg": _q(objetivo_kg),
                     "hecho_kg": _q(hecho_kg),
                     "pendiente_kg": _q(max(objetivo_kg - hecho_kg, CERO)) if objetivo_kg is not None and hecho_kg is not None else None,
-                    "avance": round(avance, 2),
+                    "avance": round(avance, 2) if avance is not None else None,
                     "estado": fase.get("estado", "pendiente"),
                 })
         else:

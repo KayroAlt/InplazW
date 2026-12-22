@@ -720,6 +720,32 @@ def crear_orden_produccion_desde_pedido(
     }
 
 
+def _maquina_para_proceso(orden_produccion, evaluacion_proceso):
+    """Elige la máquina inicial de una operación y dice de dónde sale.
+
+    Orden: la programada en un cronograma publicado, la seleccionada en la viabilidad,
+    la recomendada y, si no hay ninguna, la viable de mayor puntaje. Siempre debe ser
+    viable; el Jefe de Producción puede cambiarla antes de iniciar la operación.
+    """
+    from apps.produccion.services.programacion_service import maquina_programada
+
+    viables = {
+        resultado.equipo_id: resultado
+        for resultado in evaluacion_proceso.resultados_viabilidad
+        .filter(resultado="viable")
+        .select_related("equipo")
+    }
+    programada = maquina_programada(orden_produccion.id, evaluacion_proceso.proceso)
+    if programada and programada.id in viables:
+        return viables[programada.id], "cronograma"
+    if evaluacion_proceso.maquina_seleccionada_id in viables:
+        return viables[evaluacion_proceso.maquina_seleccionada_id], "viabilidad"
+    if not viables:
+        return None, None
+    mejor = max(viables.values(), key=lambda x: (x.es_recomendada, x.puntaje_viabilidad, -x.id))
+    return mejor, "recomendada" if mejor.es_recomendada else "mayor_puntaje"
+
+
 @transaction.atomic
 def crear_ruta_produccion(
     orden_produccion_id,
@@ -733,9 +759,33 @@ def crear_ruta_produccion(
     y se utilizan los PasoRuta y RutaOperacion existentes.
     """
 
-    orden_produccion = OrdenProduccion.objects.get(
-        id=orden_produccion_id
+    # El bloqueo evita dos rutas si la petición llega repetida.
+    orden_produccion = (
+        OrdenProduccion.objects.select_for_update()
+        .filter(id=orden_produccion_id)
+        .first()
     )
+    if orden_produccion is None:
+        return {
+            "exito": False,
+            "mensaje": "La orden de producción no existe.",
+            "orden_produccion": orden_produccion_id,
+        }
+    if orden_produccion.estado in (
+        OrdenProduccion.Estado.COMPLETADA,
+        OrdenProduccion.Estado.CANCELADA,
+    ):
+        return {
+            "exito": False,
+            "mensaje": "No se puede crear la ruta de una orden completada o cancelada.",
+            "orden_produccion": orden_produccion_id,
+        }
+    if orden_produccion.pedido_detalle_id is None:
+        return {
+            "exito": False,
+            "mensaje": "La orden no está vinculada a un producto de un pedido.",
+            "orden_produccion": orden_produccion_id,
+        }
 
     evaluacion_viabilidad = orden_produccion.evaluacion_viabilidad
 
@@ -917,37 +967,19 @@ def crear_ruta_produccion(
                 f"No existe una RutaOperacion activa para el proceso '{proceso}'."
             )
 
-        # Obtener la evaluación del proceso
         evaluacion_proceso = (
-            evaluacion_viabilidad
-            .evaluaciones_proceso
-            .filter(
-                proceso=proceso,
-                maquina_seleccionada__isnull=False,
-            )
+            evaluacion_viabilidad.evaluaciones_proceso
+            .filter(proceso=proceso)
+            .order_by("id")
             .first()
         )
-
-        if not evaluacion_proceso:
-            raise ValueError(
-                f"No existe una máquina seleccionada para el proceso '{proceso}'."
-            )
-
-        # Obtener el resultado de viabilidad de la máquina seleccionada
-        resultado_viabilidad = (
-            ResultadoViabilidad.objects
-            .filter(
-                evaluacion_proceso=evaluacion_proceso,
-                equipo=evaluacion_proceso.maquina_seleccionada,
-                resultado="viable",
-            )
-            .first()
+        resultado_viabilidad, origen_maquina = _maquina_para_proceso(
+            orden_produccion, evaluacion_proceso
         )
-
-        if not resultado_viabilidad:
+        if resultado_viabilidad is None:
             raise ValueError(
-                f"No existe un ResultadoViabilidad viable para "
-                f"el equipo seleccionado en '{proceso}'."
+                f"No hay ninguna máquina viable para {paso_ruta.nombre}. "
+                "Revise la evaluación de viabilidad del producto."
             )
 
         # Utilizar el tiempo real configurado en RutaOperacion
@@ -965,7 +997,7 @@ def crear_ruta_produccion(
             orden_ruta=orden_ruta,
             ruta_operacion=ruta_operacion,
             resultado_viabilidad=resultado_viabilidad,
-            equipo=evaluacion_proceso.maquina_seleccionada,
+            equipo=resultado_viabilidad.equipo,
             numero_operacion=numero_operacion,
             fecha_inicio_planificada=fecha_inicio,
             fecha_fin_planificada=fecha_fin,
@@ -975,7 +1007,8 @@ def crear_ruta_produccion(
         operaciones_creadas.append({
             "numero": numero_operacion,
             "proceso": proceso,
-            "equipo": evaluacion_proceso.maquina_seleccionada.nombre,
+            "equipo": resultado_viabilidad.equipo.nombre,
+            "origen_maquina": origen_maquina,
             "operacion_id": produccion_operacion.id,
             "tiempo_estandar_min": float(tiempo_estandar),
         })
