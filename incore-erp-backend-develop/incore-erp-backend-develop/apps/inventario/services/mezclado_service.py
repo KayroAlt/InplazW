@@ -9,10 +9,16 @@ Reglas (prototipo INCORE V0.52, confirmadas por el negocio):
 - Para finalizar una preparada, todos sus materiales deben estar alistados. Se pesa solo el
   total; la diferencia con lo previsto se guarda y no se clasifica como merma.
 - El kardex es de mezclas. No se descuentan materias primas ni se registra lote de proveedor.
+- Una entrega sale del saldo al emitirse y queda en tránsito hasta que el Operador confirma los kg
+  recibidos. Lo que falte se guarda como diferencia con su motivo y vuelve a contar como necesidad.
+- El sobrante se devuelve con motivo; cuando Almacenes lo recibe vuelve al saldo de la mezcla,
+  al costo con que se entregó a ese ID.
+- Consumo real de un ID = recibido − devuelto.
 - El costo por kg puede faltar: los importes que dependen de él quedan vacíos (None).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable
@@ -22,6 +28,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from apps.inventario.models import (
+    DevolucionMezcla,
     MateriaPrima,
     Mezcla,
     MezclaComponente,
@@ -30,6 +37,7 @@ from apps.inventario.models import (
     OrdenMezclado,
     OrdenMezcladoMaterial,
     Preparada,
+    RecepcionMezcla,
 )
 from apps.produccion.models import (
     HabilitacionJornada,
@@ -37,7 +45,7 @@ from apps.produccion.models import (
     PlanProduccion,
     SecuenciaOrdenProduccion,
 )
-from apps.produccion.permisos import puede_gestionar
+from apps.produccion.permisos import GRUPO_OPERADOR, puede_ejecutar, puede_gestionar
 from apps.produccion.services import cola_trabajo_service as cola_svc
 from apps.produccion.services import programacion_service as prog_svc
 
@@ -64,11 +72,25 @@ def puede_ver_costos(usuario) -> bool:
     return puede_gestionar(usuario) or puede_cambiar_costos(usuario)
 
 
+def puede_recibir(usuario) -> bool:
+    """Confirma entregas en Extrusión. El Jefe, que las emite, no las confirma por su rol."""
+    return bool(usuario and usuario.is_authenticated and (
+        usuario.has_perm("produccion.change_produccionoperacion") or usuario.groups.filter(name=GRUPO_OPERADOR).exists()
+    ))
+
+
+def puede_recibir_devolucion(usuario) -> bool:
+    return bool(usuario and usuario.is_authenticated and usuario.has_perm("inventario.recibir_devolucion_mezcla"))
+
+
 def permisos(usuario) -> dict:
     return {
         "puede_gestionar": puede_gestionar(usuario),
         "puede_ver_costos": puede_ver_costos(usuario),
         "puede_cambiar_costos": puede_cambiar_costos(usuario),
+        "puede_recibir": puede_recibir(usuario),
+        "puede_devolver": puede_ejecutar(usuario),
+        "puede_recibir_devolucion": puede_recibir_devolucion(usuario),
     }
 
 
@@ -246,12 +268,13 @@ def movimientos_valorizados(mezcla_id: int | None = None) -> list[dict]:
     o el saldo llegue a cero.
     """
     movimientos = MovimientoMezcla.objects.select_related(
-        "mezcla", "preparada__orden", "orden_produccion", "usuario",
+        "mezcla", "preparada__orden", "orden_produccion", "usuario", "recepcion",
     ).prefetch_related("preparada__orden__materiales").order_by("id")
     if mezcla_id:
         movimientos = movimientos.filter(mezcla_id=mezcla_id)
     saldos: dict[int, tuple[Decimal, Decimal | None]] = {}
     importes: dict[int, Decimal | None] = {}
+    entregas: dict[tuple[int, int], tuple[Decimal, Decimal | None]] = {}
     filas = []
     for m in movimientos:
         kg, bs = saldos.get(m.mezcla_id, (CERO, CERO))
@@ -259,9 +282,18 @@ def movimientos_valorizados(mezcla_id: int | None = None) -> list[dict]:
             importe = importe_preparada(m.preparada)
         elif m.tipo == Tipo.ANULACION:
             importe = importes.get(m.anula_id)
+        elif m.tipo == Tipo.DEVOLUCION:
+            kg_id, bs_id = entregas.get((m.orden_produccion_id, m.mezcla_id), (CERO, None))
+            importe = None if bs_id is None or not kg_id else bs_id * m.kg / kg_id
         else:
             importe = None if bs is None or not kg else bs * m.kg / kg
         importes[m.id] = importe
+        if m.tipo in (Tipo.SALIDA, Tipo.ANULACION):
+            clave, sentido = (m.orden_produccion_id, m.mezcla_id), 1 if m.tipo == Tipo.SALIDA else -1
+            kg_id, bs_id = entregas.get(clave, (CERO, CERO))
+            kg_id += sentido * m.kg
+            bs_id = CERO if kg_id <= 0 else None if bs_id is None or importe is None else bs_id + sentido * importe
+            entregas[clave] = (kg_id, bs_id)
         signo = -1 if m.tipo == Tipo.SALIDA else 1
         kg += signo * m.kg
         if kg <= 0:
@@ -277,24 +309,72 @@ def movimientos_valorizados(mezcla_id: int | None = None) -> list[dict]:
 # Necesidades de la cola de Extrusión
 # ---------------------------------------------------------------------------
 
-def _entradas_disponibles(orden_ids: set[int], indice) -> dict[int, Decimal]:
-    """Mezcla entregada a cada ID que Extrusión todavía no consumió (producción + merma)."""
-    entregado: dict[int, Decimal] = {}
-    desde: dict[int, datetime] = {}
-    for m in MovimientoMezcla.objects.filter(orden_produccion_id__in=orden_ids).order_by("id"):
-        signo = 1 if m.tipo == Tipo.SALIDA else -1
-        entregado[m.orden_produccion_id] = entregado.get(m.orden_produccion_id, CERO) + signo * m.kg
-        desde.setdefault(m.orden_produccion_id, m.fecha)
-    if not entregado:
+@dataclass
+class FlujoId:
+    """Mezcla que pasó por un ID. Lo devuelto cuenta desde que sale de Extrusión."""
+
+    orden_produccion: object
+    mezcla: Mezcla
+    desde: datetime
+    entregado: Decimal = CERO
+    en_transito: Decimal = CERO
+    recibido: Decimal = CERO
+    devuelto: Decimal = CERO
+    # Producción más merma registradas en Extrusión desde la primera entrega.
+    registrado: Decimal = CERO
+
+    @property
+    def consumo_real(self) -> Decimal:
+        return self.recibido - self.devuelto
+
+    @property
+    def en_area(self) -> Decimal:
+        """Recibido que todavía se puede devolver."""
+        return max(self.consumo_real - self.registrado, CERO)
+
+    @property
+    def abastecido(self) -> Decimal:
+        """Lo que cubre necesidades: lo que está en el área más lo que va en camino."""
+        return max(self.en_transito + self.consumo_real - self.registrado, CERO)
+
+
+def flujo_por_id(orden_ids: Iterable[int], indice) -> dict[int, FlujoId]:
+    orden_ids = set(orden_ids)
+    flujos: dict[int, FlujoId] = {}
+    salidas = MovimientoMezcla.objects.filter(
+        tipo=Tipo.SALIDA, anulacion__isnull=True, orden_produccion_id__in=orden_ids,
+    ).select_related("recepcion", "orden_produccion", "mezcla").order_by("id")
+    for m in salidas:
+        f = flujos.setdefault(m.orden_produccion_id, FlujoId(m.orden_produccion, m.mezcla, m.fecha))
+        f.entregado += m.kg
+        recepcion = getattr(m, "recepcion", None)
+        if recepcion:
+            f.recibido += recepcion.kg_recibidos
+        else:
+            f.en_transito += m.kg
+    devueltos = (
+        DevolucionMezcla.objects.filter(orden_produccion_id__in=flujos)
+        .exclude(estado=DevolucionMezcla.Estado.ANULADA)
+        .order_by().values("orden_produccion_id").annotate(total=Sum("kg"))
+    )
+    for d in devueltos:
+        flujos[d["orden_produccion_id"]].devuelto = d["total"]
+    for orden_id, kg in _registrado({i: f.desde for i, f in flujos.items()}, indice).items():
+        flujos[orden_id].registrado = kg
+    return flujos
+
+
+def _registrado(desde: dict[int, datetime], indice) -> dict[int, Decimal]:
+    """Producción más merma en kg de Extrusión por ID, desde la fecha de cada uno."""
+    if not desde:
         return {}
-    ahora = timezone.now()
-    consumido = {i: CERO for i in entregado}
-    for r in cola_svc.resultados_por_maquina(set(entregado), AREA_MEZCLA, min(desde.values()), ahora, indice):
+    kilos = {i: CERO for i in desde}
+    for r in cola_svc.resultados_por_maquina(set(desde), AREA_MEZCLA, min(desde.values()), timezone.now(), indice):
         if r["momento"] >= desde[r["orden_id"]]:
-            consumido[r["orden_id"]] += r["kg"]
+            kilos[r["orden_id"]] += r["kg"]
     mermas = (
         MermaProduccion.objects.filter(
-            produccion_operacion__orden_ruta__orden_produccion_id__in=entregado, created_at__gte=min(desde.values()),
+            produccion_operacion__orden_ruta__orden_produccion_id__in=desde, created_at__gte=min(desde.values()),
         )
         .exclude(produccion_operacion__estado="cancelada")
         # El producto no conforme ya está dentro de lo producido.
@@ -309,8 +389,8 @@ def _entradas_disponibles(orden_ids: set[int], indice) -> dict[int, Decimal]:
             and prog_svc.normalizar(f["unidad_medida"]) in prog_svc.UNIDADES_KG
             and prog_svc.coincide_area(AREA_MEZCLA, f["produccion_operacion__ruta_operacion__ruta_paso__nombre"])
         ):
-            consumido[orden_id] += f["cantidad"]
-    return {i: max(entregado[i] - consumido[i], CERO) for i in entregado}
+            kilos[orden_id] += f["cantidad"]
+    return kilos
 
 
 def necesidades(fecha: date) -> dict:
@@ -338,7 +418,7 @@ def necesidades(fecha: date) -> dict:
                 ordenes[h.orden_produccion_id] = h.orden_produccion
                 por_procesar[h.orden_produccion_id] = por_procesar.get(h.orden_produccion_id, CERO) + saldo
 
-    entradas = _entradas_disponibles(set(ordenes), indice)
+    flujos = flujo_por_id(ordenes, indice)
     asignadas = {
         a.orden_produccion_id: a.mezcla
         for a in MezclaDeOrden.objects.filter(orden_produccion_id__in=ordenes)
@@ -347,7 +427,7 @@ def necesidades(fecha: date) -> dict:
     saldos, pendientes = _saldos(), _pendientes()
     ids, grupos = [], {}
     for orden_id, orden in sorted(ordenes.items(), key=lambda par: par[1].numero):
-        entrada = entradas.get(orden_id, CERO)
+        entrada = flujos[orden_id].abastecido if orden_id in flujos else CERO
         falta = max(por_procesar[orden_id] - entrada, CERO)
         mezcla = asignadas.get(orden_id)
         ids.append({
@@ -481,7 +561,7 @@ def finalizar(usuario, preparada_id: int, kg_reales: Decimal, observaciones: str
 
 
 # ---------------------------------------------------------------------------
-# Salidas
+# Entregas a Extrusión, devoluciones y consumo
 # ---------------------------------------------------------------------------
 
 @transaction.atomic
@@ -516,10 +596,81 @@ def anular_salida(usuario, movimiento_id: int, motivo: str) -> MovimientoMezcla:
         raise MezcladoError("Solo se anulan salidas.")
     if MovimientoMezcla.objects.filter(anula=salida).exists():
         raise MezcladoError("Esa salida ya está anulada.")
-    disponible = _entradas_disponibles({salida.orden_produccion_id}, prog_svc.indice_cartera())
-    if disponible.get(salida.orden_produccion_id, CERO) < salida.kg:
+    if RecepcionMezcla.objects.filter(salida=salida).exists():
+        raise MezcladoError("Extrusión ya recibió esa salida. Lo que sobre se registra como devolución.")
+    flujo = flujo_por_id({salida.orden_produccion_id}, prog_svc.indice_cartera())[salida.orden_produccion_id]
+    if flujo.abastecido < salida.kg:
         raise MezcladoError(f"El ID {salida.orden_produccion.numero} ya consumió parte de esa mezcla.")
     return MovimientoMezcla.objects.create(
         mezcla_id=salida.mezcla_id, tipo=Tipo.ANULACION, referencia=salida.referencia, kg=salida.kg,
         orden_produccion=salida.orden_produccion, anula=salida, usuario=usuario, observaciones=motivo,
     )
+
+
+def _validar_recepcion(enviado: Decimal, recibido: Decimal, motivo: str) -> None:
+    if recibido > enviado:
+        raise MezcladoError(f"No se puede recibir más de lo enviado ({_pct(enviado)} kg).")
+    if recibido < enviado and not motivo:
+        raise MezcladoError("Indica el motivo de la diferencia.")
+
+
+@transaction.atomic
+def recibir_salida(usuario, movimiento_id: int, kg: Decimal, motivo: str = "") -> RecepcionMezcla:
+    """Extrusión confirma los kg que llegaron. No depende de que el ID siga en la cola."""
+    salida = MovimientoMezcla.objects.select_for_update().get(pk=movimiento_id)
+    if salida.tipo != Tipo.SALIDA:
+        raise MezcladoError("Solo se reciben salidas a un ID.")
+    if MovimientoMezcla.objects.filter(anula=salida).exists():
+        raise MezcladoError("Esa salida está anulada.")
+    if RecepcionMezcla.objects.filter(salida=salida).exists():
+        raise MezcladoError("Esa salida ya fue recibida.")
+    _validar_recepcion(salida.kg, kg, motivo)
+    return RecepcionMezcla.objects.create(
+        salida=salida, kg_recibidos=kg, motivo_diferencia=motivo if kg < salida.kg else "", recibido_por=usuario,
+    )
+
+
+@transaction.atomic
+def emitir_devolucion(usuario, orden_produccion, kg: Decimal, motivo: str) -> DevolucionMezcla:
+    """Extrusión devuelve mezcla recibida y no consumida."""
+    # El bloqueo serializa dos devoluciones simultáneas del mismo ID.
+    MezclaDeOrden.objects.select_for_update().filter(orden_produccion=orden_produccion).first()
+    flujo = flujo_por_id({orden_produccion.id}, prog_svc.indice_cartera()).get(orden_produccion.id)
+    disponible = flujo.en_area if flujo else CERO
+    if kg > disponible:
+        raise MezcladoError(f"El ID {orden_produccion.numero} tiene {_pct(disponible)} kg recibidos sin consumir.")
+    return DevolucionMezcla.objects.create(
+        numero=f"DEV-{_siguiente('devolucion_mezcla'):05d}", orden_produccion=orden_produccion, mezcla=flujo.mezcla,
+        kg=kg, motivo=motivo, emitida_por=usuario,
+    )
+
+
+def _cerrar_devolucion(usuario, devolucion_id: int, estado: str, nota: str, kg: Decimal | None = None) -> DevolucionMezcla:
+    devolucion = DevolucionMezcla.objects.select_for_update().get(pk=devolucion_id)
+    if devolucion.estado != DevolucionMezcla.Estado.PENDIENTE:
+        raise MezcladoError(f"La devolución {devolucion.numero} ya está {devolucion.get_estado_display().lower()}.")
+    if kg is not None:
+        _validar_recepcion(devolucion.kg, kg, nota)
+    devolucion.estado, devolucion.kg_recibidos, devolucion.nota_cierre = estado, kg, nota
+    devolucion.cerrada_por, devolucion.cerrada_en = usuario, timezone.now()
+    devolucion.save()
+    return devolucion
+
+
+@transaction.atomic
+def recibir_devolucion(usuario, devolucion_id: int, kg: Decimal, nota: str = "") -> DevolucionMezcla:
+    """Almacenes confirma lo que llegó; esos kg vuelven al saldo de la mezcla."""
+    devolucion = _cerrar_devolucion(usuario, devolucion_id, DevolucionMezcla.Estado.RECIBIDA, nota, kg)
+    if kg > 0:
+        MovimientoMezcla.objects.create(
+            mezcla_id=devolucion.mezcla_id, tipo=Tipo.DEVOLUCION, referencia=devolucion.numero, kg=kg,
+            orden_produccion_id=devolucion.orden_produccion_id, devolucion=devolucion, usuario=usuario,
+            observaciones=devolucion.motivo,
+        )
+    return devolucion
+
+
+@transaction.atomic
+def anular_devolucion(usuario, devolucion_id: int, motivo: str) -> DevolucionMezcla:
+    """La mezcla se queda en Extrusión."""
+    return _cerrar_devolucion(usuario, devolucion_id, DevolucionMezcla.Estado.ANULADA, motivo)

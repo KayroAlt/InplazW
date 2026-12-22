@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.inventario.models import MateriaPrima, Mezcla, OrdenMezclado, Preparada
+from apps.inventario.models import DevolucionMezcla, MateriaPrima, Mezcla, MovimientoMezcla, OrdenMezclado, Preparada
 from apps.inventario.services import mezclado_service as svc
 from apps.produccion.models import OrdenProduccion
 
@@ -114,6 +114,17 @@ class SalidaSerializer(serializers.Serializer):
     observaciones = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
 
 
+class RecepcionSerializer(serializers.Serializer):
+    kg_recibidos = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0)
+    motivo = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class DevolucionEntradaSerializer(serializers.Serializer):
+    orden_produccion = serializers.PrimaryKeyRelatedField(queryset=OrdenProduccion.objects.all())
+    kg = KgField()
+    motivo = serializers.CharField(max_length=255)
+
+
 # ------------------------------------------------------------------ lectura
 
 def mezcla_json(mezcla: Mezcla, ve_costos: bool, saldo=None, usos=None) -> dict:
@@ -219,6 +230,64 @@ def movimiento_json(fila: dict, ve_costos: bool) -> dict:
         "saldo_kg": svc.texto_kg(fila["saldo_kg"]),
         "saldo_bs": svc._texto(saldo_bs, "0.01"),
         "anulada": fila["anulada"],
+        "recibida": hasattr(m, "recepcion"),
         "usuario": _usuario(m.usuario),
         "observaciones": m.observaciones,
+    }
+
+
+def _orden(orden) -> dict:
+    return {"id": orden.id, "numero": orden.numero}
+
+
+def _mezcla(mezcla: Mezcla) -> dict:
+    return {"id": mezcla.id, "codigo": mezcla.codigo, "nombre": mezcla.nombre}
+
+
+def entrega_json(m: MovimientoMezcla) -> dict:
+    recepcion = getattr(m, "recepcion", None)
+    return {
+        "id": m.id,
+        "referencia": m.referencia,
+        "orden_produccion": _orden(m.orden_produccion),
+        "mezcla": _mezcla(m.mezcla),
+        "kg": svc.texto_kg(m.kg),
+        "fecha": m.fecha,
+        "entregado_por": _usuario(m.usuario),
+        "observaciones": m.observaciones,
+        "recepcion": recepcion and {
+            "kg_recibidos": svc.texto_kg(recepcion.kg_recibidos),
+            "diferencia": svc.texto_kg(recepcion.kg_recibidos - m.kg),
+            "motivo_diferencia": recepcion.motivo_diferencia,
+            "recibido_por": _usuario(recepcion.recibido_por),
+            "recibido_en": recepcion.recibido_en,
+        },
+    }
+
+
+def devolucion_json(d: DevolucionMezcla) -> dict:
+    return {
+        "id": d.id,
+        "numero": d.numero,
+        "orden_produccion": _orden(d.orden_produccion),
+        "mezcla": _mezcla(d.mezcla),
+        "kg": svc.texto_kg(d.kg),
+        "motivo": d.motivo,
+        "estado": d.estado,
+        "kg_recibidos": svc.texto_kg(d.kg_recibidos),
+        "diferencia": svc.texto_kg(d.kg_recibidos - d.kg) if d.kg_recibidos is not None else None,
+        "nota_cierre": d.nota_cierre,
+        "emitida_por": _usuario(d.emitida_por),
+        "emitida_en": d.emitida_en,
+        "cerrada_por": _usuario(d.cerrada_por),
+        "cerrada_en": d.cerrada_en,
+    }
+
+
+def consumo_json(f: svc.FlujoId) -> dict:
+    campos = ("entregado", "en_transito", "recibido", "devuelto", "consumo_real", "registrado", "en_area")
+    return {
+        "orden_produccion": _orden(f.orden_produccion),
+        "mezcla": _mezcla(f.mezcla),
+        **{f"kg_{c}": svc.texto_kg(getattr(f, c)) for c in campos},
     }

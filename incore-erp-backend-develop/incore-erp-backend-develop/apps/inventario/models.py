@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 from django.conf import settings
 # Create your models here.
 class Almacen(models.Model):
@@ -283,6 +283,44 @@ class Preparada(models.Model):
         return f"{self.orden.numero}-{self.numero}"
 
 
+class DevolucionMezcla(models.Model):
+    """Mezcla sobrante de un ID que Extrusión devuelve a Almacenes."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Por recibir"
+        RECIBIDA = "recibida", "Recibida"
+        ANULADA = "anulada", "Anulada"
+
+    numero = models.CharField(max_length=20, unique=True)
+    orden_produccion = models.ForeignKey("produccion.OrdenProduccion", on_delete=models.PROTECT, related_name="devoluciones_mezcla")
+    mezcla = models.ForeignKey(Mezcla, on_delete=models.PROTECT, related_name="devoluciones")
+    kg = models.DecimalField(max_digits=12, decimal_places=3)
+    motivo = models.CharField(max_length=255)
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
+    kg_recibidos = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    # Motivo de la diferencia al recibir o de la anulación.
+    nota_cierre = models.CharField(max_length=255, blank=True, default="")
+    emitida_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    emitida_en = models.DateTimeField(auto_now_add=True)
+    cerrada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    cerrada_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "devolucion_mezcla"
+        verbose_name = "Devolución de mezcla"
+        verbose_name_plural = "Devoluciones de mezcla"
+        ordering = ["-id"]
+        permissions = [("recibir_devolucion_mezcla", "Puede recibir devoluciones de mezcla en Almacenes")]
+        constraints = [
+            models.CheckConstraint(condition=Q(kg__gt=0), name="devolucion_mezcla_kg_positivo"),
+            models.CheckConstraint(
+                condition=Q(estado="recibida", kg_recibidos__gte=0, kg_recibidos__lte=F("kg"))
+                | (~Q(estado="recibida") & Q(kg_recibidos__isnull=True)),
+                name="devolucion_mezcla_recepcion",
+            ),
+        ]
+
+
 class MovimientoMezcla(models.Model):
     """Kardex de mezclas. Los importes se calculan al leerlo, en orden de registro."""
 
@@ -290,6 +328,7 @@ class MovimientoMezcla(models.Model):
         ENTRADA = "entrada", "Ingreso · mezcla preparada"
         SALIDA = "salida", "Salida · entrega a ID"
         ANULACION = "anulacion", "Ingreso · salida anulada"
+        DEVOLUCION = "devolucion", "Ingreso · devolución de ID"
 
     mezcla = models.ForeignKey(Mezcla, on_delete=models.PROTECT, related_name="movimientos")
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
@@ -298,6 +337,7 @@ class MovimientoMezcla(models.Model):
     preparada = models.OneToOneField(Preparada, on_delete=models.PROTECT, null=True, blank=True, related_name="movimiento")
     orden_produccion = models.ForeignKey("produccion.OrdenProduccion", on_delete=models.PROTECT, null=True, blank=True, related_name="movimientos_mezcla")
     anula = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True, related_name="anulacion")
+    devolucion = models.OneToOneField(DevolucionMezcla, on_delete=models.PROTECT, null=True, blank=True, related_name="movimiento")
     observaciones = models.CharField(max_length=255, blank=True, default="")
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="movimientos_mezcla")
     fecha = models.DateTimeField(auto_now_add=True)
@@ -310,9 +350,26 @@ class MovimientoMezcla(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(kg__gt=0), name="movimiento_mezcla_kg_positivo"),
             models.CheckConstraint(
-                condition=Q(tipo="entrada", preparada__isnull=False, orden_produccion__isnull=True, anula__isnull=True)
-                | Q(tipo="salida", preparada__isnull=True, orden_produccion__isnull=False, anula__isnull=True)
-                | Q(tipo="anulacion", preparada__isnull=True, orden_produccion__isnull=False, anula__isnull=False),
+                condition=Q(tipo="entrada", preparada__isnull=False, orden_produccion__isnull=True, anula__isnull=True, devolucion__isnull=True)
+                | Q(tipo="salida", preparada__isnull=True, orden_produccion__isnull=False, anula__isnull=True, devolucion__isnull=True)
+                | Q(tipo="anulacion", preparada__isnull=True, orden_produccion__isnull=False, anula__isnull=False, devolucion__isnull=True)
+                | Q(tipo="devolucion", preparada__isnull=True, orden_produccion__isnull=False, anula__isnull=True, devolucion__isnull=False),
                 name="movimiento_mezcla_origen",
             ),
         ]
+
+
+class RecepcionMezcla(models.Model):
+    """Confirmación de Extrusión de una entrega. Una salida sin recepción sigue en tránsito."""
+
+    salida = models.OneToOneField(MovimientoMezcla, on_delete=models.PROTECT, related_name="recepcion")
+    kg_recibidos = models.DecimalField(max_digits=12, decimal_places=3)
+    motivo_diferencia = models.CharField(max_length=255, blank=True, default="")
+    recibido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    recibido_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "recepcion_mezcla"
+        verbose_name = "Recepción de mezcla"
+        verbose_name_plural = "Recepciones de mezcla"
+        constraints = [models.CheckConstraint(condition=Q(kg_recibidos__gte=0), name="recepcion_mezcla_kg_valido")]

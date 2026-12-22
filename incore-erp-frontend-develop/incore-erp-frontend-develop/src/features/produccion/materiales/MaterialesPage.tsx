@@ -1,6 +1,7 @@
 /** Materiales y mezclas: materias primas, fórmulas, preparadas de hasta 250 kg y kardex de mezclas. */
 import { Link, useSearchParams } from "react-router-dom";
 
+import { Distribucion } from "./Distribucion";
 import { Ejecucion } from "./Ejecucion";
 import { KardexMezclas } from "./Kardex";
 import { MateriasPrimas } from "./MateriasPrimas";
@@ -42,6 +43,7 @@ export default function MaterialesPage() {
       {vista === "mezclas" && <Mezclas />}
       {vista === "ordenes" && <Ordenes onEjecutar={ejecutar} />}
       {vista === "ejecucion" && <Ejecucion elegida={orden} onElegir={ejecutar} />}
+      {vista === "distribucion" && <Distribucion />}
       {vista === "kardex" && <KardexMezclas />}
     </main>
   );

@@ -8,6 +8,7 @@ export const VISTAS = [
   { id: "mezclas", label: "Mezclas" },
   { id: "ordenes", label: "Órdenes de preparada" },
   { id: "ejecucion", label: "Ejecución de preparadas" },
+  { id: "distribucion", label: "Distribución" },
   { id: "kardex", label: "Kardex de mezclas" },
 ] as const;
 export type Vista = (typeof VISTAS)[number]["id"];
@@ -77,7 +78,7 @@ export const coincide = (busqueda: string, ...textos: Array<string | null | unde
 
 export function rolMateriales(p: Permisos | undefined): string {
   if (!p) return "Consulta";
-  return [p.puede_gestionar && "Jefatura de Producción", p.puede_cambiar_costos && "Costos"].filter(Boolean).join(" · ") || "Consulta";
+  return [p.puede_gestionar && "Jefatura de Producción", p.puede_recibir && "Extrusión", p.puede_recibir_devolucion && "Almacenes", p.puede_cambiar_costos && "Costos"].filter(Boolean).join(" · ") || "Consulta";
 }
 
 export function fechaHora(iso: string): string {
