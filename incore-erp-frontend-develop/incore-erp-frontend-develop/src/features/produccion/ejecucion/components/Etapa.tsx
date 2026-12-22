@@ -7,6 +7,7 @@ import { ejecucionApi } from "../ejecucion.api";
 import { fechaHora } from "../ejecucion.model";
 import type { OperacionDetalle, Respuesta } from "../ejecucion.types";
 import { VentanaEntregar } from "../../wip/Ventanas";
+import { AvisoMezcla } from "./AvisoMezcla";
 import { FormCalidad, FormFinalizar, FormMerma, FormProduccion, FormReabrir } from "./Formularios";
 
 const ESTADO = { pendiente: "Pendiente", en_proceso: "En proceso", completada: "Terminada" } as const;
@@ -72,13 +73,14 @@ export function Etapa({ operacion: o, fase, actual, activa, orden, bloqueada, ge
         <span><small>Hecho</small><b>{hecho}</b></span>
         <span><small>Merma</small><b>{fmt(o.kg_merma)} kg</b></span>
         {o.wip.recibido !== null && <span><small>Recibido</small><b>{fmt(o.wip.recibido)} kg</b></span>}
+        {o.mezcla?.disponible && <span><small>Mezcla sin usar</small><b>{fmt(o.mezcla.disponible)} kg</b></span>}
         <span><small>Entregado</small><b>{fmt(o.wip.entregado)} kg</b></span>
         <span><small>Avance</small><b>{fmtPct(fase?.avance ?? null)}</b></span>
       </div>
 
       {o.maquina_programada && o.estado !== "completada" && (
         <div className="pid-banner prg-banner-edit">
-          El cronograma publicado lo tiene en {o.maquina_programada.codigo}. La cola de producción no contará lo que se haga en {o.equipo.codigo}.
+          El cronograma publicado lo tiene en {o.maquina_programada.codigo}. Lo que se haga en {o.equipo.codigo} también cuenta en la cola.
           {o.estado === "pendiente" && gestiona && (programadaViable
             ? ` Puedes elegir ${o.maquina_programada.codigo} en «Máquina».`
             : ` ${o.maquina_programada.codigo} no figura como viable para este producto: reprograma el ID o revisa su viabilidad.`)}
@@ -123,8 +125,9 @@ export function Etapa({ operacion: o, fase, actual, activa, orden, bloqueada, ge
         />
       )}
 
+      {paso === "iniciar" && <AvisoMezcla mezcla={o.mezcla} />}
       {paso === "iniciar" && (ejecuta
-        ? <button type="button" className="pid-btn blue" disabled={ocupado || bloqueada} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa}</button>
+        ? <button type="button" className="pid-btn blue" disabled={ocupado || bloqueada || Boolean(o.mezcla?.impide_iniciar)} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa}</button>
         : <p className="prg-note">La inicia un Operador de Producción.</p>)}
 
       {paso === "producir" && (ejecuta ? (

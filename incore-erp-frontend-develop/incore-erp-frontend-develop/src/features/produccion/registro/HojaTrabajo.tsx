@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
+import { AvisoMezcla } from "../ejecucion/components/AvisoMezcla";
 import { FormFinalizar, FormMerma } from "../ejecucion/components/Formularios";
 import { ejecucionApi } from "../ejecucion/ejecucion.api";
 import { useAccionEjecucion } from "../ejecucion/ejecucion.hooks";
@@ -71,6 +72,7 @@ export function HojaTrabajo({ etapa, area }: { etapa: number; area: AreaRegistro
     ["Medida", h.producto?.medida ?? ""],
     ["Objetivo", `${fmt(h.objetivo, 0)} ${unidad}${h.kg_objetivo && unidad !== "kg" ? ` · ${fmt(h.kg_objetivo)} kg` : ""}`],
     ["Ingreso", o.wip.recibido === null ? "" : `${fmt(o.wip.recibido, 2)} kg`],
+    ["Mezcla sin usar", o.mezcla?.disponible ? `${fmt(o.mezcla.disponible, 2)} kg` : ""],
     ["Avance", fmtPct(h.fase?.avance ?? null)],
     ...h.instrucciones.map(i => [i.label, i.valor] as [string, string]),
   ];
@@ -108,7 +110,7 @@ export function HojaTrabajo({ etapa, area }: { etapa: number; area: AreaRegistro
         {o.detenida && <div className="pid-banner prg-banner-edit">Máquina detenida desde las {hora(h.paradas.find(p => !p.fin)?.inicio ?? null)}: {h.paradas.find(p => !p.fin)?.motivo}</div>}
         {o.estado === "completada" && <div className="pid-banner">Etapa terminada. <Link className="pid-link" to={`/produccion/ejecucion?id=${h.orden_produccion.id}`}>Calidad y entregas</Link></div>}
         {o.maquina_programada && o.estado !== "completada" && (
-          <div className="pid-banner prg-banner-edit">El cronograma lo tiene en {o.maquina_programada.codigo}. Puedes trabajarlo en {o.equipo.codigo}, pero la cola de producción solo cuenta lo hecho en {o.maquina_programada.codigo}.</div>
+          <div className="pid-banner prg-banner-edit">El cronograma lo tiene en {o.maquina_programada.codigo}. Puedes trabajarlo en {o.equipo.codigo}, y la cola de producción cuenta lo que hagas.</div>
         )}
         {o.estado === "pendiente" && h.ruta_aprobada && h.puede_gestionar && o.alternativas.length > 1 && (
           <Campo label="Máquina en la que se trabajará">
@@ -117,8 +119,9 @@ export function HojaTrabajo({ etapa, area }: { etapa: number; area: AreaRegistro
             </select>
           </Campo>
         )}
+        {o.paso === "iniciar" && h.ruta_aprobada && <AvisoMezcla mezcla={o.mezcla} />}
         {o.paso === "iniciar" && h.ruta_aprobada && h.puede_ejecutar && (
-          <button type="button" className="pid-btn blue" disabled={ocupado || h.bloqueo !== null} onClick={() => void ejecutar(() => ejecucionApi.iniciar(etapa))}>Iniciar {o.etapa}</button>
+          <button type="button" className="pid-btn blue" disabled={ocupado || h.bloqueo !== null || Boolean(o.mezcla?.impide_iniciar)} onClick={() => void ejecutar(() => ejecucionApi.iniciar(etapa))}>Iniciar {o.etapa}</button>
         )}
         {!h.puede_ejecutar && <p className="prg-note">Solo un Operador de Producción puede registrar.</p>}
 

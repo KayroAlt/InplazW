@@ -3,6 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from unittest.mock import patch
 
+from apps.inventario.models import RecepcionMezcla
 from apps.produccion.models import (
     BobinaProduccion, LoteProduccion, MermaProduccion, ParametrosFlexografiaOT, ProduccionOperacion, RegistroPieza,
     ResultadoProduccion,
@@ -57,6 +58,13 @@ class ExtrusionTests(RegistroBase):
         self.assertEqual(self.enviar(self.extrusion, "bobinas", {"bobina": "1", "unidades": 5, "operadores": "A", "scrap_kg": "1"}).status_code, 400)
         self.assertEqual(self.enviar(self.extrusion, "insumos", {"camara": 1, "color": "Azul"}).status_code, 400)
         self.assertEqual((MermaProduccion.objects.count(), LoteProduccion.objects.count()), (0, 0))
+
+    def test_el_scrap_del_renglon_tambien_gasta_mezcla(self):
+        RecepcionMezcla.objects.update(kg_recibidos=52)
+        r = self.pieza(self.extrusion, 50, 400, scrap_kg="2.5", scrap_motivo="Arranque")
+        self.assertIn("mezcla recibida", r["mensaje"])
+        self.assertFalse(MermaProduccion.objects.exists())
+        self.pieza(self.extrusion, 50, scrap_kg="2", scrap_motivo="Arranque")
 
     def test_no_conforme_no_se_puede_entregar(self):
         self.pieza(self.extrusion, 30)

@@ -11,6 +11,7 @@ from decimal import Decimal
 from django.db.models import Prefetch
 
 from apps.calidad.models import ControlCalidad
+from apps.inventario.services import mezclado_service as mezclado
 from apps.produccion.models import OrdenProduccion, OrdenRuta, ProduccionOperacion
 from apps.produccion.permisos import puede_ejecutar, puede_gestionar
 from apps.produccion.services import programacion_service as prog
@@ -139,7 +140,18 @@ def _wip_json(orden, operacion, control, destino, saldo):
     }
 
 
-def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio):
+def _mezcla_json(operacion, flujo):
+    """Mezcla del ID en Extrusión. `disponible` es None si nunca recibió: ya estaba en marcha."""
+    return {
+        "disponible": prog._q(flujo.en_area) if flujo and flujo.recibido > 0 else None,
+        "en_transito": prog._q(flujo.en_transito if flujo else CERO),
+        "impide_iniciar": (
+            mezclado.mezcla_para_iniciar(flujo) if operacion.estado == ProduccionOperacion.Estado.PENDIENTE else None
+        ),
+    }
+
+
+def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio, flujo):
     paso = operacion.ruta_operacion.ruta_paso.nombre
     clave = _fase_key(paso)
     resultados = list(operacion.resultados_produccion.all())
@@ -159,7 +171,7 @@ def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio):
         "etapa": prog.NOMBRES_FASE.get(clave, paso),
         "estado": operacion.estado,
         "equipo": prog._equipo_json(operacion.equipo),
-        # Solo cuando difiere: la cola no cuenta lo producido en otra máquina.
+        # Solo cuando difiere de la que se usa.
         "maquina_programada": (
             prog._equipo_json(programada) if programada and programada.id != operacion.equipo_id else None
         ),
@@ -174,6 +186,7 @@ def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio):
         "unidades_producidas": prog._q(_suma_unidades(resultados)),
         "kg_merma": prog._q(_suma_kg(mermas)),
         "paso": _paso_etapa(operacion, control, es_primera, saldo),
+        "mezcla": _mezcla_json(operacion, flujo) if es_primera and clave == "extrusion" else None,
         "wip": _wip_json(orden, operacion, control, destino, saldo),
         "calidad_final": {
             "resultado": control.resultado,
@@ -217,11 +230,11 @@ def _paso(orden, operaciones):
     return "completada", None
 
 
-def _id_json(orden, ctx, lineas):
+def _id_json(orden, ctx, lineas, flujo):
     ruta = next(iter(orden.rutas.all()), None)
     etapas = list(ruta.operaciones.all()) if ruta else []
     operaciones = [
-        _operacion_json(orden, o, lineas, i == 0, etapas[i + 1] if i + 1 < len(etapas) else None, ctx.ratio_kg)
+        _operacion_json(orden, o, lineas, i == 0, etapas[i + 1] if i + 1 < len(etapas) else None, ctx.ratio_kg, flujo)
         for i, o in enumerate(etapas)
     ]
     paso, actual = _paso(orden, operaciones)
@@ -240,10 +253,11 @@ def _id_json(orden, ctx, lineas):
 def listar(usuario):
     indice = prog.indice_cartera()
     lineas = prog.lineas_programadas(indice)
+    flujos = mezclado.flujo_por_id(indice, indice)
     return {
         "puede_gestionar": puede_gestionar(usuario),
         "puede_ejecutar": puede_ejecutar(usuario),
-        "ids": [_id_json(orden, indice[orden.id], lineas) for orden in _ordenes(indice)],
+        "ids": [_id_json(orden, indice[orden.id], lineas, flujos.get(orden.id)) for orden in _ordenes(indice)],
     }
 
 
@@ -267,7 +281,7 @@ def detalle(orden_id, usuario):
     if orden is None:
         return None
     lineas = prog.lineas_programadas([orden_id])
-    data = _id_json(orden, ctx, lineas)
+    data = _id_json(orden, ctx, lineas, mezclado.flujo_por_id([orden_id], {orden_id: ctx}).get(orden_id))
     ruta = next(iter(orden.rutas.all()), None)
     modelos = {o.id: o for o in ruta.operaciones.all()} if ruta else {}
     for fila in data["operaciones"]:

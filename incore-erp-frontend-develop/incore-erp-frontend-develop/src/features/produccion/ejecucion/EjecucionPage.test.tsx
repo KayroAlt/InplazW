@@ -17,7 +17,7 @@ import { leerCantidad } from "./ejecucion.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
-  paso: "iniciar", motivo_cierre: "",
+  paso: "iniciar", motivo_cierre: "", mezcla: null,
   wip: { destino: "Confección", a_almacenes: false, aceptado: "0.00", por_aclarar: "0.00", falta_entregar: true, recibido: null, por_recibir: "0.00", por_procesar: null, entregado: "0.00", en_transito: "0.00", por_entregar: "0.00", puede_entregar: false, requiere_visto_bueno: true },
   id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "pendiente", equipo: maquina(11, "EXT-01"), maquina_programada: null,
   iniciada_en: null, finalizada_en: null, detenida: false, unidad_sugerida: "kg", requiere_peso: false, registros: 0, kg_producidos: "0.00",
@@ -88,6 +88,16 @@ describe("EjecucionPage", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Aprobar ruta" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Aprobar ruta" }));
     expect(api.aprobarRuta).toHaveBeenCalledWith(5);
+  });
+
+  it("no inicia Extrusión sin mezcla recibida y lleva a recibirla", async () => {
+    abrir(id({
+      paso: "iniciar", operacion_actual: 1,
+      operaciones: [operacion({ mezcla: { disponible: null, en_transito: "100.00", impide_iniciar: "Hay 100 kg de mezcla en camino." } })],
+    }));
+    expect(await screen.findByText(/Hay 100 kg de mezcla en camino/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Distribución" })).toHaveAttribute("href", "/produccion/materiales?vista=distribucion");
+    expect(screen.getByRole("button", { name: "Iniciar Extrusión" })).toBeDisabled();
   });
 
   it("explica que la máquina programada no es viable", async () => {

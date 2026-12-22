@@ -32,6 +32,14 @@ export interface Operacion {
   kg_merma: string | null;
   /** null si a la etapa no le queda nada por hacer. */
   paso: PasoEtapa | null;
+  /** Mezcla del ID; solo en Extrusión como primera etapa. */
+  mezcla: {
+    /** Recibida y sin usar. null si nunca recibió mezcla. */
+    disponible: string | null;
+    en_transito: string;
+    /** Motivo por el que todavía no puede iniciar. */
+    impide_iniciar: string | null;
+  } | null;
   /** Material que recibe y entrega. null en kg: hay registros sin peso, o no aplica a la etapa. */
   wip: {
     /** Área que sigue o, en la última etapa, Almacenes. */

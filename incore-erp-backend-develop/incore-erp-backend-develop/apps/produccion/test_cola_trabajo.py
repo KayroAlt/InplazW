@@ -108,9 +108,7 @@ class ColaTrabajoTests(ColaBase):
         with reloj(momento(MARTES, 10)):
             self.assertEqual(self.habilitar(MARTES, (self.o1, 30)).status_code, 201)
             self.assertEqual(self.habilitar(MIERCOLES, (self.o1, 20)).status_code, 201)
-        # 10 kg en EXT-01 el martes; 50 kg del mismo ID en otra máquina no cuentan.
         self.resultado(self.o1, self.ext1, 10, MARTES, 15)
-        self.resultado(self.o1, self.ext2, 50, MARTES, 16)
         with reloj(momento(MIERCOLES, 10)):
             r = self.cola()
         filas = {t["jornada"]: t for t in r.data["trabajos"]}
@@ -131,6 +129,40 @@ class ColaTrabajoTests(ColaBase):
                          ("5.00", "parcial"))
         martes = self.api.get(f"{URL}{self.plan_id}/cola/", {"jornada": MARTES.isoformat()}).data
         self.assertEqual(martes["trabajos"][0]["estado"], "completado")
+
+    def test_cuenta_lo_producido_en_otra_maquina(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 30), (self.o2, 20))
+            self.habilitar(MIERCOLES, (self.o1, 20))
+        # OT-00001 está programado en EXT-01 y se trabajó en las dos.
+        self.resultado(self.o1, self.ext1, 10, MARTES, 15)
+        self.resultado(self.o1, self.ext2, 25, MARTES, 16)
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 35
+        martes = MARTES.isoformat()
+        with reloj(momento(MIERCOLES, 10)):
+            hoy = self.cola().data
+            ayer = self.cola(jornada=martes).data
+        filas = {t["orden_produccion"]["numero"]: t for t in ayer["trabajos"]}
+        self.assertEqual((filas["OT-00001"]["estado"], filas["OT-00001"]["equipo"]["codigo"]), ("completado", "EXT-01"))
+        # Lo que hizo EXT-02 es de OT-00001: el otro ID de esa máquina no avanza.
+        self.assertEqual(filas["OT-00002"]["kg_hechos"], "0.00")
+        self.assertEqual([(t["orden_produccion"]["numero"], t["kg_hechos"], t["kg_saldo"]) for t in hoy["trabajos"]],
+                         [("OT-00001", "0.00", "20.00"), ("OT-00002", "0.00", "20.00")])
+        # 100 del plan − 35 hechos − 20 en cola: los kg no se descuentan dos veces.
+        saldo = {c["orden_produccion"]["numero"]: c["kg_habilitable"] for c in hoy["candidatos"]}
+        self.assertEqual(saldo["OT-00001"], "45.00")
+
+    def test_retirar_no_toma_lo_hecho_de_otra_habilitacion(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 10))
+            self.habilitar(MARTES, (self.o1, 20))
+        segunda = HabilitacionJornada.objects.latest("id")
+        self.resultado(self.o1, self.ext2, 10, MARTES, 11)
+        self.resultado(self.o1, self.ext2, 15, MARTES, 11)
+        with reloj(momento(MARTES, 12)):
+            r = self.api.post(f"{URL}{self.plan_id}/retirar-habilitacion/",
+                              {"habilitacion": segunda.id, "motivo": "Falta de material"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
 
     def test_no_cuenta_lo_producido_antes_de_habilitar(self):
         self.resultado(self.o1, self.ext1, 25, MARTES, 9)

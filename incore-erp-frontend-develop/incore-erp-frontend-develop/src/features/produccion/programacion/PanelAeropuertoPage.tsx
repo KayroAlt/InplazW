@@ -102,7 +102,10 @@ function Tablero({ panel, actualizado }: { panel: PanelArea; actualizado: string
             {trabajos.length === 0 && <tr><td colSpan={7} className="aero-vacio">No hay trabajos habilitados en esta jornada.</td></tr>}
             {trabajos.map(t => (
               <tr key={t.id}>
-                <td className="aero-grande">{t.equipo?.codigo ?? "—"}</td>
+                <td>
+                  <b className="aero-grande">{t.equipo?.codigo ?? "—"}</b>
+                  {t.equipo_real && <small>Se trabaja en {t.equipo_real.codigo}</small>}
+                </td>
                 <td>
                   <b className="aero-grande">{t.orden_produccion.numero}</b>
                   <small>{detalleProducto(t.producto)}{t.arrastre ? " · Arrastre" : ""}</small>
@@ -118,7 +121,7 @@ function Tablero({ panel, actualizado }: { panel: PanelArea; actualizado: string
         </table>
       </div>
       {cronograma && panel.maquinas_libres.length > 0 && (
-        <p className="aero-nota">Máquinas sin trabajo habilitado: {panel.maquinas_libres.map(m => m.codigo).join(", ")}</p>
+        <p className="aero-nota">Máquinas libres: {panel.maquinas_libres.map(m => m.codigo).join(", ")}</p>
       )}
 
       {siguientes.length > 0 && (
@@ -149,7 +152,7 @@ function Tablero({ panel, actualizado }: { panel: PanelArea; actualizado: string
               <tbody>
                 {completados.map(c => (
                   <tr key={c.id}>
-                    <td>{c.jornada}</td><td>{c.equipo?.codigo ?? "—"}</td>
+                    <td>{c.jornada}</td><td>{(c.equipo_real ?? c.equipo)?.codigo ?? "—"}</td>
                     <td><b>{c.orden_produccion.numero}</b></td><td className="num">{fmt(c.kg_hechos)}</td>
                   </tr>
                 ))}

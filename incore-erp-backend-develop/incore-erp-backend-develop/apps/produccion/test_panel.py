@@ -9,7 +9,7 @@ from apps.inventario.test_mezclado import MARTES, URL as MEZCLADO, MezcladoBase
 from apps.produccion.models import HabilitacionJornada, PlanProduccion
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.test_cola_trabajo import ColaBase, LUNES, MIERCOLES
-from apps.produccion.test_ejecucion import EjecucionBase
+from apps.produccion.test_ejecucion import API, EjecucionBase
 from apps.produccion.test_programacion import URL, momento, reloj
 
 PANEL = f"{URL}panel/"
@@ -90,6 +90,35 @@ class PanelMezclaTests(MezcladoBase):
         entrega = MovimientoMezcla.objects.filter(tipo="salida").latest("id")
         self.lectura.post(f"{MEZCLADO}distribucion/{entrega.id}/recibir/", {"kg_recibidos": "50"}, format="json")
         self.assertEqual((material()["estado"], material()["kg_disponibles"]), ("listo", "150.00"))
+
+
+class PanelOtraMaquinaTests(EjecucionBase):
+    def test_id_trabajado_en_una_maquina_distinta_de_la_programada(self):
+        """Programado en EXT-01; la ruta lo ejecuta en EXT-02."""
+        self.crear_ruta()
+        self.programar(self.orden, self.ext1)
+        plan = PlanProduccion.objects.latest("id")
+        HabilitacionJornada.objects.create(
+            plan_produccion=plan, version=plan.version, referencia="COLA-1", jornada=prog.jornada_operativa(),
+            orden_produccion=self.orden, equipo=self.ext1, kg_habilitados=60,
+        )
+        self.dar_mezcla(60)
+        self.api.post(f"{API}ordenes-produccion/{self.orden.id}/aprobar_jefe/")
+
+        def panel():
+            return self.api.get(PANEL, {"area": self.areas["Extrusión"].id}).data
+
+        self.assertIsNone(panel()["trabajos"][0]["equipo_real"])
+        self.assertEqual([m["codigo"] for m in panel()["maquinas_libres"]], ["EXT-02", "EXT-03"])
+        extrusion = self.operaciones()[0]
+        self.assertEqual(self.accion(extrusion, "iniciar").status_code, 200)
+        self.extruir(extrusion, 40)
+        trabajo = panel()["trabajos"][0]
+        self.assertEqual((trabajo["equipo"]["codigo"], trabajo["equipo_real"]["codigo"]), ("EXT-01", "EXT-02"))
+        self.assertEqual((trabajo["kg_hechos"], trabajo["kg_saldo"], trabajo["material"]["kg_disponibles"]), ("40.00", "20.00", "20.00"))
+        self.assertEqual([m["codigo"] for m in panel()["maquinas_libres"]], ["EXT-03"])
+        self.extruir(extrusion, 20)
+        self.assertEqual((panel()["trabajos"], panel()["completados"][0]["equipo_real"]["codigo"]), ([], "EXT-02"))
 
 
 class PanelWipTests(EjecucionBase):

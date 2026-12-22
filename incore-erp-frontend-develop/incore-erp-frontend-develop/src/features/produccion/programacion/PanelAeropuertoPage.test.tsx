@@ -13,7 +13,7 @@ import PanelAeropuertoPage from "./PanelAeropuertoPage";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const trabajo = (extra: Partial<TrabajoPanel> = {}): TrabajoPanel => ({
-  id: 1, equipo: maquina(11, "EXT-01"), orden_produccion: { id: 1, numero: "OT-1", estado: "en_proceso" }, pedido: null, producto: null,
+  id: 1, equipo: maquina(11, "EXT-01"), equipo_real: null, orden_produccion: { id: 1, numero: "OT-1", estado: "en_proceso" }, pedido: null, producto: null,
   posicion: 1, arrastre: false, kg_habilitados: "200.00", kg_hechos: "50.00", kg_saldo: "150.00", destino: "Confección",
   material: { estado: "parcial", estado_label: "Parcial", kg_disponibles: "100.00", kg_en_transito: "50.00" }, ...extra,
 });
@@ -45,7 +45,13 @@ describe("PanelAeropuertoPage", () => {
     for (const texto of ["EXT-01", "OT-1", "200,0", "50,0", "150,0", "Parcial", "100,0 kg en el área · 50,0 kg en camino", "Confección"]) {
       expect(within(tabla).getByText(texto)).toBeInTheDocument();
     }
-    expect(screen.getByText(/sin trabajo habilitado: EXT-02/)).toBeInTheDocument();
+    expect(screen.getByText(/Máquinas libres: EXT-02/)).toBeInTheDocument();
+  });
+
+  it("avisa si el ID se trabaja en otra máquina", async () => {
+    api.panel.mockResolvedValue(panel({ trabajos: [trabajo({ equipo_real: maquina(12, "EXT-02") })], maquinas_libres: [] }));
+    abrir();
+    expect(await screen.findByText("Se trabaja en EXT-02")).toBeInTheDocument();
   });
 
   it("cambia de área y respeta la de la URL", async () => {

@@ -13,7 +13,7 @@ en service.py.
 
 from django.db import transaction
 from django.utils import timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 
 from apps.produccion.models import (
     OrdenProduccion,
@@ -24,6 +24,7 @@ from apps.produccion.models import (
     ResultadoProduccion,
     ReaperturaOperacion,
 )
+from apps.inventario.services import mezclado_service as mezclado
 from apps.produccion.services import wip_service as wip
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.recursos.models import Equipo
@@ -37,6 +38,29 @@ from apps.produccion.models import (
     ProduccionOperacion,
     MermaProduccion,
 )
+
+
+def _es_extrusion(operacion):
+    return _fase_key(operacion.ruta_operacion.ruta_paso.nombre) == "extrusion"
+
+
+def _exceso_de_mezcla(operacion, kg):
+    """Mensaje si Extrusión registraría más kg que la mezcla recibida; None si alcanza.
+
+    Una etapa reabierta por Calidad no tiene límite: su cola ya se cumplió y Materiales no
+    puede entregarle más mezcla para reponer lo rechazado.
+    """
+    if not _es_extrusion(operacion) or operacion.reaperturas.exists():
+        return None
+    disponible = mezclado.mezcla_disponible(operacion.orden_ruta.orden_produccion_id)
+    if disponible is None or kg <= disponible:
+        return None
+    return (
+        f"Solo quedan {max(disponible, Decimal('0')).quantize(Decimal('0.01'), rounding=ROUND_DOWN)} kg de mezcla recibida "
+        "sin usar. Recibe otra entrega de mezcla para registrar más."
+    )
+
+
 @transaction.atomic
 def iniciar_operacion(
     produccion_operacion_id,
@@ -51,6 +75,7 @@ def iniciar_operacion(
     - El equipo debe estar operativo.
     - El equipo no debe estar ocupado.
     - Si existe una operación anterior, debe haber recibido al menos una entrega de ella.
+    - Extrusión, como primera etapa, debe tener mezcla recibida.
 
     pendiente → en_proceso
     """
@@ -268,6 +293,12 @@ def iniciar_operacion(
                 "operacion_anterior": operacion_anterior.id,
             }
 
+    elif _es_extrusion(operacion):
+        flujo = mezclado.flujo_por_id({orden_produccion.id}, {}).get(orden_produccion.id)
+        sin_mezcla = mezclado.mezcla_para_iniciar(flujo)
+        if sin_mezcla:
+            return {"exito": False, "mensaje": sin_mezcla, "operacion": operacion.id}
+
     # --------------------------------------------------
     # 6. INICIAR OPERACIÓN
     # --------------------------------------------------
@@ -362,8 +393,7 @@ def registrar_produccion(
             "operacion": operacion.id,
         }
 
-    proceso = operacion.ruta_operacion.ruta_paso.nombre
-    es_extrusion = _fase_key(proceso) == "extrusion"
+    es_extrusion = _es_extrusion(operacion)
 
     # La versión de producto es opcional para pedidos que conservan sólo la
     # especificación solicitada. Cuando el pedido sí eligió ProductoVersion,
@@ -460,6 +490,10 @@ def registrar_produccion(
                 "cantidad_producida": cantidad,
                 "cantidad_bobinas": peso_bobinas,
             }
+
+        exceso = _exceso_de_mezcla(operacion, cantidad)
+        if exceso:
+            return {"exito": False, "mensaje": exceso, "operacion": operacion.id}
 
     codigo_lote = (codigo_lote or "").strip() or _siguiente_codigo_lote(operacion)
     if LoteProduccion.objects.filter(codigo=codigo_lote).exists():
@@ -667,6 +701,12 @@ def registrar_merma(
             "exito": False,
             "mensaje": "La clasificación de la merma no es válida.",
         }
+
+    # El producto no conforme ya se contó como producido.
+    if clasificacion != MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME and es_unidad_kg(unidad_medida):
+        exceso = _exceso_de_mezcla(operacion, cantidad)
+        if exceso:
+            return {"exito": False, "mensaje": exceso}
 
     merma = MermaProduccion.objects.create(
         produccion_operacion=operacion,

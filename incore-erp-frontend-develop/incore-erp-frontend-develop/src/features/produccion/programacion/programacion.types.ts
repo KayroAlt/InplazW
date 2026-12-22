@@ -286,6 +286,8 @@ export interface TrabajoCola {
   jornada: string;
   version: number;
   equipo: Maquina | null;
+  /** Máquina en la que se trabaja, solo si es distinta de la programada. */
+  equipo_real: Maquina | null;
   orden_produccion: IdBasico["orden_produccion"];
   pedido: PedidoRef | null;
   producto: ProductoRef | null;
@@ -349,7 +351,7 @@ export interface MaterialPanel {
 type IdPanel = Pick<TrabajoCola, "equipo" | "orden_produccion" | "pedido" | "producto">;
 
 export interface TrabajoPanel extends IdPanel,
-  Pick<TrabajoCola, "id" | "posicion" | "arrastre" | "kg_habilitados" | "kg_hechos" | "kg_saldo"> {
+  Pick<TrabajoCola, "id" | "equipo_real" | "posicion" | "arrastre" | "kg_habilitados" | "kg_hechos" | "kg_saldo"> {
   destino: string | null;
   material: MaterialPanel;
 }
@@ -362,6 +364,6 @@ export interface PanelArea {
   cronograma: { id: number; numero: number | null; version: number } | null;
   trabajos: TrabajoPanel[];
   siguientes: Array<IdPanel & Pick<CandidatoCola, "linea_id" | "kg_habilitable">>;
-  completados: Array<IdPanel & Pick<TrabajoCola, "id" | "jornada" | "kg_hechos">>;
+  completados: Array<IdPanel & Pick<TrabajoCola, "id" | "equipo_real" | "jornada" | "kg_hechos">>;
   maquinas_libres: Maquina[];
 }

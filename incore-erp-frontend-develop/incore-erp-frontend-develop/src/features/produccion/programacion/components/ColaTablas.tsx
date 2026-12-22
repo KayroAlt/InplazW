@@ -82,7 +82,10 @@ export function ColaMaquinas({ cola, equipo, gestion: g, puede }: {
                     <td>{fmt(t.kg_habilitados, 2)}</td>
                     <td>{fmt(t.kg_hechos, 2)}</td>
                     <td><b>{fmt(t.kg_saldo, 2)}</b></td>
-                    <td className="left"><EstadoTrabajo trabajo={t} /></td>
+                    <td className="left">
+                      <EstadoTrabajo trabajo={t} />
+                      {t.equipo_real && <small className="prg-note"> Se trabaja en {t.equipo_real.codigo}</small>}
+                    </td>
                     {puede && <td><RetirarSaldo trabajo={t} gestion={g} /></td>}
                   </tr>
                 ))}
@@ -121,7 +124,7 @@ export function HistorialCola({ trabajos }: { trabajos: TrabajoCola[] }) {
               <td className="left">{t.jornada}</td>
               <td className="left">{t.referencia}</td>
               <td className="left">{etiquetaVersion(t.version)}</td>
-              <td className="left">{t.equipo?.codigo ?? "—"}</td>
+              <td className="left">{t.equipo?.codigo ?? "—"}{t.equipo_real && ` (hecho en ${t.equipo_real.codigo})`}</td>
               <td className="left"><b>{t.orden_produccion.numero}</b></td>
               <td>{fmt(t.kg_habilitados, 2)}</td>
               <td>{fmt(t.kg_hechos, 2)}</td>

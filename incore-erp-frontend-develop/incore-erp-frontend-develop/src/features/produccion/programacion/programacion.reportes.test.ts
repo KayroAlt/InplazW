@@ -83,7 +83,7 @@ describe("PDFs de programación", () => {
       jornadas: [{ fecha: "2026-12-21", etiqueta: "", hoy: true, pasada: false }],
       maquinas: [{ equipo: maquina, dias: { "2026-12-21": "30" }, total: "30" }],
       equipo_filtrado: null, puede_habilitar: true, motivo_bloqueo: null, candidatos: [],
-      trabajos: [{ id: 1, referencia: "COLA-00001", jornada: "2026-12-21", version: 1, equipo: maquina, orden_produccion: orden, pedido, producto,
+      trabajos: [{ id: 1, referencia: "COLA-00001", jornada: "2026-12-21", version: 1, equipo: maquina, equipo_real: null, orden_produccion: orden, pedido, producto,
         kg_habilitados: "30", kg_hechos: "10", kg_saldo: "20", estado: "parcial", estado_label: "Parcial", arrastre: false, posicion: 1, puede_retirar: true,
         creado_por: null, creado_en: "", liberado_en: null, motivo_liberacion: "" }],
       resumen: { kg_habilitados: "30", kg_hechos: "10", kg_saldo: "20", kg_arrastre: "0", kg_habilitable: "0" },
