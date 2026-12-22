@@ -113,6 +113,9 @@ export function riesgoDescripcion(pedido: PedidoIdsPedido): string {
 
 export function estadoId(id: PedidoIdProduccion): { label: string; tone: EstadoVista | "neutral" } {
   const label = ID_ESTADO_LABEL[id.estado] ?? id.estado.replaceAll("_", " ");
+  // Producción terminó, pero Almacenes todavía no aceptó todo el producto (NEPA).
+  const almacenes = id.fases.find(f => f.clave === "almacenes");
+  if (id.estado === "completada" && almacenes && almacenes.estado !== "completada") return { label: "Por entregar", tone: "en_curso" };
   if (["completada", "finalizada"].includes(id.estado) || id.avance >= 100) return { label: "Finalizado", tone: "finalizado" };
   if (id.estado === "cancelada") return { label, tone: "neutral" };
   if (id.iniciada || id.estado === "en_proceso") return { label: "En curso", tone: "en_curso" };

@@ -128,6 +128,11 @@ class DevolverWipInputSerializer(serializers.Serializer):
     motivo = serializers.CharField(max_length=255)
 
 
+class AclararDiferenciaInputSerializer(serializers.Serializer):
+    resultado = serializers.ChoiceField(choices=["retornada", "baja"])
+    nota = serializers.CharField(max_length=255)
+
+
 class HomologarProductoSerializer(serializers.Serializer):
     decision = serializers.ChoiceField(choices=["homologar", "rechazar"])
     numero = serializers.CharField(required=False, allow_blank=True, default="", max_length=50)

@@ -111,21 +111,29 @@ def _paso_etapa(operacion, control, es_primera, saldo):
 def _wip_json(orden, operacion, control, destino, saldo):
     """Material de la etapa: lo que recibió, lo que le queda y lo que puede entregar."""
     aprobada = control is not None and control.resultado == ControlCalidad.Resultado.APROBADO
+    if destino:
+        abierta = (
+            orden.estado == OrdenProduccion.Estado.EN_PROCESO
+            and destino.estado != ProduccionOperacion.Estado.COMPLETADA
+        )
+        hay_kg = bool(saldo.por_entregar)
+    else:
+        abierta = orden.estado in (OrdenProduccion.Estado.EN_PROCESO, OrdenProduccion.Estado.COMPLETADA)
+        # Sin peso por unidad, los kg se conocen al pesar la entrega.
+        hay_kg = saldo.por_entregar is None or saldo.por_entregar > 0
     return {
-        "destino": wip.nombre_etapa(destino) if destino else None,
+        "destino": wip.nombre_etapa(destino) if destino else wip.ALMACENES,
+        "a_almacenes": destino is None,
+        "aceptado": prog._q(saldo.aceptado),
+        "por_aclarar": prog._q(saldo.por_aclarar),
+        "falta_entregar": destino is not None or wip.falta_entregar_a_almacenes(orden, saldo),
         "recibido": None if saldo.es_primera else prog._q(saldo.recibido),
         "por_recibir": prog._q(saldo.por_recibir),
         "por_procesar": prog._q(saldo.por_procesar),
         "entregado": prog._q(saldo.entregado),
         "en_transito": prog._q(saldo.en_transito),
-        "por_entregar": prog._q(saldo.por_entregar) if destino else None,
-        "puede_entregar": bool(
-            destino
-            and orden.estado == OrdenProduccion.Estado.EN_PROCESO
-            and destino.estado != ProduccionOperacion.Estado.COMPLETADA
-            and (control is None or aprobada)
-            and saldo.por_entregar
-        ),
+        "por_entregar": prog._q(saldo.por_entregar),
+        "puede_entregar": abierta and hay_kg and (control is None or aprobada),
         "requiere_visto_bueno": wip.EXIGE_VISTO_BUENO and not aprobada,
     }
 
@@ -187,6 +195,12 @@ def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio):
 def _paso(orden, operaciones):
     """Paso pendiente del ID y la operación a la que corresponde."""
     if orden.estado == OrdenProduccion.Estado.COMPLETADA:
+        # Producción terminó; el ID se completa cuando Almacenes acepta el producto (NEPA).
+        ultima = operaciones[-1] if operaciones else None
+        if ultima and ultima["wip"]["falta_entregar"]:
+            return "entregar", ultima
+        if ultima and Decimal(ultima["wip"]["en_transito"]) > 0:
+            return "recibir", ultima
         return "completada", None
     if not operaciones:
         return "crear_ruta", None

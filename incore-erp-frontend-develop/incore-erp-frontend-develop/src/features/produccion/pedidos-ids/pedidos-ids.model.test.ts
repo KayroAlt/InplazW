@@ -7,6 +7,7 @@ import {
   filasIds,
   filtrarCartera,
   fmt,
+  estadoId,
   importeId,
   medidaProducto,
   rangoEntrega,
@@ -129,5 +130,12 @@ describe("productos e IDs", () => {
 
   it("arma la medida como ancho × largo × micras · MATERIAL", () => {
     expect(medidaProducto(p1.productos[0])).toBe("40 × 60 × 35 µ · BD NEGRO C/REP");
+  });
+
+  it("no da por finalizado un ID que Almacenes no terminó de aceptar", () => {
+    const base = p1.productos[0].ids[0];
+    const almacenes = { ...base.fases[0], clave: "almacenes", nombre: "Almacenes" };
+    const con = (estado: "en_proceso" | "completada") => estadoId({ ...base, estado: "completada", avance: 90, fases: [...base.fases, { ...almacenes, estado }] }).label;
+    expect([con("en_proceso"), con("completada")]).toEqual(["Por entregar", "Finalizado"]);
   });
 });

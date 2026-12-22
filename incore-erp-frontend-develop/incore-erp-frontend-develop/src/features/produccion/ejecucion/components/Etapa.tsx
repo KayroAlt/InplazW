@@ -72,7 +72,7 @@ export function Etapa({ operacion: o, fase, actual, activa, orden, bloqueada, ge
         <span><small>Hecho</small><b>{hecho}</b></span>
         <span><small>Merma</small><b>{fmt(o.kg_merma)} kg</b></span>
         {o.wip.recibido !== null && <span><small>Recibido</small><b>{fmt(o.wip.recibido)} kg</b></span>}
-        {o.wip.destino && <span><small>Entregado</small><b>{fmt(o.wip.entregado)} kg</b></span>}
+        <span><small>Entregado</small><b>{fmt(o.wip.entregado)} kg</b></span>
         <span><small>Avance</small><b>{fmtPct(fase?.avance ?? null)}</b></span>
       </div>
 
@@ -106,13 +106,16 @@ export function Etapa({ operacion: o, fase, actual, activa, orden, bloqueada, ge
           {paso === "recibir" && <Link className="pid-link" to="/produccion/wip">Recibir en WIP</Link>}
         </p>
       )}
-      {activa && ejecuta && o.wip.puede_entregar && o.wip.destino && o.wip.por_entregar && (
+      {activa && o.wip.a_almacenes && num(o.wip.en_transito) > 0 && (
+        <p className="prg-note">{fmt(o.wip.en_transito, 2)} kg esperan a Almacenes. <Link className="pid-link" to="/produccion/wip?vista=nepa">Recibir</Link></p>
+      )}
+      {activa && ejecuta && o.wip.puede_entregar && (
         <div className="prg-row">
           <button type="button" className="pid-btn mini blue" disabled={ocupado} onClick={() => setEntregando(true)}>Entregar a {o.wip.destino}</button>
-          <span className="prg-note">{fmt(o.wip.por_entregar, 2)} kg listos</span>
+          <span className="prg-note">{o.wip.por_entregar === null ? "Se pesa al entregar" : `${fmt(o.wip.por_entregar, 2)} kg listos`}</span>
         </div>
       )}
-      {entregando && o.wip.destino && o.wip.por_entregar && (
+      {entregando && (
         <VentanaEntregar
           listo={{ operacion: o.id, orden_produccion: orden, origen: o.etapa, destino: o.wip.destino, kg: o.wip.por_entregar, requiere_visto_bueno: o.wip.requiere_visto_bueno }}
           onCerrar={() => setEntregando(false)}

@@ -237,7 +237,7 @@ export function AvanceProductivoModal({ linea, hoy, onCerrar }: {
           <div><small>Ruta</small><b>{(linea.ruta ?? []).join(" → ") || "—"}</b>{linea.ruta_origen === "comercial" && <small>Ruta prevista (sin ruta de producción)</small>}</div>
         </div>
         <p className="prg-note">
-          Avance integral: promedio del avance de las etapas de la ruta. Cumplimiento PT: producto terminado aceptado sobre el objetivo.
+          Avance integral: promedio del avance de las etapas de la ruta y de lo aceptado por Almacenes. Cumplimiento PT: producto terminado aceptado sobre el objetivo.
           Los kg por etapa se convierten desde la unidad comercial del ID.
         </p>
       </div>

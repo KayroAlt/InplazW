@@ -42,6 +42,8 @@ from apps.produccion.models import (
 )
 from apps.comercial.models import PedidoDetalle
 from apps.produccion.services.pedidos_ids_service import (
+    FASE_ALMACENES,
+    NOMBRE_ALMACENES,
     NOMBRES_FASE,
     UNIDADES_KG,
     _ruta_comercial,
@@ -307,7 +309,12 @@ class ContextoId:
             for fase in fases:
                 hecho = _dec(fase.get("producido")) or CERO
                 # Sin peso por unidad se muestran los kg reales registrados en la etapa.
-                hecho_kg = hecho * ratio if ratio is not None else _dec(fase.get("producido_kg"))
+                # A Almacenes se entrega siempre en kg: valen los pesados.
+                es_almacenes = fase.get("clave") == FASE_ALMACENES
+                hecho_kg = hecho * ratio if ratio is not None and not es_almacenes else _dec(fase.get("producido_kg"))
+                pendiente_kg = max(objetivo_kg - hecho_kg, CERO) if objetivo_kg is not None and hecho_kg is not None else None
+                if es_almacenes and fase.get("estado") == "completada":
+                    pendiente_kg = CERO
                 if "avance" in fase:
                     avance = float(fase["avance"]) if fase["avance"] is not None else None
                 else:
@@ -316,12 +323,12 @@ class ContextoId:
                     "etapa": fase.get("nombre") or fase.get("clave"),
                     "objetivo_kg": _q(objetivo_kg),
                     "hecho_kg": _q(hecho_kg),
-                    "pendiente_kg": _q(max(objetivo_kg - hecho_kg, CERO)) if objetivo_kg is not None and hecho_kg is not None else None,
+                    "pendiente_kg": _q(pendiente_kg),
                     "avance": round(avance, 2) if avance is not None else None,
                     "estado": fase.get("estado", "pendiente"),
                 })
         else:
-            for etapa in self.ruta:
+            for etapa in [*self.ruta, NOMBRE_ALMACENES] if self.ruta else []:
                 filas.append({
                     "etapa": etapa,
                     "objetivo_kg": _q(objetivo_kg),
@@ -352,7 +359,7 @@ class ContextoId:
             "ruta_origen": self.ruta_origen,
             "ruta": self.ruta,
             "fases": self.fases_kg(),
-            # Producto terminado aceptado del ID (kg), según resultados finales registrados.
+            # Producto terminado aceptado por Almacenes (kg).
             "kg_pt": _q(_dec(self.data.get("kg_terminado"))),
         }
 

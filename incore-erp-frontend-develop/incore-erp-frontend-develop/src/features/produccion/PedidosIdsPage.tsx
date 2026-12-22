@@ -325,7 +325,7 @@ export default function PedidosIdsPage() {
           </div>
         </div>
         <div className="pid-footnote">
-          * Unidades y kg terminados según resultados registrados en producción (no conteo físico); * junto a una cantidad indica datos
+          * Unidades y kg terminados según lo aceptado por Almacenes (NEPA); las unidades se calculan con el peso producido; * junto a una cantidad indica datos
           parciales. El importe por ID se prorratea según su cantidad planificada. Alertas: días hasta la entrega y producción pendiente.
         </div>
       </section>

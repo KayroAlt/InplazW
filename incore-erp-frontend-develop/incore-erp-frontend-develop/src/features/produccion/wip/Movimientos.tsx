@@ -1,4 +1,4 @@
-/** Historial de entregas entre áreas. */
+/** Historial de entregas entre áreas y a Almacenes (NEPA). */
 import { useState } from "react";
 
 import { LoadingState } from "@/components/ui/States";
@@ -24,6 +24,13 @@ export function Movimientos({ onVerId }: { onVerId: (orden: number) => void }) {
     <section className="pid-card prg-card" aria-label="Movimientos">
       <Aviso error={q.error} />
       <div className="eje-filtros">
+        <Campo label="Tipo">
+          <select className="pid-select" value={filtro.tipo ?? ""} onChange={e => filtrar({ tipo: e.target.value as FiltroMovimientos["tipo"] })}>
+            <option value="">Todos</option>
+            <option value="areas">Entre áreas</option>
+            <option value="nepa">A Almacenes (NEPA)</option>
+          </select>
+        </Campo>
         <Campo label="Estado">
           <select className="pid-select" value={filtro.estado ?? ""} onChange={e => filtrar({ estado: e.target.value as EstadoEntrega })}>
             <option value="">Todos</option>
@@ -42,7 +49,7 @@ export function Movimientos({ onVerId }: { onVerId: (orden: number) => void }) {
           <tbody>
             {!d?.movimientos.length && <tr><td colSpan={8} className="pid-empty">No hay movimientos.</td></tr>}
             {d?.movimientos.map(e => {
-              const notas = [e.observaciones, e.motivo].filter(Boolean).join(" · ");
+              const notas = [e.observaciones, e.motivo, e.diferencia_nota].filter(Boolean).join(" · ");
               return (
                 <tr key={e.id} className="pid-row">
                   <td className="left">{fechaHora(e.entregada_en)}</td>
@@ -50,13 +57,14 @@ export function Movimientos({ onVerId }: { onVerId: (orden: number) => void }) {
                   <td className="prg-prod"><b><button type="button" className="pid-link" aria-label={`Kardex de ${e.orden_produccion.numero}`} onClick={() => onVerId(e.orden_produccion.id)}>{e.orden_produccion.numero}</button></b>{e.cliente}</td>
                   <td className="left">{e.origen} → {e.destino}</td>
                   <td>{fmt(e.kg, 2)}</td>
-                  <td>{fmt(e.kg_recibidos, 2)}{e.kg_diferencia && <small className="mat-falta"> (−{fmt(e.kg_diferencia, 2)})</small>}</td>
+                  <td>{fmt(e.kg_recibidos, 2)}{e.kg_diferencia && <small className="mat-falta"> (−{fmt(e.kg_diferencia, 2)})</small>}{e.diferencia_label && <small><br />{e.diferencia_label}</small>}</td>
                   <td className="left">
                     {e.es_apertura ? "—" : (
                       <>
                         Entregó: {e.entregada_por}
                         {e.calidad_por && <><br />Calidad: {e.calidad_por}</>}
-                        {e.cerrada_por && <><br />{e.estado === "devuelta" ? "Devolvió" : "Recibió"}: {e.cerrada_por}</>}
+                        {e.cerrada_por && <><br />{e.estado === "devuelta" ? (e.es_nepa ? "Rechazó" : "Devolvió") : "Recibió"}: {e.cerrada_por}</>}
+                        {e.diferencia_por && <><br />Aclaró: {e.diferencia_por}</>}
                       </>
                     )}
                   </td>

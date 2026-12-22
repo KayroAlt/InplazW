@@ -109,7 +109,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     id: "wip",
-    label: "WIP",
+    label: "WIP y NEPA",
     href: "/produccion/wip",
     icon: <ArrowRightLeft className="size-5" />,
   },

@@ -1,16 +1,18 @@
-/** WIP: material entre áreas. Entregas parciales, historial y kardex de cada ID. */
+/** WIP: material entre áreas y producto terminado a Almacenes (NEPA), con historial y kardex de cada ID. */
 import { Link, useSearchParams } from "react-router-dom";
 
 import { Entregas } from "./wip/Entregas";
 import { Kardex } from "./wip/Kardex";
 import { Movimientos } from "./wip/Movimientos";
+import { Nepa } from "./wip/Nepa";
 import "./pedidos-ids/pedidos-ids.css";
 import "./programacion/programacion.css";
 import "./ejecucion/ejecucion.css";
 import "./materiales/materiales.css";
 
 const VISTAS = [
-  { id: "entregas", label: "Entregas" },
+  { id: "entregas", label: "Entre áreas" },
+  { id: "nepa", label: "Almacenes (NEPA)" },
   { id: "movimientos", label: "Movimientos" },
   { id: "kardex", label: "Kardex por ID" },
 ] as const;
@@ -26,8 +28,8 @@ export default function WipPage() {
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">WIP</h1>
-          <p className="pid-subtitle">Material que pasa de un área a la siguiente</p>
+          <h1 className="pid-title">WIP y NEPA</h1>
+          <p className="pid-subtitle">Material que pasa de un área a la siguiente y producto terminado que recibe Almacenes</p>
         </div>
         <div className="pid-top-actions">
           <Link className="pid-btn" to="/produccion/ejecucion">Ejecución</Link>
@@ -39,6 +41,7 @@ export default function WipPage() {
         ))}
       </nav>
       {vista === "entregas" && <Entregas />}
+      {vista === "nepa" && <Nepa />}
       {vista === "movimientos" && <Movimientos onVerId={verKardex} />}
       {vista === "kardex" && <Kardex orden={orden} onElegir={verKardex} />}
     </main>
