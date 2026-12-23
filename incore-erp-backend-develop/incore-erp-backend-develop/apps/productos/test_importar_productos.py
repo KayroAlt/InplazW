@@ -42,6 +42,10 @@ class Base(APITestCase):
     def importar(self, *filas, simular=False):
         return self.client.post(f"{URL}importar/", {"archivo": excel(*filas), "simular": simular}, format="multipart")
 
+    def dejar_pendientes(self):
+        """Como quedaron los productos importados antes de que el CODIGO fuera el número de homologación."""
+        Producto.objects.update(estado_homologacion="pendiente", numero_homologacion=None, homologado_por=None)
+
     def version(self, codigo):
         return Producto.objects.get(codigo=codigo).versiones.order_by("-numero_version").first()
 
@@ -87,20 +91,58 @@ class ImportarProductosTests(Base):
 
     def test_guarda_los_textos_de_la_ficha_sin_crear_otra_version(self):
         self.importar(BOLSA)
+        self.dejar_pendientes()
         textos = {"uso 1": "Empaque", "uso 3": "Transporte", "Ventaja 1": "Resistente", "ALM UV": "Evitar el sol",
                   "DIMENSIONES AREA DE IMPRESION": "4 cm a la izquierda", "PRESENTACION": "Paquete"}
         self.assertEqual(self.importar(BOLSA | textos).data["actualizado"], 1)
-        self.assertEqual(self.importar(BOLSA | {"uso 1": ""}).data["sin_cambios"], 1)
+        self.dejar_pendientes()
+        self.assertEqual(self.importar(BOLSA | {"uso 1": ""}).data["actualizado"], 1)
         producto = Producto.objects.get(codigo="1234")
         self.assertEqual(producto.versiones.count(), 1)
         ficha = self.client.get(f"{URL}{producto.id}/").data["ficha_tecnica"]
         self.assertEqual((ficha["usos"], ficha["ventajas"], ficha["proteccion_uv"], ficha["presentacion"], ficha["area_impresion"]),
                          (["Empaque", "Transporte"], ["Resistente"], "Evitar el sol", "Paquete", "4 cm a la izquierda"))
-        self.assertEqual((producto.estado_homologacion, producto.numero_homologacion), ("pendiente", None))
+
+    def test_lo_importado_queda_homologado_con_su_codigo(self):
+        self.importar(BOLSA)
+        producto = Producto.objects.get()
+        self.assertEqual((producto.estado_homologacion, producto.numero_homologacion, producto.homologado_por.username),
+                         ("homologado", "1234", "admin"))
+        self.assertIsNotNone(producto.fecha_homologacion)
+
+    def test_homologa_los_que_ya_estaban_pendientes(self):
+        self.importar(BOLSA)
+        self.dejar_pendientes()
+        self.assertEqual(self.importar(BOLSA).data["actualizado"], 1)
+        producto = Producto.objects.get()
+        self.assertEqual((producto.numero_homologacion, producto.versiones.count()), ("1234", 1))
+        self.assertEqual(self.importar(BOLSA).data["omitido"], 1)
+
+    def test_no_confunde_el_codigo_interno_de_un_producto_creado_a_mano(self):
+        categoria = ProductoCategoria.objects.create(nombre="Bolsas")
+        a_mano = Producto.objects.create(categoria=categoria, codigo="001234", nombre="Bolsa de otro cliente", unidad_medida="unidad")
+        r = self.importar(BOLSA)
+        self.assertEqual((r.data["error"], "otro producto" in r.data["detalle"][0]["mensajes"][0]), (1, True))
+        a_mano.refresh_from_db()
+        self.assertEqual((a_mano.estado_homologacion, a_mano.numero_homologacion), ("pendiente", None))
+        # Homologado con el número del Excel sí es el mismo, aunque su código interno sea otro.
+        Producto.objects.update(codigo="000009", estado_homologacion="homologado", numero_homologacion="1234")
+        self.assertEqual(self.importar(BOLSA).data["omitido"], 1)
+
+    def test_no_homologa_un_producto_rechazado(self):
+        self.importar(BOLSA)
+        Producto.objects.update(estado_homologacion="rechazado", numero_homologacion=None)
+        self.assertEqual(self.importar(BOLSA).data["error"], 1)
+        self.assertEqual(Producto.objects.get().estado_homologacion, "rechazado")
+
+    def test_importar_exige_el_permiso_de_homologar(self):
+        self.client.force_authenticate(get_user_model().objects.create_user(username="ventas", password="x", email="v@a.bo"))
+        self.assertEqual(self.importar(BOLSA).status_code, 403)
+        self.assertFalse(Producto.objects.exists())
 
     def test_reimportar_no_repite_versiones_ni_cambia_fuelle_troquel_y_pestana(self):
         self.importar(BOLSA)
-        self.assertEqual(self.importar(BOLSA).data["sin_cambios"], 1)
+        self.dejar_pendientes()
         r = self.importar({**BOLSA, "COLOR": "NEGRO", "DESCRIPCION FUELLE": "3 cm a cada lado", "DESCRIPCION DE TROQUEL": "Tipo boutique",
                            "TIPO SELLO": "Lateral"})
         self.assertEqual(r.data["actualizado"], 1)
@@ -116,20 +158,20 @@ class ImportarProductosTests(Base):
         version = self.version("1234")
         version.colores_cara_a = 2
         version.save()
+        self.dejar_pendientes()
         r = self.importar({**impresa, "COLOR": None})
-        self.assertEqual(r.data["sin_cambios"], 1)
+        self.assertEqual((r.data["actualizado"], Producto.objects.get().versiones.count()), (1, 1))
         version = self.version("1234")
         self.assertEqual((version.colores_cara_a, version.color_bolsa, version.color_impresion), (2, "Blanco", ["ROJO"]))
 
     def test_homologado_no_se_modifica(self):
         self.importar(BOLSA)
-        Producto.objects.update(estado_homologacion=Producto.EstadoHomologacion.HOMOLOGADO)
         self.assertEqual(self.importar({**BOLSA, "COLOR": "NEGRO"}).data["omitido"], 1)
         self.assertEqual(self.version("1234").color_bolsa, "Blanco")
 
     def test_codigo_con_ceros_es_el_mismo(self):
         self.importar({**BOLSA, "CODIGO": "001234"})
-        self.assertEqual(self.importar(BOLSA).data["sin_cambios"], 1)
+        self.assertEqual(self.importar(BOLSA).data["omitido"], 1)
 
     def test_filas_con_error_se_informan_y_no_se_importan(self):
         r = self.importar(

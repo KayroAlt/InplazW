@@ -7,7 +7,7 @@ import { useImportarProductos } from "./productos.hooks";
 import type { ResultadoImportacionProductos } from "./productos.types";
 
 const ESTADOS: Record<ResultadoImportacionProductos["detalle"][number]["estado"], string> = {
-  error: "No se importa", nuevo: "Nuevo", actualizado: "Se actualiza", sin_cambios: "Sin cambios", omitido: "Omitido",
+  error: "No se importa", nuevo: "Nuevo", actualizado: "Se actualiza", omitido: "Sin cambios",
 };
 
 export default function ImportarProductosModal({ onClose }: { onClose: () => void }) {
@@ -35,8 +35,8 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
 
   const porGuardar = resultado ? resultado.nuevo + resultado.actualizado : 0;
   const cifras = resultado ? [
-    ["Nuevos", resultado.nuevo], ["Se actualizan", resultado.actualizado], ["Sin cambios", resultado.sin_cambios],
-    ["Homologados", resultado.omitido], ["Con error", resultado.error],
+    ["Nuevos", resultado.nuevo], ["Se actualizan", resultado.actualizado],
+    ["Ya homologados", resultado.omitido], ["Con error", resultado.error],
   ] as const : [];
 
   return (
@@ -45,7 +45,7 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
         <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
           <div>
             <h2 id="importar-productos-title" className="text-lg font-bold text-foreground">Importar productos desde Excel</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Se actualiza por CODIGO. La columna PRECIO no se usa: el precio sale del color. En productos que ya existen no cambian fuelle, troquel ni pestaña.</p>
+            <p className="mt-1 text-sm text-muted-foreground">CODIGO es el número de homologación: los productos quedan homologados y después ya no se pueden editar. Los que estaban pendientes se actualizan, sin cambiar fuelle, troquel ni pestaña. La columna PRECIO no se usa: el precio sale del color.</p>
           </div>
           <button type="button" aria-label="Cerrar" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X className="h-5 w-5" /></button>
         </header>
@@ -84,7 +84,7 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
                   ? `Vista previa de ${resultado.total} filas. Todavía no se guardó nada.`
                   : `Importación terminada: ${resultado.nuevo} nuevos y ${resultado.actualizado} actualizados.`}
               </p>
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {cifras.map(([label, valor]) => (
                   <div key={label} className="rounded-lg border border-border bg-background px-3 py-2">
                     <dt className="text-xs text-muted-foreground">{label}</dt>

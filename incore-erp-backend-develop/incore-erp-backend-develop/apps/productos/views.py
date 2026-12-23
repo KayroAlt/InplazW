@@ -3,6 +3,7 @@ from django.http import HttpResponse
 from django.shortcuts import render
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from apps.comercial.permissions import IsAuthenticatedAndDenyTechnicalProductionWrites
@@ -85,10 +86,12 @@ class ProductoViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def importar(self, request):
-        """Excel (.xlsx). Con simular=true solo informa lo que haría."""
+        """Excel (.xlsx). Con simular=true solo informa lo que haría. Lo importado queda homologado."""
+        if not request.user.has_perm("productos.homologar_producto"):
+            raise PermissionDenied("La importación homologa los productos: necesitas el permiso de homologar.")
         entrada = ImportarProductosSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        return Response(importar_productos(**entrada.validated_data))
+        return Response(importar_productos(**entrada.validated_data, usuario=request.user))
 
     @action(detail=False, methods=["get"])
     def plantilla(self, request):

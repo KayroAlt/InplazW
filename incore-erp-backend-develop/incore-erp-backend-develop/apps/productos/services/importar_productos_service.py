@@ -1,8 +1,8 @@
 """Importación de productos desde Excel (.xlsx).
 
-Crea por código y, si el producto ya existe y cambió, registra una versión técnica nueva.
-Los productos homologados no se modifican. En los existentes se conservan fuelle, troquel
-y pestaña. La columna PRECIO se ignora: el precio sale del color (ver precio_service).
+CODIGO es el número de homologación: lo importado queda homologado con ese número. Un producto
+que estaba pendiente se actualiza y se homologa; en él se conservan fuelle, troquel y pestaña,
+y si algo cambió se registra una versión técnica nueva. Los ya homologados no se modifican. La columna PRECIO se ignora: el precio sale del color (ver precio_service).
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from io import BytesIO
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 from rest_framework.exceptions import ValidationError
@@ -90,6 +91,11 @@ class FilaInvalida(Exception):
 
 def _clave(valor) -> str:
     return " ".join(normalizar(_texto(valor)).split())
+
+
+def _sin_ceros(codigo: str) -> str:
+    """Excel quita los ceros iniciales: «001234» y 1234 son el mismo código."""
+    return codigo.lstrip("0").lower()
 
 
 def _texto(valor) -> str:
@@ -444,14 +450,36 @@ def _guardar_ficha(producto: Producto, datos: dict) -> bool:
     return True
 
 
-def _crear(fila: dict, catalogo: _Catalogo) -> str:
+def _buscar(codigo: str, nombre: str, por_numero: dict[str, Producto], por_codigo: dict[str, Producto]) -> Producto | None:
+    """El producto de la fila. El código interno de uno creado a mano puede coincidir con el número de otro."""
+    clave = _sin_ceros(codigo)
+    if producto := por_numero.get(clave):
+        return producto
+    producto = por_codigo.get(clave)
+    if producto and (producto.numero_homologacion or (
+        producto.estado_homologacion != Producto.EstadoHomologacion.HOMOLOGADO and _clave(producto.nombre) != _clave(nombre[:200])
+    )):
+        raise FilaInvalida(f"el código ya lo usa otro producto del sistema: «{producto.nombre}»")
+    return producto
+
+
+def _homologacion(numero: str, usuario) -> dict:
+    return {
+        "estado_homologacion": Producto.EstadoHomologacion.HOMOLOGADO, "numero_homologacion": numero,
+        "homologado_por": usuario, "fecha_homologacion": timezone.now(),
+        "observaciones_homologacion": "Homologado al importar el Excel de productos.",
+    }
+
+
+def _crear(fila: dict, catalogo: _Catalogo, usuario) -> str:
     modelo = EspecificacionBolsa if fila["tipo"] == "bolsa" else EspecificacionBobina
     _validar_dimensiones(fila["tipo"], fila["spec"])
     categoria = catalogo.categoria(fila["categoria"], fila["tipo"])
     ficha = {"unidad_medida": "rollos" if fila["tipo"] == "bobina" else "unidad"} | fila["producto"]
     producto = Producto.objects.create(
         codigo=fila["codigo"], categoria=categoria,
-        subcategoria=catalogo.subcategoria(categoria, fila["subcategoria"]), **ficha)
+        subcategoria=catalogo.subcategoria(categoria, fila["subcategoria"]), **ficha,
+        **_homologacion(fila["codigo"], usuario))
     datos = {"capas": "monocapa"} | fila["version"]
     if datos.get("impresion"):
         datos.setdefault("cara_impresion", "una_cara")
@@ -462,10 +490,12 @@ def _crear(fila: dict, catalogo: _Catalogo) -> str:
     return "nuevo"
 
 
-def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Precios) -> str:
+def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Precios, usuario) -> str:
     if producto.estado_homologacion == Producto.EstadoHomologacion.HOMOLOGADO:
-        fila["avisos"] = ["Homologado: no se modifica."]
+        fila["avisos"] = []
         return "omitido"
+    if producto.estado_homologacion == Producto.EstadoHomologacion.RECHAZADO:
+        raise FilaInvalida("su homologación fue rechazada en el sistema; resuélvela en Aceptar y homologar")
     modelo = EspecificacionBolsa if fila["tipo"] == "bolsa" else EspecificacionBobina
     relacion = f"especificacion_{fila['tipo']}"
     anterior = producto.versiones.order_by("-numero_version").first()
@@ -500,42 +530,40 @@ def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Pr
     elif categoria.id != producto.categoria_id:
         ficha["subcategoria_id"] = None
 
-    cambio = False
-    if _cambios(producto, ficha):
-        for campo, valor in ficha.items():
-            setattr(producto, campo, valor)
-        producto.save(update_fields=[*ficha, "updated_at"])
-        cambio = True
+    ficha |= _homologacion(producto.codigo, usuario)
+    for campo, valor in ficha.items():
+        setattr(producto, campo, valor)
+    producto.save(update_fields=[*ficha, "updated_at"])
     if spec_anterior is None or _cambios(anterior, fila["version"]) or _cambios(spec_anterior, fila["spec"]):
         producto.versiones.filter(estado=ProductoVersion.Estado.ACTIVA).update(estado=ProductoVersion.Estado.INACTIVA)
         nueva = ProductoVersion.objects.create(
             producto=producto, numero_version=anterior.numero_version + 1 if anterior else 1, **version | fila["version"])
         modelo.objects.create(producto_version=nueva, **spec)
-        cambio = True
-    cambio = _fajo(producto, fila["unidades_por_fajo"]) or cambio
-    cambio = _guardar_ficha(producto, fila["ficha"]) or cambio
-    return "actualizado" if cambio else "sin_cambios"
+    _fajo(producto, fila["unidades_por_fajo"])
+    _guardar_ficha(producto, fila["ficha"])
+    return "actualizado"
 
 
 @transaction.atomic
-def importar(archivo, simular: bool) -> dict:
+def importar(archivo, simular: bool, usuario) -> dict:
     """Con simular=True hace el mismo trabajo y lo deshace al final."""
     filas = _leer(archivo)
     precios, catalogo = Precios(), _Catalogo()
-    # Excel quita los ceros iniciales: «001234» y 1234 son el mismo código.
-    existentes = {p.codigo.lstrip("0").lower(): p for p in Producto.objects.select_for_update()}
+    productos = list(Producto.objects.select_for_update())
+    por_codigo = {_sin_ceros(p.codigo): p for p in productos}
+    por_numero = {_sin_ceros(p.numero_homologacion): p for p in productos if p.numero_homologacion}
     totales: Counter[str] = Counter()
     vistos: set[str] = set()
     detalle = []
     for celdas in filas:
-        clave = celdas["codigo"].lstrip("0").lower()
+        clave = _sin_ceros(celdas["codigo"])
         try:
             fila = _interpretar(celdas, precios)
             if clave in vistos:
                 raise FilaInvalida("código repetido en el archivo")
             vistos.add(clave)
-            producto = existentes.get(clave)
-            estado = _actualizar(producto, fila, catalogo, precios) if producto else _crear(fila, catalogo)
+            producto = _buscar(celdas["codigo"], celdas["nombre"], por_numero, por_codigo)
+            estado = _actualizar(producto, fila, catalogo, precios, usuario) if producto else _crear(fila, catalogo, usuario)
             mensajes = fila["avisos"]
         except FilaInvalida as exc:
             estado, mensajes = "error", [f"{str(exc)[0].upper()}{str(exc)[1:]}."]
@@ -547,7 +575,7 @@ def importar(archivo, simular: bool) -> dict:
     detalle.sort(key=lambda d: d["estado"] != "error")
     return {
         "simulado": simular, "total": len(filas),
-        **{e: totales[e] for e in ("nuevo", "actualizado", "sin_cambios", "omitido", "error")},
+        **{e: totales[e] for e in ("nuevo", "actualizado", "omitido", "error")},
         "detalle": detalle,
     }
 
