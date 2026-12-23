@@ -29,10 +29,12 @@ from apps.productos.serializers import (
     ProductoVersionSerializer,
     EspecificacionBobinaSerializer,
     EspecificacionBolsaSerializer,
+    FotoProductoSerializer,
     ImportarProductosSerializer,
     ProductoSubcategoriaSerializer,
     PresentacionProductoSerializer,
 )
+from apps.productos.services.foto_producto_service import subir as subir_foto
 from apps.productos.services.importar_productos_service import (
     importar as importar_productos,
     plantilla as plantilla_productos,
@@ -100,6 +102,15 @@ class ProductoViewSet(viewsets.ModelViewSet):
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": 'attachment; filename="plantilla-productos.xlsx"'},
         )
+
+    @action(detail=True, methods=["post"])
+    def foto(self, request, pk=None):
+        """Sube o cambia la foto. No pasa por la edición: un producto homologado también la recibe."""
+        entrada = FotoProductoSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        producto = self.get_object()
+        subir_foto(producto, entrada.validated_data["foto"])
+        return Response(self.get_serializer(producto).data)
 
     @staticmethod
     def _enlazar_costo(version_data):

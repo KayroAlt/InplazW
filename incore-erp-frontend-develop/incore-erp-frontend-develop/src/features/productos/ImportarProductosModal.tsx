@@ -36,7 +36,7 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
   const porGuardar = resultado ? resultado.nuevo + resultado.actualizado : 0;
   const cifras = resultado ? [
     ["Nuevos", resultado.nuevo], ["Se actualizan", resultado.actualizado],
-    ["Sin cambios", resultado.sin_cambios], ["Con error", resultado.error],
+    ["Sin cambios", resultado.sin_cambios], ["Fotos", resultado.fotos], ["Con error", resultado.error],
   ] as const : [];
 
   return (
@@ -45,7 +45,7 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
         <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
           <div>
             <h2 id="importar-productos-title" className="text-lg font-bold text-foreground">Importar productos desde Excel</h2>
-            <p className="mt-1 text-sm text-muted-foreground">CODIGO es el número de homologación: los productos quedan homologados y no se editan a mano. Para completar o corregir uno, cambia el Excel y vuelve a importarlo: se actualiza solo lo que cambió. Una celda vacía no borra nada, y el fuelle, el troquel y la pestaña ya registrados no cambian. El precio sale del color, no de la columna PRECIO.</p>
+            <p className="mt-1 text-sm text-muted-foreground">CODIGO es el número de homologación: los productos quedan homologados y no se editan a mano. Para completar o corregir uno, cambia el Excel y vuelve a importarlo: se actualiza solo lo que cambió. Una celda vacía no borra nada, y el fuelle, el troquel y la pestaña ya registrados no cambian. El precio sale del color, no de la columna PRECIO. Cada foto debe estar en la columna FOTO DEL PRODUCTO, con su borde superior dentro de la fila del producto; no reemplaza una foto subida a mano.</p>
           </div>
           <button type="button" aria-label="Cerrar" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X className="h-5 w-5" /></button>
         </header>
@@ -84,7 +84,7 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
                   ? `Vista previa de ${resultado.total} filas. Todavía no se guardó nada.`
                   : `Importación terminada: ${resultado.nuevo} nuevos y ${resultado.actualizado} actualizados.`}
               </p>
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 {cifras.map(([label, valor]) => (
                   <div key={label} className="rounded-lg border border-border bg-background px-3 py-2">
                     <dt className="text-xs text-muted-foreground">{label}</dt>

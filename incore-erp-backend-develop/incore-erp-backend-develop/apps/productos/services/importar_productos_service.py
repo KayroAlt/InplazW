@@ -34,9 +34,10 @@ from apps.productos.services.bolsa_dimensions import (
     normalizar_y_calcular_dimensiones_bobina,
     normalizar_y_calcular_dimensiones_bolsa,
 )
+from apps.productos.services import foto_producto_service
 from apps.productos.services.precio_service import Precios
 
-MAX_BYTES = 5 * 1024 * 1024
+MAX_BYTES = 50 * 1024 * 1024  # con las fotos incrustadas
 MAX_FILAS = 5000
 
 # Encabezado del Excel → nombre interno. Se comparan sin tildes ni mayúsculas.
@@ -55,6 +56,7 @@ COLUMNAS = {
     "ALM UV": "proteccion_uv", "ALM TEMPERATURA": "temperatura", "ALM APILAMIENTO": "apilamiento",
     "ALM DAÑOS MECANICOS": "danos_mecanicos", "ALM LIMPIEZA": "limpieza",
     "USO 1": "uso_1", "USO 2": "uso_2", "USO 3": "uso_3",
+    "FOTO DEL PRODUCTO": "foto",
     "VENTAJA 1": "ventaja_1", "VENTAJA 2": "ventaja_2", "VENTAJA 3": "ventaja_3",
 }
 # Campos de la ficha técnica que se copian tal como vienen.
@@ -365,12 +367,12 @@ def _interpretar(celdas: dict, precios: Precios) -> dict:
 
 def _leer(archivo) -> list[dict]:
     if archivo.size > MAX_BYTES:
-        raise ValidationError({"archivo": "El archivo supera 5 MB."})
+        raise ValidationError({"archivo": "El archivo supera 50 MB. Reduce el tamaño de las fotos."})
     encabezados = {_clave(c): campo for c, campo in COLUMNAS.items()}
     campos: dict[int, str] = {}
     try:
         filas = load_workbook(archivo, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True)
-        for _ in range(10):  # el encabezado puede tener un título encima
+        for encabezado in range(1, 11):  # el encabezado puede tener un título encima
             candidata = next(filas, None)
             if candidata is None:
                 break
@@ -385,11 +387,13 @@ def _leer(archivo) -> list[dict]:
         raise ValidationError({"archivo": "No se encontró la fila de encabezados: se necesitan CODIGO y DETALLE."})
     if len(contenido) > MAX_FILAS:
         raise ValidationError({"archivo": f"El archivo supera {MAX_FILAS} filas."})
+    columna_foto = next((i for i, campo in campos.items() if campo == "foto"), None)
+    fotos = {} if columna_foto is None else foto_producto_service.leer_fotos(archivo, columna_foto)
     registros = []
-    for fila in contenido:
+    for numero, fila in enumerate(contenido, start=encabezado + 1):
         celdas = dict.fromkeys(COLUMNAS.values(), "") | {c: _texto(fila[i]) if i < len(fila) else "" for i, c in campos.items()}
         if any(celdas.values()):
-            registros.append(celdas)
+            registros.append(celdas | {"_foto": fotos.get(numero)})
     return registros
 
 
@@ -475,7 +479,19 @@ def _homologacion(numero: str, usuario) -> dict:
     }
 
 
-def _crear(fila: dict, catalogo: _Catalogo, usuario) -> str:
+def _foto_utilizable(celdas: dict, avisos: list[str]) -> bytes | None:
+    foto = celdas["_foto"]
+    if foto is None:
+        if celdas["foto"]:
+            avisos.append("La foto está dentro de la celda: cámbiala a «Colocar sobre las celdas» para importarla.")
+        return None
+    if motivo := foto_producto_service.problema(foto):
+        avisos.append(motivo)
+        return None
+    return foto
+
+
+def _crear(fila: dict, catalogo: _Catalogo, usuario) -> tuple[Producto, str]:
     modelo = EspecificacionBolsa if fila["tipo"] == "bolsa" else EspecificacionBobina
     _validar_dimensiones(fila["tipo"], fila["spec"])
     categoria = catalogo.categoria(fila["categoria"], fila["tipo"])
@@ -491,7 +507,7 @@ def _crear(fila: dict, catalogo: _Catalogo, usuario) -> str:
     modelo.objects.create(producto_version=version, **fila["spec"])
     _fajo(producto, fila["unidades_por_fajo"])
     _guardar_ficha(producto, fila["ficha"])
-    return "nuevo"
+    return producto, "nuevo"
 
 
 def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Precios, usuario) -> str:
@@ -573,7 +589,20 @@ def importar(archivo, simular: bool, usuario) -> dict:
                 raise FilaInvalida("código repetido en el archivo")
             vistos.add(clave)
             producto = _buscar(celdas["codigo"], celdas["nombre"], por_numero, por_codigo)
-            estado = _actualizar(producto, fila, catalogo, precios, usuario) if producto else _crear(fila, catalogo, usuario)
+            if producto:
+                estado = _actualizar(producto, fila, catalogo, precios, usuario)
+            else:
+                producto, estado = _crear(fila, catalogo, usuario)
+            foto = _foto_utilizable(celdas, fila["avisos"])
+            if foto and foto_producto_service.es_la_misma(producto, foto):
+                foto = None
+            if foto and foto_producto_service.subida_a_mano(producto):
+                fila["avisos"].append("Se conserva la foto subida a mano.")
+            elif foto:
+                totales["fotos"] += 1
+                estado = "actualizado" if estado == "sin_cambios" else estado
+                if not simular:
+                    foto_producto_service.guardar(producto, foto, foto_producto_service.PREFIJO_EXCEL)
             mensajes = fila["avisos"]
         except FilaInvalida as exc:
             estado, mensajes = "error", [f"{str(exc)[0].upper()}{str(exc)[1:]}."]
@@ -585,7 +614,7 @@ def importar(archivo, simular: bool, usuario) -> dict:
     detalle.sort(key=lambda d: d["estado"] != "error")
     return {
         "simulado": simular, "total": len(filas),
-        **{e: totales[e] for e in ("nuevo", "actualizado", "sin_cambios", "error")},
+        **{e: totales[e] for e in ("nuevo", "actualizado", "sin_cambios", "error", "fotos")},
         "detalle": detalle,
     }
 

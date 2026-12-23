@@ -54,3 +54,19 @@ export function precioDeMargen(precio: PrecioProducto | undefined, margen: strin
   return precio.precios.find(p => p.margen === margen)
     ?? precio.precios.reduce((mayor, p) => (Number(p.porcentaje) > Number(mayor.porcentaje) ? p : mayor));
 }
+
+/** Descarga una imagen y la convierte a JPEG sobre fondo blanco, sea cual sea su formato. */
+export async function fotoComoJpeg(url: string): Promise<string> {
+  const respuesta = await fetch(url);
+  if (!respuesta.ok) throw new Error(`No se pudo descargar la foto (${respuesta.status}).`);
+  const imagen = await createImageBitmap(await respuesta.blob());
+  const lienzo = document.createElement("canvas");
+  lienzo.width = imagen.width;
+  lienzo.height = imagen.height;
+  const contexto = lienzo.getContext("2d");
+  if (!contexto) throw new Error("El navegador no permite preparar la foto.");
+  contexto.fillStyle = "#ffffff";
+  contexto.fillRect(0, 0, lienzo.width, lienzo.height);
+  contexto.drawImage(imagen, 0, 0);
+  return lienzo.toDataURL("image/jpeg", 0.9);
+}

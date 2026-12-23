@@ -207,6 +207,7 @@ export interface ResultadoImportacionProductos {
   nuevo: number;
   actualizado: number;
   sin_cambios: number;
+  fotos: number;
   error: number;
   detalle: Array<{
     codigo: string;

@@ -4,7 +4,8 @@ import { X, Download, FileText, LoaderCircle } from "lucide-react";
 
 import { datosFicha } from "./fichaTecnica.model";
 import { crearFichaPDF } from "./fichaTecnica.pdf";
-import { useProductoAlDia } from "./productos.hooks";
+import { useFotoProducto, useProductoAlDia } from "./productos.hooks";
+import SubirFotoButton from "./SubirFotoButton";
 import type { Producto } from "./productos.types";
 import "./productos-oscuro.css";
 
@@ -20,11 +21,14 @@ export default function FichaTecnicaPDF({ producto, categoria, onClose }: FichaT
   // Se pide de nuevo al abrir: el número de homologación pudo registrarse en otra pantalla o equipo.
   const { data, isFetchedAfterMount, isError } = useProductoAlDia(producto.id);
 
+  const urlFoto = isFetchedAfterMount ? data?.imagen : null;
+  const { data: foto, isLoading: cargandoFoto, isError: errorFoto } = useFotoProducto(urlFoto);
+
   const nombreArchivo = `FT_${producto.codigo || producto.id}.pdf`;
 
   const pdf = useMemo(
-    () => (data && isFetchedAfterMount && !isError ? crearFichaPDF(datosFicha(data, categoria)) : null),
-    [data, isFetchedAfterMount, isError, categoria],
+    () => (data && isFetchedAfterMount && !isError && !cargandoFoto ? crearFichaPDF(datosFicha(data, categoria), foto) : null),
+    [data, isFetchedAfterMount, isError, categoria, cargandoFoto, foto],
   );
 
   useEffect(() => {
@@ -81,6 +85,7 @@ export default function FichaTecnicaPDF({ producto, categoria, onClose }: FichaT
         </header>
 
         <main className="min-h-0 flex-1 overflow-auto bg-slate-100 p-4">
+          {errorFoto && <p role="alert" className="mb-3 text-sm text-red-600">No se pudo cargar la foto: la ficha sale sin ella.</p>}
           {errorPDF || isError ? (
             <p className="p-8 text-center text-sm text-red-600">
               No se pudo generar el PDF.
@@ -99,7 +104,8 @@ export default function FichaTecnicaPDF({ producto, categoria, onClose }: FichaT
           )}
         </main>
 
-        <footer className="flex justify-end gap-2 border-t px-5 py-3">
+        <footer className="flex flex-wrap justify-end gap-2 border-t px-5 py-3">
+          {data && <div className="mr-auto"><SubirFotoButton productoId={producto.id} tieneFoto={Boolean(data.imagen)} /></div>}
           <button
             type="button"
             onClick={onClose}

@@ -47,6 +47,10 @@ class PresentacionProductoSerializer(serializers.ModelSerializer):
         ]
 
 
+class FotoProductoSerializer(serializers.Serializer):
+    foto = serializers.FileField()
+
+
 class FichaTecnicaSerializer(serializers.ModelSerializer):
     class Meta:
         model = FichaTecnica

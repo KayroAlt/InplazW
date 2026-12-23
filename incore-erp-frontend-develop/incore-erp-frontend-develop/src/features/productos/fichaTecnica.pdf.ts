@@ -16,14 +16,14 @@ const INICIO = 90;
 const PIE = 276;
 
 /** Ficha en una sola hoja A4: si el contenido es largo, se reduce la letra hasta que entra. */
-export function crearFichaPDF(datos: DatosFicha): jsPDF {
+export function crearFichaPDF(datos: DatosFicha, foto?: string | null): jsPDF {
   for (let escala = 1.05; ; escala -= 0.05) {
     const doc = new jsPDF("p", "mm", "a4");
-    if (dibujar(doc, datos, escala) <= PIE - 2 || escala < 0.55) return doc;
+    if (dibujar(doc, datos, escala, foto) <= PIE - 2 || escala < 0.55) return doc;
   }
 }
 
-function dibujar(doc: jsPDF, datos: DatosFicha, k: number): number {
+function dibujar(doc: jsPDF, datos: DatosFicha, k: number, foto?: string | null): number {
   const fuente = (tamano: number, negrita = false, color: Color = NEGRO) => {
     doc.setFont("helvetica", negrita ? "bold" : "normal");
     doc.setFontSize(tamano);
@@ -74,8 +74,15 @@ function dibujar(doc: jsPDF, datos: DatosFicha, k: number): number {
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.7);
   doc.rect(DER.x, 27, DER.ancho, 59, "FD");
-  fuente(8, false, SUAVE);
-  doc.text("Imagen pendiente", DER.x + DER.ancho / 2, 57.5, { align: "center" });
+  if (foto) {
+    const { width, height } = doc.getImageProperties(foto);
+    const reduccion = Math.min((DER.ancho - 1.4) / width, (59 - 1.4) / height);
+    const [ancho, alto] = [width * reduccion, height * reduccion];
+    doc.addImage(foto, "JPEG", DER.x + (DER.ancho - ancho) / 2, 27 + (59 - alto) / 2, ancho, alto, "foto");
+  } else {
+    fuente(8, false, SUAVE);
+    doc.text("Imagen pendiente", DER.x + DER.ancho / 2, 57.5, { align: "center" });
+  }
 
   // Descripción
   caja(IZQ.x, 47, 62, 7, GRIS);

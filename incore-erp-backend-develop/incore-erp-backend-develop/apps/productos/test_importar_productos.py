@@ -1,9 +1,14 @@
+import shutil
+import tempfile
 from decimal import Decimal
 from io import BytesIO
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from openpyxl import Workbook, load_workbook
+from openpyxl.drawing.image import Image as ImagenExcel
+from PIL import Image as PILImage
 from rest_framework.test import APITestCase
 
 from apps.cotizador.models import MaterialCotizador, TarifaImpresion
@@ -24,12 +29,21 @@ BOBINA = {
 }
 
 
-def excel(*filas):
+def foto(color="red", lado=200, formato="PNG"):
+    salida = BytesIO()
+    PILImage.new("RGB", (lado, lado), color).save(salida, formato)
+    return salida
+
+
+def excel(*filas, fotos=None):
+    """fotos: {celda: imagen}, con la imagen sobre las celdas como la inserta Excel."""
     libro = Workbook()
     columnas = list(dict.fromkeys(c for f in filas for c in f))
     libro.active.append(columnas)
     for fila in filas:
         libro.active.append([fila.get(c) for c in columnas])
+    for celda, imagen in (fotos or {}).items():
+        libro.active.add_image(ImagenExcel(imagen), celda)
     salida = BytesIO()
     libro.save(salida)
     return SimpleUploadedFile("productos.xlsx", salida.getvalue())
@@ -39,8 +53,8 @@ class Base(APITestCase):
     def setUp(self):
         self.client.force_authenticate(get_user_model().objects.create_superuser(username="admin", password="x", email="a@a.bo"))
 
-    def importar(self, *filas, simular=False):
-        return self.client.post(f"{URL}importar/", {"archivo": excel(*filas), "simular": simular}, format="multipart")
+    def importar(self, *filas, simular=False, fotos=None):
+        return self.client.post(f"{URL}importar/", {"archivo": excel(*filas, fotos=fotos), "simular": simular}, format="multipart")
 
     def dejar_pendientes(self):
         """Como quedaron los productos importados antes de que el CODIGO fuera el número de homologación."""
@@ -222,6 +236,84 @@ class ImportarProductosTests(Base):
         libro.save(salida)
         r = self.client.post(f"{URL}importar/", {"archivo": SimpleUploadedFile("p.xlsx", salida.getvalue())}, format="multipart")
         self.assertEqual((r.data["nuevo"], r.data["detalle"]), (2, []))
+
+
+class FotosTests(Base):
+    """La columna A lleva la foto y las filas de datos empiezan en la 2."""
+
+    BOLSA, BOBINA = {"FOTO DEL PRODUCTO": None, **BOLSA}, {"FOTO DEL PRODUCTO": None, **BOBINA}
+
+    def setUp(self):
+        super().setUp()
+        carpeta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, carpeta)
+        ajuste = override_settings(MEDIA_ROOT=carpeta)
+        ajuste.enable()
+        self.addCleanup(ajuste.disable)
+
+    def imagen(self, codigo):
+        return Producto.objects.get(codigo=codigo).imagen
+
+    def test_cada_foto_va_al_producto_de_su_fila(self):
+        r = self.importar(self.BOLSA, self.BOBINA, fotos={"A3": foto("blue"), "D2": foto("red")})
+        self.assertEqual((r.data["nuevo"], r.data["fotos"], r.data["detalle"]), (2, 1, []))
+        self.assertFalse(self.imagen("1234"))  # la de D2 está en otra columna
+        with PILImage.open(self.imagen("654321")) as guardada:
+            self.assertEqual((guardada.format, guardada.size), ("JPEG", (200, 200)))
+            self.assertGreater(guardada.getpixel((5, 5))[2], 200)
+
+    def test_reimportar_agrega_y_cambia_la_foto_sin_otra_version(self):
+        self.importar(self.BOLSA)
+        self.assertEqual(self.importar(self.BOLSA, fotos={"A2": foto()}).data["actualizado"], 1)
+        primera = self.imagen("1234").name
+        r = self.importar(self.BOLSA, fotos={"A2": foto()})
+        self.assertEqual((r.data["sin_cambios"], r.data["fotos"]), (1, 0))
+        self.importar(self.BOLSA)  # sin foto en el Excel, se conserva
+        self.assertEqual(self.imagen("1234").name, primera)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.importar(self.BOLSA, fotos={"A2": foto("green")})
+        self.assertNotEqual(self.imagen("1234").name, primera)
+        self.assertFalse(self.imagen("1234").storage.exists(primera))
+        self.assertEqual(Producto.objects.get().versiones.count(), 1)
+
+    def subir(self, archivo):
+        archivo.name = "foto.png"
+        archivo.seek(0)
+        return self.client.post(f"{URL}{Producto.objects.get().id}/foto/", {"foto": archivo}, format="multipart")
+
+    def test_subir_la_foto_de_un_homologado_y_conservarla_al_reimportar(self):
+        self.importar(self.BOLSA, fotos={"A2": foto("red")})
+        r = self.subir(foto("blue", 2000))
+        self.assertEqual((r.status_code, r.data["estado_homologacion"], r.data["numero_homologacion"]), (200, "homologado", "1234"))
+        self.assertIn("/media/productos/", r.data["imagen"])
+        with PILImage.open(self.imagen("1234")) as guardada:
+            self.assertEqual(guardada.size, (1200, 1200))
+        subida = self.imagen("1234").name
+        r = self.importar(self.BOLSA, fotos={"A2": foto("green")})
+        self.assertEqual((r.data["sin_cambios"], r.data["fotos"], r.data["detalle"][0]["mensajes"]), (1, 0, ["Se conserva la foto subida a mano."]))
+        self.assertEqual(self.imagen("1234").name, subida)
+        # El resto de sus datos sigue bloqueado.
+        r = self.client.patch(f"{URL}{Producto.objects.get().id}/", {"nombre": "Otro"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_rechaza_lo_que_no_es_una_foto(self):
+        self.importar(self.BOLSA)
+        self.assertEqual(self.subir(BytesIO(b"no es imagen")).status_code, 400)
+        self.assertEqual(self.subir(foto(lado=20)).status_code, 400)
+        self.assertFalse(self.imagen("1234"))
+
+    def test_simular_cuenta_las_fotos_y_no_las_guarda(self):
+        self.importar(self.BOLSA)
+        r = self.importar(self.BOLSA, fotos={"A2": foto()}, simular=True)
+        self.assertEqual((r.data["actualizado"], r.data["fotos"]), (1, 1))
+        self.assertFalse(self.imagen("1234"))
+
+    def test_avisa_si_la_foto_es_miniatura_o_esta_dentro_de_la_celda(self):
+        r = self.importar(self.BOLSA, {**self.BOBINA, "FOTO DEL PRODUCTO": "#VALUE!"}, fotos={"A2": foto(lado=20)})
+        mensajes = {d["codigo"]: d["mensajes"][0] for d in r.data["detalle"]}
+        self.assertIn("miniatura de 20×20", mensajes["1234"])
+        self.assertIn("dentro de la celda", mensajes["654321"])
+        self.assertEqual((r.data["nuevo"], r.data["fotos"]), (2, 0))
 
 
 class PrecioTests(Base):

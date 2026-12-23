@@ -7,6 +7,8 @@ import {
   productosSubcategoriasApi,
 } from "./productos.api";
 
+import { fotoComoJpeg } from "./productos.model";
+
 import type { BuscarCatalogoParams } from "./productos.api";
 
 import type {
@@ -81,6 +83,27 @@ export function useProducto(id: number, enabled = true) {
     queryKey: productosQueryKeys.producto(id),
     queryFn: () => productosApi.get(id),
     enabled: enabled && !!id,
+  });
+}
+
+/** Foto del producto como data URL en JPEG, para incrustarla en el PDF. */
+export function useFotoProducto(url: string | null | undefined) {
+  return useQuery({
+    queryKey: [...productosQueryKeys.all, "foto", url],
+    queryFn: () => fotoComoJpeg(url ?? ""),
+    enabled: Boolean(url),
+    retry: false,
+  });
+}
+
+export function useSubirFoto() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, foto }: { id: number; foto: File }) => productosApi.subirFoto(id, foto),
+    onSuccess: producto => {
+      queryClient.setQueryData(productosQueryKeys.producto(producto.id), producto);
+      void queryClient.invalidateQueries({ queryKey: productosQueryKeys.lista() });
+    },
   });
 }
 

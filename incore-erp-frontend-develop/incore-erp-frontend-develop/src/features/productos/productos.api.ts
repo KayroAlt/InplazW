@@ -99,6 +99,12 @@ export const productosApi = {
     return api.post("/productos/productos/importar/", datos, { config: { timeout: 120_000 } });
   },
 
+  subirFoto: async (id: number, foto: File): Promise<ProductoComercialDetalle> => {
+    const datos = new FormData();
+    datos.append("foto", foto);
+    return api.post(`/productos/productos/${id}/foto/`, datos, { config: { timeout: 60_000 } });
+  },
+
   plantilla: async (): Promise<Blob> =>
     api.get("/productos/productos/plantilla/", { config: { responseType: "blob" } }),
 
