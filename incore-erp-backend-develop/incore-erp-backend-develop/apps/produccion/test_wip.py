@@ -4,6 +4,7 @@ from importlib import import_module
 from django.apps import apps as django_apps
 
 from apps.produccion.models import EntregaProduccion, MermaProduccion, SecuenciaOrdenProduccion
+from apps.produccion.services import programacion_service as prog
 from apps.produccion.test_ejecucion import API, EjecucionBase
 
 
@@ -135,6 +136,21 @@ class EntregasTests(WipBase):
         self.aprobar(self.confeccion)
         # Falta entregar el producto terminado a Almacenes: ver test_nepa.py.
         self.assertEqual(self.ver()["paso"], "entregar")
+
+    def test_programacion_y_cola_saben_que_el_area_termino(self):
+        def termino(area):
+            return prog.indice_cartera()[self.orden.id].termino_en(area)
+
+        # Con scrap: 194 de 200 kg.
+        self.extruir(self.extrusion, 194)
+        self.assertFalse(termino("Extrusión"))
+        self.finalizar(self.extrusion)
+        ctx = prog.indice_cartera()[self.orden.id]
+        self.assertEqual((ctx.termino_en("Extrusión"), ctx.termino_en("Confección"), ctx.saldo_area("Extrusión")), (True, False, 0))
+        # Rechazada por Calidad y reabierta: vuelve a tener saldo.
+        self.accion(self.extrusion, "calidad-final", {"resultado": "rechazado", "observaciones": "Micraje"}, self.api)
+        self.assertEqual(self.accion(self.extrusion, "reabrir", {"motivo": "Reponer"}, self.api).status_code, 200)
+        self.assertFalse(termino("Extrusión"))
 
     def test_permisos_y_filtros(self):
         self.extruir(self.extrusion, 80)

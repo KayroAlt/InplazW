@@ -285,6 +285,31 @@ class ColaTrabajoTests(ColaBase):
         causas = set(HabilitacionJornada.objects.values_list("version", "causa_liberacion"))
         self.assertEqual(causas, {(0, "reprogramacion"), (1, "cierre")})
 
+    def test_area_terminada_con_menos_kg_no_deja_saldo(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 40), (self.o2, 20))
+        self.resultado(self.o1, self.ext1, 35, MARTES, 11)
+        self.terminadas[self.o1.id] = {"Extrusión"}
+        with reloj(momento(MARTES, 12)):
+            cola = self.cola(jornada=MARTES.isoformat()).data
+            terminado, abierto = cola["trabajos"]
+            self.assertEqual((terminado["estado_label"], terminado["kg_hechos"], terminado["kg_saldo"], terminado["posicion"]),
+                             ("Área terminada", "35.00", "0.00", None))
+            self.assertFalse(terminado["puede_retirar"])
+            self.assertEqual((abierto["estado"], cola["resumen"]["kg_saldo"]), ("habilitado", "20.00"))
+            self.assertEqual([c["orden_produccion"]["numero"] for c in cola["candidatos"]], ["OT-00002"])
+            self.assertEqual([m["dias"][MARTES.isoformat()] for m in cola["maquinas"]], ["35.00", "20.00"])
+            self.assertIn("ya terminó", self.habilitar(MARTES, (self.o1, 5)).data["detail"])
+            r = self.api.post(f"{URL}{self.plan_id}/retirar-habilitacion/",
+                              {"habilitacion": terminado["id"], "motivo": "x"}, format="json")
+            self.assertEqual(r.status_code, 400)
+            # Al día siguiente no aparece como arrastre.
+            self.assertEqual([t["orden_produccion"]["numero"] for t in self.cola(jornada=MIERCOLES.isoformat()).data["trabajos"]],
+                             ["OT-00002"])
+            # Si Calidad rechaza y la etapa se reabre, el saldo vuelve.
+            self.terminadas.clear()
+            self.assertEqual(self.cola(jornada=MARTES.isoformat()).data["trabajos"][0]["kg_saldo"], "5.00")
+
     def test_consulta_de_resultados_reales(self):
         # Sin datos devuelve lista vacía, pero valida que la consulta (campos y filtros) es correcta.
         datos = RESULTADOS_REALES({self.o1.id}, "Extrusión", momento(LUNES, 7),

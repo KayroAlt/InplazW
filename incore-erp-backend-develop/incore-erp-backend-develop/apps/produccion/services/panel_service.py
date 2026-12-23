@@ -150,7 +150,8 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
         ],
         "completados": [
             {k: t[k] for k in ("id", "jornada", "equipo", "equipo_real", "orden_produccion", "pedido", "producto", "kg_hechos")}
-            for t in cola["historial"] if t["estado"] == "completado" and t["jornada"] <= base["jornada"]
+            for t in cola["historial"]
+            if t["estado"] in {"completado", "terminado"} and Decimal(t["kg_hechos"]) > 0 and t["jornada"] <= base["jornada"]
         ],
         "maquinas_libres": [m["equipo"] for m in cola["maquinas"] if m["equipo"]["id"] not in ocupadas],
     }

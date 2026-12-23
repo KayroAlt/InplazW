@@ -19,6 +19,8 @@ Reglas (tomadas del prototipo INCORE V0.52, «Cola de trabajo»):
 - Retirar libera solo el saldo pendiente; lo hecho se conserva. Reprogramar
   sustituye las habilitaciones de la versión anterior y cerrar la semana libera
   todos los saldos.
+- Cuando el área termina un ID con menos kg de los habilitados (scrap, merma), su saldo deja
+  de contar. Si Calidad la rechaza y se reabre, el saldo vuelve.
 - El Jefe puede ordenar los trabajos abiertos de cada máquina sin versionar el
   cronograma. Los que no tienen orden manual van al final, por jornada de origen.
 """
@@ -67,6 +69,7 @@ ESTADO_LABEL = {
     "futuro": "Habilitado futuro",
     "parcial": "Parcial",
     "completado": "Completado",
+    "terminado": "Área terminada",
     "retirado": "Retirado",
     "sustituido": "Versión sustituida",
     "liberado_cierre": "Liberado al cierre",
@@ -184,11 +187,20 @@ def maquinas_en_uso(orden_ids: set[int], area: str) -> dict[int, tuple[Equipo, b
     }
 
 
-def estado_habilitacion(h: HabilitacionJornada, hecho: Decimal, hoy: date) -> str:
+def ids_terminados(plan: PlanProduccion, orden_ids, indice: dict[int, ContextoId]) -> set[int]:
+    """IDs cuya etapa en el área del cronograma ya cerró: no les queda nada por producir."""
+    area = plan.area_produccion.nombre
+    return {i for i in orden_ids if i in indice and indice[i].termino_en(area)}
+
+
+def estado_habilitacion(h: HabilitacionJornada, hecho: Decimal, hoy: date, terminados: set[int]) -> str:
     if h.kg_habilitados - hecho <= TOLERANCIA:
         return "completado"
     if h.causa_liberacion == HabilitacionJornada.Causa.RETIRO:
         return "retirado"
+    # Antes que «sustituido»: un ID terminado no se tiene que volver a habilitar.
+    if h.orden_produccion_id in terminados and h.causa_liberacion != HabilitacionJornada.Causa.CIERRE:
+        return "terminado"
     if h.causa_liberacion == HabilitacionJornada.Causa.REPROGRAMACION:
         return "sustituido"
     if h.causa_liberacion == HabilitacionJornada.Causa.CIERRE:
@@ -200,15 +212,15 @@ def estado_habilitacion(h: HabilitacionJornada, hecho: Decimal, hoy: date) -> st
     return "habilitado"
 
 
-def _saldo(h: HabilitacionJornada, hecho: Decimal) -> Decimal:
-    if h.liberado_en:
+def _saldo(h: HabilitacionJornada, hecho: Decimal, terminados: set[int]) -> Decimal:
+    if h.liberado_en or h.orden_produccion_id in terminados:
         return CERO
     return max(h.kg_habilitados - hecho, CERO)
 
 
-def _visible_en(h: HabilitacionJornada, hecho: Decimal, jornada: date) -> bool:
+def _visible_en(h: HabilitacionJornada, hecho: Decimal, jornada: date, terminados: set[int]) -> bool:
     """Trabajos de la jornada: los suyos y el arrastre con saldo de jornadas anteriores."""
-    return h.jornada == jornada or (h.jornada < jornada and _saldo(h, hecho) > TOLERANCIA)
+    return h.jornada == jornada or (h.jornada < jornada and _saldo(h, hecho, terminados) > TOLERANCIA)
 
 
 def _clave_orden(h: HabilitacionJornada) -> tuple:
@@ -235,10 +247,13 @@ class Candidato:
 def _candidatos(plan: PlanProduccion, indice, habilitaciones, hechos) -> list[Candidato]:
     lineas = list(plan.detalles.select_related("orden_produccion", "equipo").order_by("posicion", "id"))
     procesado = _procesado_por_linea(plan, lineas, indice)
+    terminados = ids_terminados(plan, {l.orden_produccion_id for l in lineas}, indice)
     en_cola: dict[int, Decimal] = {}
     for h in habilitaciones:
         if h.version == plan.version and not h.liberado_en:
-            en_cola[h.orden_produccion_id] = en_cola.get(h.orden_produccion_id, CERO) + _saldo(h, hechos[h.id])
+            en_cola[h.orden_produccion_id] = (
+                en_cola.get(h.orden_produccion_id, CERO) + _saldo(h, hechos[h.id], terminados)
+            )
     return [
         Candidato(
             linea=l,
@@ -304,6 +319,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
         .select_related("orden_produccion", "equipo", "creado_por", "liberado_por")
     )
     hechos = kg_hechos(plan, todas, indice)
+    terminados = ids_terminados(plan, {h.orden_produccion_id for h in todas}, indice)
     visibles = [h for h in todas if version is None or h.version == version]
     en_uso = maquinas_en_uso({h.orden_produccion_id for h in visibles}, plan.area_produccion.nombre)
 
@@ -317,7 +333,11 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
         for d in dias:
             del_dia = [h for h in propias if h.jornada == d]
             por_dia[d.isoformat()] = _q(sum(
-                ((hechos[h.id] if h.liberado_en else h.kg_habilitados) for h in del_dia), CERO,
+                (
+                    hechos[h.id] if h.liberado_en or h.orden_produccion_id in terminados else h.kg_habilitados
+                    for h in del_dia
+                ),
+                CERO,
             ))
         filas_maquina.append({
             "equipo": _equipo_json(m),
@@ -327,7 +347,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
 
     def trabajo_json(h: HabilitacionJornada, posicion: int | None = None, arrastre: bool = False) -> dict:
         hecho = hechos[h.id]
-        estado = estado_habilitacion(h, hecho, hoy)
+        estado = estado_habilitacion(h, hecho, hoy, terminados)
         usada, en_marcha = en_uso.get(h.orden_produccion_id, (None, False))
         en_otra = usada and usada.id != h.equipo_id and (hecho > 0 or (en_marcha and not h.liberado_en))
         usuario = lambda u: (u.get_full_name() or u.username) if u else None  # noqa: E731
@@ -342,12 +362,12 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
             **_info_id(indice.get(h.orden_produccion_id), orden=h.orden_produccion),
             "kg_habilitados": _q(h.kg_habilitados),
             "kg_hechos": _q(hecho),
-            "kg_saldo": _q(_saldo(h, hecho)),
+            "kg_saldo": _q(_saldo(h, hecho, terminados)),
             "estado": estado,
             "estado_label": ("Arrastre · " if arrastre else "") + ESTADO_LABEL[estado],
             "arrastre": arrastre,
             "posicion": posicion,
-            "puede_retirar": (not historico and not h.liberado_en and estado != "completado"
+            "puede_retirar": (not historico and not h.liberado_en and estado not in {"completado", "terminado"}
                               and plan.estado == PlanProduccion.Estado.PUBLICADO),
             "creado_por": usuario(h.creado_por),
             "creado_en": h.created_at.isoformat(),
@@ -355,7 +375,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
             "motivo_liberacion": h.motivo_liberacion,
         }
 
-    del_dia = [h for h in visibles if _visible_en(h, hechos[h.id], jornada)]
+    del_dia = [h for h in visibles if _visible_en(h, hechos[h.id], jornada, terminados)]
     if equipo_id:
         del_dia = [h for h in del_dia if h.equipo_id == equipo_id]
     del_dia.sort(key=lambda h: (h.equipo.codigo, *_clave_orden(h)))
@@ -363,7 +383,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
     trabajos, abiertos = [], {}
     for h in del_dia:
         posicion = None
-        if _saldo(h, hechos[h.id]) > TOLERANCIA:
+        if _saldo(h, hechos[h.id], terminados) > TOLERANCIA:
             posicion = abiertos[h.equipo_id] = abiertos.get(h.equipo_id, 0) + 1
         trabajos.append(trabajo_json(h, posicion, arrastre=h.jornada < jornada))
 
@@ -373,7 +393,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
         for c in _candidatos(plan, indice, todas, hechos):
             if equipo_id and c.linea.equipo_id != equipo_id:
                 continue
-            if c.ctx and c.ctx.cerrado:
+            if c.ctx and c.ctx.termino_en(plan.area_produccion.nombre):
                 continue
             candidatos.append({
                 "linea_id": c.linea.id,
@@ -467,6 +487,8 @@ def habilitar(plan: PlanProduccion, usuario, jornada, lineas: list[dict],
         numero = c.linea.orden_produccion.numero
         if c.ctx and c.ctx.cerrado:
             raise ProgramacionError(f"El ID {numero} ya está finalizado o cancelado.", "lineas")
+        if c.ctx and c.ctx.termino_en(plan.area_produccion.nombre):
+            raise ProgramacionError(f"El ID {numero} ya terminó en {plan.area_produccion.nombre}.", "lineas")
         if c.linea.equipo_id is None:
             raise ProgramacionError(f"El ID {numero} no tiene máquina en el cronograma.", "lineas")
         if kg > c.saldo + TOLERANCIA:
@@ -496,12 +518,14 @@ def reordenar(plan: PlanProduccion, usuario, jornada: date, equipo_id: int, habi
         raise ProgramacionError(bloqueo, "jornada")
     # Los hechos se reparten entre todas las habilitaciones del plan, no solo las de la máquina.
     todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan))
-    hechos = kg_hechos(plan, todas, indice_cartera())
+    indice = indice_cartera()
+    hechos = kg_hechos(plan, todas, indice)
+    terminados = ids_terminados(plan, {h.orden_produccion_id for h in todas}, indice)
     abiertas = {
         h.id: h for h in todas
         if h.equipo_id == equipo_id
-        and _visible_en(h, hechos[h.id], jornada)
-        and _saldo(h, hechos[h.id]) > TOLERANCIA
+        and _visible_en(h, hechos[h.id], jornada, terminados)
+        and _saldo(h, hechos[h.id], terminados) > TOLERANCIA
     }
     if len(habilitacion_ids) != len(abiertas) or set(habilitacion_ids) != set(abiertas):
         raise ProgramacionError("La cola de la máquina cambió. Actualiza y vuelve a ordenar.", "habilitaciones")
@@ -532,9 +556,12 @@ def retirar(plan: PlanProduccion, usuario, habilitacion_id, motivo: str,
         raise ProgramacionError("Esa habilitación ya no tiene saldo abierto.", "habilitacion")
     # Lo hecho se reparte entre todas las habilitaciones del ID, no solo la que se retira.
     del_id = list(HabilitacionJornada.objects.filter(plan_produccion=plan, orden_produccion_id=h.orden_produccion_id))
-    hecho = kg_hechos(plan, del_id, indice_cartera())[h.id]
+    indice = indice_cartera()
+    hecho = kg_hechos(plan, del_id, indice)[h.id]
     if h.kg_habilitados - hecho <= TOLERANCIA:
         raise ProgramacionError("Esa habilitación ya está completa.", "habilitacion")
+    if ids_terminados(plan, {h.orden_produccion_id}, indice):
+        raise ProgramacionError("El área ya terminó ese ID: no queda saldo por retirar.", "habilitacion")
     h.liberado_en = ahora or timezone.now()
     h.liberado_por = usuario if getattr(usuario, "is_authenticated", False) else None
     h.causa_liberacion = HabilitacionJornada.Causa.RETIRO

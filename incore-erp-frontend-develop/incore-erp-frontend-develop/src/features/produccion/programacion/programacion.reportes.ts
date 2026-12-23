@@ -61,6 +61,7 @@ export const tonoHabilitacion: Record<EstadoHabilitacion, string> = {
   futuro: "draft",
   parcial: "draft",
   completado: "pub",
+  terminado: "closed",
   retirado: "closed",
   sustituido: "closed",
   liberado_cierre: "closed",

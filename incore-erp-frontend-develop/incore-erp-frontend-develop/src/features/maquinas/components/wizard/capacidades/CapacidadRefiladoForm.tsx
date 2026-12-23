@@ -23,6 +23,42 @@ const crearCapacidadInicial = (
   observaciones: "",
 });
 
+type CampoNumerico =
+  | "ancho_entrada_min"
+  | "ancho_entrada_max"
+  | "ancho_salida_min"
+  | "ancho_salida_max"
+  | "velocidad_m_min";
+
+/** Va fuera del formulario: definido dentro, React lo recrea en cada tecla y el campo pierde el foco. */
+function CampoNumero({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number | string | null | undefined;
+  onChange: (valor: number) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium text-gray-600">
+        {label}
+      </span>
+      <input
+        type="number"
+        min="0"
+        step="0.01"
+        value={value ?? ""}
+        onChange={(e) =>
+          onChange(e.target.value === "" ? 0 : Number(e.target.value))
+        }
+        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+      />
+    </label>
+  );
+}
+
 export default function CapacidadRefiladoForm({
   value,
   onChange,
@@ -41,37 +77,10 @@ export default function CapacidadRefiladoForm({
     });
   };
 
-  const CampoNumero = ({
-    label,
-    campo,
-  }: {
-    label: string;
-    campo:
-      | "ancho_entrada_min"
-      | "ancho_entrada_max"
-      | "ancho_salida_min"
-      | "ancho_salida_max"
-      | "velocidad_m_min";
-  }) => (
-    <label className="block">
-      <span className="mb-1 block text-sm font-medium text-gray-600">
-        {label}
-      </span>
-      <input
-        type="number"
-        min="0"
-        step="0.01"
-        value={value?.[campo] ?? ""}
-        onChange={(e) =>
-          actualizar(
-            campo,
-            (e.target.value === "" ? 0 : Number(e.target.value)) as never,
-          )
-        }
-        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-      />
-    </label>
-  );
+  const numerico = (campo: CampoNumerico) => ({
+    value: value?.[campo],
+    onChange: (valor: number) => actualizar(campo, valor),
+  });
 
   return (
     <div className="space-y-5">
@@ -118,11 +127,11 @@ export default function CapacidadRefiladoForm({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <CampoNumero
                 label="Ancho mínimo de entrada"
-                campo="ancho_entrada_min"
+                {...numerico("ancho_entrada_min")}
               />
               <CampoNumero
                 label="Ancho máximo de entrada"
-                campo="ancho_entrada_max"
+                {...numerico("ancho_entrada_max")}
               />
             </div>
           </section>
@@ -138,11 +147,11 @@ export default function CapacidadRefiladoForm({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <CampoNumero
                 label="Ancho mínimo de salida"
-                campo="ancho_salida_min"
+                {...numerico("ancho_salida_min")}
               />
               <CampoNumero
                 label="Ancho máximo de salida"
-                campo="ancho_salida_max"
+                {...numerico("ancho_salida_max")}
               />
             </div>
           </section>
@@ -150,7 +159,7 @@ export default function CapacidadRefiladoForm({
           <section>
             <CampoNumero
               label="Velocidad (m/min)"
-              campo="velocidad_m_min"
+              {...numerico("velocidad_m_min")}
             />
           </section>
 

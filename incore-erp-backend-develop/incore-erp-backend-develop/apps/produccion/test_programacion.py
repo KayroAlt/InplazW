@@ -91,6 +91,11 @@ class ProgramacionBase(TestCase):
         procesados.start()
         self.addCleanup(procesados.stop)
         self.procesado = {}
+        # Etapas ya finalizadas por ID: {orden_id: {"Extrusión"}}.
+        self.terminadas = {}
+        terminadas = patch.object(svc, "etapas_terminadas", side_effect=lambda ids: self.terminadas)
+        terminadas.start()
+        self.addCleanup(terminadas.stop)
 
         self.api = APIClient()
         self.api.force_authenticate(self.jefe)
@@ -284,6 +289,55 @@ class CicloDeVidaTests(ProgramacionBase):
             otra_vez = self.api.post(f"{URL}{plan_id}/siguiente-ciclo/")
             self.assertEqual(otra_vez.status_code, 400)
         self.assertEqual(PlanVersion.objects.count(), 1)
+
+    def test_reprogramar_conserva_los_id_terminados(self):
+        plan_id = self.crear([self.linea(self.o1, kg="150"), self.linea(self.o2, self.ext2, kg="100")]).data["cronograma"]["id"]
+        self.api.post(f"{URL}{plan_id}/publicar/")
+        # El ID 2 terminó Extrusión con 95 de 100 kg.
+        self.procesado[(self.o2.id, "Extrusión", LUNES)] = 95
+        self.cartera["results"][0]["productos"][1]["ids"][0]["fases"] = [fase("Extrusión", 95)]
+        self.terminadas[self.o2.id] = {"Extrusión"}
+
+        def reprogramar(*lineas):
+            return self.api.post(f"{URL}{plan_id}/reprogramar/", {"motivo": "Cambio", "lineas": lineas}, format="json")
+
+        lineas = {l["orden_produccion"]["numero"]: l["terminado"]
+                  for m in self.api.get(f"{URL}{plan_id}/tablero/").data["maquinas"] for l in m["lineas"]}
+        self.assertEqual(lineas, {"OT-00001": False, "OT-00002": True})
+        for cambio in (self.linea(self.o2, self.ext2, kg="90"), self.linea(self.o2, self.ext1, kg="100")):
+            r = reprogramar(self.linea(self.o1, kg="120"), cambio)
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("ya terminó en Extrusión. Déjalo", r.data["detail"])
+        r = reprogramar(self.linea(self.o1, kg="120"), self.linea(self.o2, self.ext2, kg="100"))
+        self.assertEqual((r.status_code, r.data["cronograma"]["version"]), (200, 1), r.data)
+
+        # Igual si el ID entero ya está completado; también se puede quitar, pero no volver a añadir.
+        self.cartera["results"][0]["productos"][1]["ids"][0]["estado"] = "completada"
+        r = reprogramar(self.linea(self.o1, kg="110"), self.linea(self.o2, self.ext2, kg="100"))
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(reprogramar(self.linea(self.o1, kg="110")).status_code, 200)
+        r = reprogramar(self.linea(self.o1, kg="110"), self.linea(self.o2, self.ext2, kg="100"))
+        self.assertIn("ya está finalizado", r.data["detail"])
+
+    def test_reprogramar_no_descuenta_dos_veces_lo_producido_en_la_semana(self):
+        plan_id = self.crear([self.linea(self.o1, kg="150")]).data["cronograma"]["id"]
+        self.api.post(f"{URL}{plan_id}/publicar/")
+        # 80 de los 150 kg del plan ya están hechos: el ID suma 130 de 200 y le quedan 70.
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 80
+        self.cartera["results"][0]["productos"][0]["ids"][0]["fases"][0]["producido"] = "130"
+        for kg, estado in (("150", 200), ("151", 400)):
+            r = self.api.post(f"{URL}{plan_id}/reprogramar/", {
+                "motivo": "Cambio", "lineas": [self.linea(self.o1, kg=kg)]}, format="json")
+            self.assertEqual(r.status_code, estado, r.data)
+
+    def test_un_area_terminada_no_deja_saldo(self):
+        self.terminadas[self.o1.id] = {"Extrusión"}
+        r = self.crear([self.linea(self.o1, kg="10")])
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("ya terminó en Extrusión", r.data["detail"])
+        pendientes = self.api.get(f"{URL}pendientes/", {"area": self.ext.id}).data
+        filas = pendientes if isinstance(pendientes, list) else pendientes["results"]
+        self.assertEqual([p["orden_produccion"]["numero"] for p in filas], ["OT-00002"])
 
     def test_no_publica_vacio_ni_semanas_pasadas(self):
         vacio = self.crear([]).data["cronograma"]["id"]

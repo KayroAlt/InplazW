@@ -225,6 +225,12 @@ class OrdenesTests(MezcladoBase):
         self.assertEqual((grupo["kg_pendientes"], grupo["kg_por_preparar"]), ("150.000", "50.000"))
         self.assertEqual(self.programar(60).status_code, 400)
 
+    def test_extrusion_terminada_no_pide_mas_mezcla(self):
+        self.habilitar(self.o1, 200)
+        self.assertEqual(len(svc.necesidades(MARTES)["ids"]), 1)
+        self.terminadas[self.o1.id] = {"Extrusión"}
+        self.assertEqual(svc.necesidades(MARTES)["ids"], [])
+
     def test_no_programa_fecha_pasada_ni_sin_permiso(self):
         self.habilitar(self.o1, 200)
         self.asignar(self.o1)

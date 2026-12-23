@@ -435,7 +435,9 @@ def necesidades(fecha: date) -> dict:
         hechos = cola_svc.kg_hechos(plan, todas, indice)
         for h in todas:
             ctx = indice.get(h.orden_produccion_id)
-            if h.liberado_en or h.version != plan.version or h.jornada > fecha or (ctx and ctx.cerrado):
+            if h.liberado_en or h.version != plan.version or h.jornada > fecha or (
+                ctx and ctx.termino_en(plan.area_produccion.nombre)
+            ):
                 continue
             saldo = max(h.kg_habilitados - hechos[h.id], CERO)
             if saldo > prog_svc.TOLERANCIA:
