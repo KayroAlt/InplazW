@@ -109,6 +109,7 @@ export interface ProductoComercialDetalle extends Producto {
     impresion: boolean;
     color_impresion: string[];
     tipo_impresion: string;
+    laminado: string;
     colores_cara_a: number | null;
     colores_cara_b: number | null;
     numero_rodillo_cara_a: string;
@@ -132,12 +133,31 @@ export interface ProductoComercialDetalle extends Producto {
     } | null;
   }>;
   presentacion: (NonNullable<ProductoComercialCreate["presentacion"]> & { id: number }) | null;
+  ficha_tecnica: FichaTecnica | null;
+}
+
+/** Textos de la ficha técnica que llegan con el Excel. */
+export interface FichaTecnica {
+  marca: string;
+  area_cobertura: string;
+  presentacion: string;
+  contenido_base: string;
+  diseno_impresion: string;
+  area_impresion: string;
+  proteccion_uv: string;
+  temperatura: string;
+  apilamiento: string;
+  danos_mecanicos: string;
+  limpieza: string;
+  usos: string[];
+  ventajas: string[];
 }
 
 export interface Producto {
   id: number;
   categoria: number;
   subcategoria: number | null;
+  subcategoria_nombre: string | null;
   codigo: string;
   nombre: string;
   descripcion: string;
@@ -157,6 +177,44 @@ export interface Producto {
 /** Respuesta real de crear-comercial: ficha de producto con sus versiones técnicas. */
 export interface ProductoComercialCreado extends Producto {
   versiones: Array<{ id: number; numero_version: number }>;
+}
+
+export interface PrecioProducto {
+  estado: "calculado" | "pendiente";
+  /** Por qué está pendiente o por qué no hay precio por unidad. */
+  motivo: string;
+  costo_nombre: string | null;
+  costo_kg: string | null;
+  unidad: "bolsa" | "rollo" | "kg" | null;
+  unidades_por_fajo: number;
+  precios: Array<{
+    margen: string;
+    porcentaje: string;
+    por_kg: string;
+    por_unidad: string | null;
+    por_fajo: string | null;
+  }>;
+}
+
+export interface CostoColor {
+  nombre: string | null;
+  costo_kg: string | null;
+}
+
+export interface ResultadoImportacionProductos {
+  simulado: boolean;
+  total: number;
+  nuevo: number;
+  actualizado: number;
+  sin_cambios: number;
+  fotos: number;
+  error: number;
+  detalle: Array<{
+    codigo: string;
+    nombre: string;
+    estado: "nuevo" | "actualizado" | "sin_cambios" | "error";
+    mensajes: string[];
+  }>;
 }
 
 export interface ProductoCatalogo {

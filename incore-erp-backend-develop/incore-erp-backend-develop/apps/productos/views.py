@@ -1,6 +1,9 @@
+from django.db.models import Prefetch
+from django.http import HttpResponse
 from django.shortcuts import render
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from apps.comercial.permissions import IsAuthenticatedAndDenyTechnicalProductionWrites
@@ -26,9 +29,17 @@ from apps.productos.serializers import (
     ProductoVersionSerializer,
     EspecificacionBobinaSerializer,
     EspecificacionBolsaSerializer,
+    FotoProductoSerializer,
+    ImportarProductosSerializer,
     ProductoSubcategoriaSerializer,
     PresentacionProductoSerializer,
 )
+from apps.productos.services.foto_producto_service import subir as subir_foto
+from apps.productos.services.importar_productos_service import (
+    importar as importar_productos,
+    plantilla as plantilla_productos,
+)
+from apps.productos.services.precio_service import Precios
 #DRF automaticamente nos proporciona las operaciones CRUD
 
 class ProductoCategoriaViewSet(viewsets.ModelViewSet):
@@ -42,6 +53,71 @@ class ProductoViewSet(viewsets.ModelViewSet):
     serializer_class = ProductoSerializer
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     permission_classes = [IsAuthenticatedAndDenyTechnicalProductionWrites]
+
+    def get_queryset(self):
+        if self.action != "list":
+            return super().get_queryset()
+        # El listado trae todas las versiones: sin esto son varias consultas por producto.
+        return super().get_queryset().select_related("subcategoria", "presentacion", "ficha_tecnica").prefetch_related(
+            Prefetch(
+                "versiones",
+                queryset=ProductoVersion.objects.select_related("especificacion_bolsa", "especificacion_bobina"),
+            )
+        )
+
+    @action(detail=False, methods=["get"])
+    def precios(self, request):
+        """Precio calculado de la última versión. Parámetro: ids=1,2,3 (hasta 100)."""
+        ids = [int(i) for i in request.query_params.get("ids", "").split(",") if i.strip().isdigit()][:100]
+        versiones = (
+            ProductoVersion.objects.filter(producto_id__in=ids)
+            .order_by("producto_id", "-numero_version")
+            .distinct("producto_id")
+            .select_related(
+                "producto__categoria", "producto__presentacion", "especificacion_bolsa", "especificacion_bobina",
+            )
+        )
+        precios = Precios()
+        return Response({str(v.producto_id): precios.calcular(v) for v in versiones})
+
+    @action(detail=False, methods=["get"], url_path="costo-color")
+    def costo_color(self, request):
+        """Fila del Cotizador que da el costo de un color y material."""
+        fila = Precios().fila_costo(request.query_params.get("material"), request.query_params.get("color"))
+        return Response({"nombre": fila.nombre if fila else None, "costo_kg": str(fila.costo_por_kg) if fila else None})
+
+    @action(detail=False, methods=["post"])
+    def importar(self, request):
+        """Excel (.xlsx). Con simular=true solo informa lo que haría. Lo importado queda homologado."""
+        if not request.user.has_perm("productos.homologar_producto"):
+            raise PermissionDenied("La importación homologa los productos: necesitas el permiso de homologar.")
+        entrada = ImportarProductosSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        return Response(importar_productos(**entrada.validated_data, usuario=request.user))
+
+    @action(detail=False, methods=["get"])
+    def plantilla(self, request):
+        return HttpResponse(
+            plantilla_productos(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="plantilla-productos.xlsx"'},
+        )
+
+    @action(detail=True, methods=["post"])
+    def foto(self, request, pk=None):
+        """Sube o cambia la foto. No pasa por la edición: un producto homologado también la recibe."""
+        entrada = FotoProductoSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        producto = self.get_object()
+        subir_foto(producto, entrada.validated_data["foto"])
+        return Response(self.get_serializer(producto).data)
+
+    @staticmethod
+    def _enlazar_costo(version_data):
+        """El costo sale del color y el material, salvo que se envíe una fila concreta del Cotizador."""
+        if not version_data.get("material_cotizador"):
+            fila = Precios().fila_costo(version_data.get("material"), version_data.get("color_bolsa"))
+            version_data["material_cotizador"] = fila.id if fila else None
 
     def _validar_producto_editable(self, producto):
         from rest_framework.exceptions import ValidationError
@@ -120,6 +196,7 @@ class ProductoViewSet(viewsets.ModelViewSet):
                 "numero_version": (anterior.numero_version + 1) if anterior else 1,
                 "estado": ProductoVersion.Estado.ACTIVA,
             })
+            self._enlazar_costo(version_data)
             version_serializer = ProductoVersionSerializer(data=version_data)
             version_serializer.is_valid(raise_exception=True)
             if anterior:
@@ -172,6 +249,7 @@ class ProductoViewSet(viewsets.ModelViewSet):
                 "numero_version": 1,
                 "estado": ProductoVersion.Estado.ACTIVA,
             }
+            self._enlazar_costo(version_data)
             version_serializer = ProductoVersionSerializer(data=version_data)
             version_serializer.is_valid(raise_exception=True)
             version = version_serializer.save()

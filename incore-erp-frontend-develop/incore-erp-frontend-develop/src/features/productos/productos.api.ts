@@ -15,6 +15,9 @@ import type {
   ProductoSubcategoria,
   ProductoComercialCreate,
   ProductoComercialDetalle,
+  PrecioProducto,
+  CostoColor,
+  ResultadoImportacionProductos,
 } from "./productos.types";
 
 // ============================================================
@@ -79,8 +82,31 @@ export const productosCategoriasApi = {
 // ============================================================
 
 export const productosApi = {
-  list: async (): Promise<Producto[]> =>
+  list: async (): Promise<ProductoComercialDetalle[]> =>
     api.get("/productos/productos/"),
+
+  precios: async (ids: number[]): Promise<Record<string, PrecioProducto>> =>
+    api.get("/productos/productos/precios/", { params: { ids: ids.join(",") } }),
+
+  costoColor: async (material: string, color: string): Promise<CostoColor> =>
+    api.get("/productos/productos/costo-color/", { params: { material, color } }),
+
+  importar: async (archivo: File, simular: boolean): Promise<ResultadoImportacionProductos> => {
+    const datos = new FormData();
+    datos.append("archivo", archivo);
+    datos.append("simular", String(simular));
+    // Un archivo grande tarda más que el límite general de 10 s.
+    return api.post("/productos/productos/importar/", datos, { config: { timeout: 120_000 } });
+  },
+
+  subirFoto: async (id: number, foto: File): Promise<ProductoComercialDetalle> => {
+    const datos = new FormData();
+    datos.append("foto", foto);
+    return api.post(`/productos/productos/${id}/foto/`, datos, { config: { timeout: 60_000 } });
+  },
+
+  plantilla: async (): Promise<Blob> =>
+    api.get("/productos/productos/plantilla/", { config: { responseType: "blob" } }),
 
   get: async (id: number): Promise<ProductoComercialDetalle> =>
     api.get(`/productos/productos/${id}/`),

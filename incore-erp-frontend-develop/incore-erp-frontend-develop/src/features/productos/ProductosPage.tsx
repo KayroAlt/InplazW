@@ -10,12 +10,13 @@ import {
   List,
   ImageOff,
   Plus,
+  Upload,
   X,
 } from "lucide-react";
 import FichaTecnicaPDF from "./FichaTecnicaPDF";
 
 import {
-  useBuscarProductosCatalogo,
+  usePrecios,
   useProductos,
   useProductosCategorias,
 } from "@/features/productos/productos.hooks";
@@ -28,13 +29,20 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { cn } from "@/utils";
 import type { ProductoBusquedaResultado } from "@/features/comercial/comercial.types";
 import ProductoComercialWizardModal from "./ProductoComercialWizardModal";
-import type { Producto } from "./productos.types";
+import ImportarProductosModal from "./ImportarProductosModal";
+import SubirFotoButton from "./SubirFotoButton";
+import { formatoBs, precioDeMargen, versionActual } from "./productos.model";
+import type { PrecioProducto, Producto } from "./productos.types";
+import "./productos-oscuro.css";
 
 export default function ProductosPage() {
   const [catalogo, setCatalogo] = useState<"todos" | "comerciales" | "homologados">("todos");
   const [search, setSearch] = useState("");
   const [categoria, setCategoria] = useState("");
   const [material, setMaterial] = useState("");
+  const [color, setColor] = useState("");
+  const [margen, setMargen] = useState("");
+  const [importando, setImportando] = useState(false);
   const [view, setView] = useState<"cards" | "tabla">("tabla");
   const [pagina, setPagina] = useState(1);
   const porPagina = 12;
@@ -42,7 +50,7 @@ export default function ProductosPage() {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [mensajeGuardado, setMensajeGuardado] = useState("");
   const [productoEditando, setProductoEditando] = useState<Producto | null>(null);
-  const [productoConsultado, setProductoConsultado] = useState<Producto | null>(null);
+  const [consultadoId, setConsultadoId] = useState<number | null>(null);
 
   //Estado del pdf
   const [productoPDF, setProductoPDF] = useState<Producto | null>(null);
@@ -56,34 +64,12 @@ export default function ProductosPage() {
     refetch: recargarProductos,
   } = useProductos();
 
-  // Catálogo: aporta las características de las versiones disponibles.
-  const {
-    data: dataCatalogo,
-    isError: errorCatalogo,
-    isFetching: actualizandoCatalogo,
-  } = useBuscarProductosCatalogo({
-    q: search.trim() || undefined,
-    categoria: categoria || undefined,
-    material: material || undefined,
-    pagina: 1,
-    por_pagina: 100,
-  });
-
   // Categorías: permite mostrar el nombre y no solamente su ID.
   const { data: categorias } = useProductosCategorias();
 
   const productosRegistrados = useMemo(() => dataProductos ?? [], [dataProductos]);
-  const productosCatalogo = useMemo(() => dataCatalogo?.productos ?? [], [dataCatalogo?.productos]);
-
-  // Índice de las características del catálogo por ID de producto.
-  const catalogoPorProducto = useMemo(() => {
-    return new Map(
-      productosCatalogo.map((producto) => [
-        producto.producto_id,
-        producto,
-      ])
-    );
-  }, [productosCatalogo]);
+  // Se toma del listado para que la ficha abierta reciba los cambios, como el número de homologación.
+  const productoConsultado = productosRegistrados.find(p => p.id === consultadoId);
 
   const nombreCategoria = useCallback((categoriaId: number | null | undefined) => {
     if (categoriaId == null) return "Sin categoría";
@@ -95,9 +81,18 @@ export default function ProductosPage() {
     return encontrada?.nombre ?? "Sin categoría";
   }, [categorias]);
 
-  // Combina los productos registrados con las características del catálogo.
-  // La lista general es la base, por lo que un producto sin versión
-  // disponible en el catálogo también puede mostrarse.
+  // Características de la última versión, por ID de producto.
+  const catalogoPorProducto = useMemo(
+    () => new Map(productosRegistrados.map(p => [p.id, versionActual(p, nombreCategoria(p.categoria))])),
+    [productosRegistrados, nombreCategoria],
+  );
+  const colores = useMemo(
+    () => [...new Set([...catalogoPorProducto.values()].map(v => v?.color_bolsa).filter((c): c is string => Boolean(c)))]
+      .sort((a, b) => a.localeCompare(b, "es")),
+    [catalogoPorProducto],
+  );
+
+  // Un producto sin versión técnica también se muestra.
   const productosCombinados = useMemo(() => {
     const termino = search.trim().toLocaleLowerCase();
 
@@ -131,7 +126,8 @@ export default function ProductosPage() {
           coincideCatalogo &&
           coincideBusqueda &&
           coincideCategoria &&
-          coincideMaterial
+          coincideMaterial &&
+          (!color || version?.color_bolsa === color)
         );
       });
   }, [
@@ -142,6 +138,7 @@ export default function ProductosPage() {
     search,
     categoria,
     material,
+    color,
   ]);
 
   // Paginación local sobre los productos registrados recibidos.
@@ -153,6 +150,9 @@ export default function ProductosPage() {
     pagina * porPagina
   );
 
+  const { data: precios, isError: errorPrecios } = usePrecios(productosPagina.map(({ producto }) => producto.id));
+  const margenes = Object.values(precios ?? {}).find(p => p.precios.length)?.precios ?? [];
+
   const productosHomologados = productosRegistrados.filter(p => p.estado_homologacion === "homologado");
   const productosComerciales = productosRegistrados.filter(p => p.estado_homologacion !== "homologado");
   const totalActivosHomologados = productosHomologados.filter(p => p.estado).length;
@@ -160,13 +160,14 @@ export default function ProductosPage() {
 
   const isLoading = cargandoProductos || !categorias;
   const isError = errorProductos;
-  const isFetching = actualizandoProductos || actualizandoCatalogo;
+  const isFetching = actualizandoProductos;
 
   const limpiarFiltros = () => {
     setCatalogo("todos");
     setSearch("");
     setCategoria("");
     setMaterial("");
+    setColor("");
     setPagina(1);
   };
 
@@ -186,7 +187,7 @@ export default function ProductosPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="tema-productos space-y-5">
       <PageHeader
         title="Productos y fichas"
         subtitle={`${cantidad} productos encontrados`}
@@ -230,6 +231,14 @@ export default function ProductosPage() {
 
           <button
             type="button"
+            onClick={() => setImportando(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground transition hover:bg-secondary"
+          >
+            <Upload className="h-4 w-4" />
+            Importar Excel
+          </button>
+          <button
+            type="button"
             onClick={abrirNuevo}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90"
           >
@@ -268,9 +277,33 @@ export default function ProductosPage() {
               <option value="BOPP">BOPP</option>
               <option value="OTRO">Otro</option>
             </select>
+
+            <select
+              aria-label="Filtrar por color"
+              value={color}
+              onChange={(e) => {
+                setColor(e.target.value);
+                setPagina(1);
+              }}
+              className="input w-full sm:max-w-[200px]"
+            >
+              <option value="">Todos los colores</option>
+              {colores.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+
+            {margenes.length > 1 && (
+              <select
+                aria-label="Precio que se muestra"
+                value={margen || precioDeMargen({ precios: margenes } as PrecioProducto, "")?.margen}
+                onChange={(e) => setMargen(e.target.value)}
+                className="input w-full sm:max-w-[220px]"
+              >
+                {margenes.map(m => <option key={m.margen} value={m.margen}>Precio: {m.margen}</option>)}
+              </select>
+            )}
           </div>
 
-          {(search || categoria || material || catalogo !== "todos") && (
+          {(search || categoria || material || color || catalogo !== "todos") && (
             <button
               type="button"
               onClick={limpiarFiltros}
@@ -403,6 +436,17 @@ export default function ProductosPage() {
                   </p>
 
                   <p className="text-slate-500">
+                    Color:{" "}
+                    <span className="font-medium text-slate-700">
+                      {version?.color_bolsa || "No especificado"}
+                    </span>
+                  </p>
+
+                  <div className="flex gap-1 text-slate-500">
+                    Precio: <PrecioCelda precio={precios?.[p.id]} margen={margen} />
+                  </div>
+
+                  <p className="text-slate-500">
                     Micraje:{" "}
                     <span className="font-medium text-slate-700">
                       {version?.micraje != null
@@ -437,7 +481,7 @@ export default function ProductosPage() {
                 </div>
 
                 <div className="mt-4 flex justify-end gap-2 border-t border-border pt-3">
-                  <button type="button" onClick={() => setProductoConsultado(p)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-secondary"><Eye className="h-3.5 w-3.5" />Consultar</button>
+                  <button type="button" onClick={() => setConsultadoId(p.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-secondary"><Eye className="h-3.5 w-3.5" />Consultar</button>
                   {p.estado_homologacion !== "homologado" && <button type="button" onClick={() => abrirEdicion(p)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90"><Pencil className="h-3.5 w-3.5" />Editar</button>}
                 </div>
               </CardBody>
@@ -453,7 +497,9 @@ export default function ProductosPage() {
                 <tr className="border-b border-slate-200 bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500">
                   <th className="px-3 py-3">Código</th>
                   <th className="px-3 py-3">Descripción</th>
+                  <th className="px-3 py-3">Color</th>
                   <th className="px-3 py-3">Tipo / medidas</th>
+                  <th className="px-3 py-3">Precio</th>
                   <th className="px-3 py-3">Unidad única</th>
                   <th className="px-3 py-3">Estado</th>
                   <th className="px-3 py-3">Mercado</th>
@@ -490,8 +536,16 @@ export default function ProductosPage() {
                         </p>
                       </td>
 
+                      <td className="px-3 py-4 text-xs text-slate-700">
+                        {version?.color_bolsa || <span className="text-slate-400">Sin color</span>}
+                      </td>
+
                       <td className="min-w-[210px] px-3 py-4 text-xs text-slate-600">
                         {medidas}
+                      </td>
+
+                      <td className="min-w-[130px] px-3 py-4 text-xs">
+                        <PrecioCelda precio={precios?.[p.id]} margen={margen} />
                       </td>
 
                       <td className="px-3 py-4">
@@ -512,6 +566,13 @@ export default function ProductosPage() {
 
                       <td className="px-3 py-4">
                         <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConsultadoId(p.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                          >
+                            Ver
+                          </button>
                           {p.estado_homologacion !== "homologado" && <button
                             type="button"
                             onClick={() => abrirEdicion(p)}
@@ -543,7 +604,7 @@ export default function ProductosPage() {
 
       )}
 
-      {errorCatalogo && !isLoading && <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-foreground">No se pudieron cargar las especificaciones de versión. Los datos generales de productos siguen disponibles.</p>}
+      {errorPrecios && !isLoading && <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-foreground">No se pudieron calcular los precios. Los datos de los productos siguen disponibles.</p>}
 
       {/* Paginación local de los productos recibidos */}
       {cantidad > 0 && (
@@ -594,16 +655,16 @@ export default function ProductosPage() {
           void recargarProductos();
         }}
       />}
+      {importando && <ImportarProductosModal onClose={() => setImportando(false)} />}
       {productoPDF && (
         <FichaTecnicaPDF
           producto={productoPDF}
           categoria={nombreCategoria(productoPDF.categoria)}
-          version={catalogoPorProducto.get(productoPDF.id)}
           onClose={() => setProductoPDF(null)}
         />
       )}
 
-      {productoConsultado && <ProductoDetalleDialog producto={productoConsultado} categoria={nombreCategoria(productoConsultado.categoria)} version={catalogoPorProducto.get(productoConsultado.id)} onClose={() => setProductoConsultado(null)} />}
+      {productoConsultado && <ProductoDetalleDialog producto={productoConsultado} categoria={nombreCategoria(productoConsultado.categoria)} version={catalogoPorProducto.get(productoConsultado.id)} precio={precios?.[productoConsultado.id]} onClose={() => setConsultadoId(null)} />}
     </div>
   );
 }
@@ -625,18 +686,59 @@ function SummaryCard({ label, value, detail, tone }: { label: string; value: num
   return <Card><CardBody className="flex items-center gap-3 p-4 sm:p-5"><span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", iconClass)}>{tone === "success" ? <CheckCircle2 className="h-5 w-5" /> : <Package className="h-5 w-5" />}</span><div className="min-w-0"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-0.5 text-2xl font-bold leading-none text-foreground">{value}</p><p className="mt-1 truncate text-[11px] text-muted-foreground">{detail}</p></div></CardBody></Card>;
 }
 
-function ProductoDetalleDialog({ producto, categoria, version, onClose }: { producto: Producto; categoria: string; version?: ProductoBusquedaResultado; onClose: () => void }) {
+function PrecioCelda({ precio, margen }: { precio?: PrecioProducto; margen: string }) {
+  const elegido = precioDeMargen(precio, margen);
+  if (!precio) return <span className="text-slate-400">—</span>;
+  if (!elegido) return <div title={precio.motivo}><Badge variant="warning">Pendiente</Badge><p className="mt-1 max-w-[190px] text-[11px] text-slate-500">{precio.motivo}</p></div>;
+  return (
+    <div title={precio.motivo || undefined}>
+      <p className="font-semibold text-slate-800">
+        {elegido.por_unidad ? `Bs ${formatoBs(elegido.por_unidad)} / ${precio.unidad}` : `Bs ${formatoBs(elegido.por_kg)} / kg`}
+      </p>
+      {elegido.por_unidad && <p className="text-[11px] text-slate-500">Bs {formatoBs(elegido.por_kg)} / kg</p>}
+    </div>
+  );
+}
+
+function PrecioDetalle({ precio }: { precio: PrecioProducto }) {
+  return (
+    <section className="mt-5">
+      <h3 className="mb-2 text-sm font-semibold text-foreground">Precio calculado, sin factura</h3>
+      {precio.costo_nombre && <p className="mb-2 text-xs text-muted-foreground">Costo del color en el Cotizador: <strong>{precio.costo_nombre}</strong>, {precio.costo_kg} Bs/kg.</p>}
+      {precio.motivo && <p className="mb-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-foreground">{precio.motivo}</p>}
+      {precio.precios.length > 0 && (
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-border text-left text-xs text-muted-foreground">
+            <th className="py-2">Margen</th><th className="py-2 text-right">Bs / kg</th>
+            {precio.unidad !== "kg" && <th className="py-2 text-right">Bs / {precio.unidad}</th>}
+            {precio.unidades_por_fajo > 0 && <th className="py-2 text-right">Bs / fajo de {precio.unidades_por_fajo}</th>}
+          </tr></thead>
+          <tbody>{precio.precios.map(p => (
+            <tr key={p.margen} className="border-b border-border last:border-0">
+              <td className="py-2">{p.margen} ({Number(p.porcentaje)} %)</td><td className="py-2 text-right">{formatoBs(p.por_kg)}</td>
+              {precio.unidad !== "kg" && <td className="py-2 text-right">{p.por_unidad ? formatoBs(p.por_unidad) : "—"}</td>}
+              {precio.unidades_por_fajo > 0 && <td className="py-2 text-right">{p.por_fajo ? formatoBs(p.por_fajo) : "—"}</td>}
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function ProductoDetalleDialog({ producto, categoria, version, precio, onClose }: { producto: Producto; categoria: string; version?: ProductoBusquedaResultado; precio?: PrecioProducto; onClose: () => void }) {
   const bag = version?.especificacion_bolsa;
   const roll = version?.especificacion_bobina;
   const itemClass = "rounded-lg border border-border bg-background px-3 py-3";
   return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-5" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="producto-detalle-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
-      <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6"><div><p className="font-mono text-xs font-semibold text-primary">{producto.codigo}</p><h2 id="producto-detalle-title" className="mt-1 text-lg font-bold text-foreground">{producto.nombre}</h2><div className="mt-2 flex flex-wrap gap-2"><Badge variant={homologacionVariant(producto.estado_homologacion)}>{homologacionLabel(producto.estado_homologacion)}</Badge><Badge variant={producto.estado ? "success" : "destructive"}>{producto.estado ? "Activo" : "Inactivo"}</Badge></div></div><button type="button" aria-label="Cerrar ficha" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X className="h-5 w-5" /></button></header>
-      <div className="overflow-y-auto p-5 sm:p-6"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6"><div><p className="inline-block rounded-lg bg-primary px-3 py-1 font-mono text-xl font-bold text-primary-foreground">{producto.codigo}</p><h2 id="producto-detalle-title" className="mt-2 text-lg font-bold text-foreground">{producto.nombre}</h2><div className="mt-2 flex flex-wrap gap-2"><Badge variant={homologacionVariant(producto.estado_homologacion)}>{homologacionLabel(producto.estado_homologacion)}</Badge><Badge variant={producto.estado ? "success" : "destructive"}>{producto.estado ? "Activo" : "Inactivo"}</Badge></div></div><button type="button" aria-label="Cerrar ficha" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X className="h-5 w-5" /></button></header>
+      <div className="overflow-y-auto p-5 sm:p-6"><div className="mb-4 space-y-3">{producto.imagen && <img src={producto.imagen} alt={producto.nombre} className="h-56 w-full rounded-lg border border-border bg-background object-contain" />}<SubirFotoButton productoId={producto.id} tieneFoto={Boolean(producto.imagen)} /></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <DetailItem label="Categoría" value={categoria} className={itemClass} /><DetailItem label="Subcategoría" value={version?.subcategoria ?? "Sin subcategoría"} className={itemClass} /><DetailItem label="Unidad de medida" value={producto.unidad_medida} className={itemClass} />
-        <DetailItem label="Material" value={version?.material ?? "No especificado"} className={itemClass} /><DetailItem label="Micraje" value={version?.micraje != null ? `${version.micraje} µm` : "No especificado"} className={itemClass} /><DetailItem label="Capas" value={version?.capas ?? "No especificadas"} className={itemClass} />
-        <DetailItem label="Impresión" value={version ? version.impresion ? "Sí" : "No" : "No especificado"} className={itemClass} /><DetailItem label="Versión" value={version ? `v${version.version_numero}` : "Sin versión técnica"} className={itemClass} /><DetailItem label="N.º homologación" value={producto.numero_homologacion || "Sin asignar"} className={itemClass} />
+        <DetailItem label="Material" value={version?.material ?? "No especificado"} className={itemClass} /><DetailItem label="Color" value={version?.color_bolsa || "Sin color"} className={itemClass} /><DetailItem label="Micraje" value={version?.micraje != null ? `${version.micraje} µm` : "No especificado"} className={itemClass} /><DetailItem label="Capas" value={version?.capas ?? "No especificadas"} className={itemClass} />
+        <DetailItem label="Impresión" value={version ? version.impresion ? "Sí" : "No" : "No especificado"} className={itemClass} /><DetailItem label="Versión" value={version ? `v${version.version_numero}` : "Sin versión técnica"} className={itemClass} /><DetailItem label="N.º homologación" value={producto.numero_homologacion || "PENDIENTE"} className={itemClass} />
       </div>
+        {precio && <PrecioDetalle precio={precio} />}
         {producto.descripcion && <p className="mt-4 rounded-lg bg-secondary/50 p-3 text-sm text-foreground">{producto.descripcion}</p>}
         {bag && <section className="mt-5"><h3 className="mb-2 text-sm font-semibold text-foreground">Especificación de bolsa</h3><div className="grid gap-3 sm:grid-cols-2"><DetailItem label="Ancho doblado" value={`${bag.ancho_doblado} cm`} className={itemClass} /><DetailItem label="Ancho desdoblado" value={bag.ancho_desdoblado ? `${bag.ancho_desdoblado} cm` : "—"} className={itemClass} /><DetailItem label="Largo doblado" value={`${bag.largo_doblado} cm`} className={itemClass} /><DetailItem label="Sello / troquel" value={[bag.tipo_sello, bag.tipo_troquel].filter(Boolean).join(" · ") || "—"} className={itemClass} /></div></section>}
         {roll && <section className="mt-5"><h3 className="mb-2 text-sm font-semibold text-foreground">Especificación de bobina</h3><div className="grid gap-3 sm:grid-cols-2"><DetailItem label="Ancho" value={`${roll.ancho} cm`} className={itemClass} /><DetailItem label="Longitud" value={roll.longitud ? `${roll.longitud} m` : "—"} className={itemClass} /><DetailItem label="Diámetro" value={roll.diametro ? `${roll.diametro} cm` : "—"} className={itemClass} /><DetailItem label="Núcleo" value={roll.tipo_nucleo || "—"} className={itemClass} /></div></section>}

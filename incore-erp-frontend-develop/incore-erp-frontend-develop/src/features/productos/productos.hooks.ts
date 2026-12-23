@@ -7,6 +7,8 @@ import {
   productosSubcategoriasApi,
 } from "./productos.api";
 
+import { fotoComoJpeg } from "./productos.model";
+
 import type { BuscarCatalogoParams } from "./productos.api";
 
 import type {
@@ -39,6 +41,11 @@ export const productosQueryKeys = {
     [...productosQueryKeys.all, "version", id] as const,
 
   lista: () => [...productosQueryKeys.all, "lista"] as const,
+
+  precios: (ids: number[]) => [...productosQueryKeys.all, "precios", ids] as const,
+
+  costoColor: (material: string, color: string) =>
+    [...productosQueryKeys.all, "costo-color", material, color] as const,
 };
 
 // ============================================================
@@ -79,6 +86,36 @@ export function useProducto(id: number, enabled = true) {
   });
 }
 
+/** Foto del producto como data URL en JPEG, para incrustarla en el PDF. */
+export function useFotoProducto(url: string | null | undefined) {
+  return useQuery({
+    queryKey: [...productosQueryKeys.all, "foto", url],
+    queryFn: () => fotoComoJpeg(url ?? ""),
+    enabled: Boolean(url),
+    retry: false,
+  });
+}
+
+export function useSubirFoto() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, foto }: { id: number; foto: File }) => productosApi.subirFoto(id, foto),
+    onSuccess: producto => {
+      queryClient.setQueryData(productosQueryKeys.producto(producto.id), producto);
+      void queryClient.invalidateQueries({ queryKey: productosQueryKeys.lista() });
+    },
+  });
+}
+
+/** Como useProducto, pero siempre vuelve a consultar al abrir. */
+export function useProductoAlDia(id: number) {
+  return useQuery({
+    queryKey: productosQueryKeys.producto(id),
+    queryFn: () => productosApi.get(id),
+    refetchOnMount: "always",
+  });
+}
+
 // ============================================================
 // LISTADO GENERAL DE PRODUCTOS
 // ============================================================
@@ -87,6 +124,39 @@ export function useProductos() {
   return useQuery({
     queryKey: productosQueryKeys.lista(),
     queryFn: () => productosApi.list(),
+  });
+}
+
+// ============================================================
+// PRECIO CALCULADO E IMPORTACIÓN
+// ============================================================
+
+// El precio sale del Cotizador, que se edita en otra pantalla: se consulta siempre de nuevo.
+export function usePrecios(ids: number[]) {
+  return useQuery({
+    queryKey: productosQueryKeys.precios(ids),
+    queryFn: () => productosApi.precios(ids),
+    enabled: ids.length > 0,
+    staleTime: 0,
+  });
+}
+
+export function useCostoColor(material: string, color: string) {
+  return useQuery({
+    queryKey: productosQueryKeys.costoColor(material, color),
+    queryFn: () => productosApi.costoColor(material, color),
+    enabled: Boolean(material && color),
+    staleTime: 0,
+  });
+}
+
+export function useImportarProductos() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ archivo, simular }: { archivo: File; simular: boolean }) => productosApi.importar(archivo, simular),
+    onSuccess: resultado => {
+      if (!resultado.simulado) void queryClient.invalidateQueries({ queryKey: productosQueryKeys.all });
+    },
   });
 }
 

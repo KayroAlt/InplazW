@@ -7,6 +7,7 @@ from apps.productos.models import (
     EspecificacionBolsa,
     ProductoSubcategoria,
     PresentacionProducto,
+    FichaTecnica,
     
     )
 
@@ -46,11 +47,32 @@ class PresentacionProductoSerializer(serializers.ModelSerializer):
         ]
 
 
+class FotoProductoSerializer(serializers.Serializer):
+    foto = serializers.FileField()
+
+
+class FichaTecnicaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FichaTecnica
+        exclude = ["id", "producto", "created_at", "updated_at"]
+
+
+class ImportarProductosSerializer(serializers.Serializer):
+    archivo = serializers.FileField()
+    simular = serializers.BooleanField(default=False)
+
+
 class ProductoSerializer(serializers.ModelSerializer):
+    subcategoria_nombre = serializers.CharField(source="subcategoria.nombre", read_only=True, default=None)
     versiones = serializers.SerializerMethodField()
+    ficha_tecnica = serializers.SerializerMethodField()
+
+    def get_ficha_tecnica(self, obj):
+        ficha = getattr(obj, "ficha_tecnica", None)
+        return FichaTecnicaSerializer(ficha).data if ficha else None
 
     def get_versiones(self, obj):
-        versiones = obj.versiones.all().order_by("-numero_version")
+        versiones = sorted(obj.versiones.all(), key=lambda v: -v.numero_version)
         resultado = []
         for version in versiones:
             data = dict(ProductoVersionSerializer(version, context=self.context).data)
@@ -130,6 +152,7 @@ class ProductoSerializer(serializers.ModelSerializer):
             "id",
             "categoria",
             "subcategoria",
+            "subcategoria_nombre",
             "codigo",
             "nombre",
             "descripcion",
@@ -141,6 +164,7 @@ class ProductoSerializer(serializers.ModelSerializer):
             "estado",
             "versiones",
             "presentacion",
+            "ficha_tecnica",
             "estado_homologacion",
             "numero_homologacion",
             "homologado_por",
