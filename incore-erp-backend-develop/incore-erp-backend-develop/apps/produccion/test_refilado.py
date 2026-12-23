@@ -182,8 +182,8 @@ class RegistroRefiladoTests(RefiladoBase):
         self.pasar(self.extrusion, 80)
         self.assertEqual(self.accion(self.refilado, "iniciar").status_code, 200)
         self.corte(self.refilado, "1", 50, 24, 24)
-        trabajo = panel(self.areas["Refilado"])["trabajos"][0]
-        self.assertEqual((trabajo["kg_hechos"], trabajo["kg_saldo"], trabajo["destino"]), ("48.00", "52.00", "Producto terminado"))
+        trabajo = panel(self.areas["Refilado"])["maquinas"][0]["trabajo"]
+        self.assertEqual((trabajo["kg_hechos"], trabajo["kg_faltan"], trabajo["destino"]), ("48.00", "52.00", "Producto terminado"))
         self.assertEqual(trabajo["material"]["kg_disponibles"], "30.00")
 
 

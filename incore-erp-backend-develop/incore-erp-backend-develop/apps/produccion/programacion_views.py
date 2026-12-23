@@ -297,7 +297,7 @@ class CronogramaViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, methods=["get"])
     def panel(self, request):
-        """Panel aeropuerto: trabajos de la jornada en curso con su material. Parámetro: area (obligatorio)."""
+        """Panel aeropuerto: estado y trabajo de cada máquina en la jornada en curso. Parámetro: area (obligatorio)."""
         try:
             area = AreaProduccion.objects.get(pk=request.query_params.get("area"))
         except (AreaProduccion.DoesNotExist, ValueError, TypeError):

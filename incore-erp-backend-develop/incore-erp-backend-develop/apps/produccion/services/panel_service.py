@@ -1,25 +1,28 @@
 """
-Panel aeropuerto: trabajos habilitados de un área, para un monitor en la planta. Solo lectura.
+Panel aeropuerto: qué hace cada máquina de un área, para un monitor en la planta. Solo lectura.
 
-Los kg salen de la cola de trabajo de la jornada en curso. El material disponible es la mezcla
+Cada máquina muestra un trabajo: el ID en marcha o, si no hay, el primero de su cola. Un ID que
+se trabaja en otra máquina aparece en la que lo trabaja. Los kg son los habilitados en la jornada
+en curso, con el arrastre; si el ID en marcha no tiene, los de su etapa. El material disponible es la mezcla
 recibida (Extrusión) o lo recibido de la etapa anterior (WIP), menos lo ya procesado. Se conoce
 por ID y área, no por máquina: dos trabajos del mismo ID comparten el mismo material.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
+from django.db.models import Max, Prefetch
 from django.utils import timezone
 
 from apps.inventario.services import mezclado_service as mezclado
-from apps.produccion.models import PlanProduccion, ProduccionOperacion
+from apps.produccion.models import ParadaMaquina, PlanProduccion, ProduccionOperacion
 from apps.produccion.services import cola_trabajo_service as cola_svc
 from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
-from apps.recursos.models import AreaProduccion
+from apps.recursos.models import AreaProduccion, Equipo
 
 CERO = Decimal("0")
 DESTINO_FINAL = "Producto terminado"
@@ -30,6 +33,8 @@ MATERIAL_LABEL = {
     "sin_material": "Sin material",
     "sin_dato": "Sin dato",
 }
+# Habilitaciones que cuentan para la meta de la jornada; las retiradas o sustituidas, no.
+ESTADOS_META = {"habilitado", "parcial", "completado"}
 
 
 @dataclass
@@ -78,19 +83,74 @@ def _destino(ctx, area: str) -> str | None:
     return None
 
 
+def _en_marcha(equipo_ids: list[int]) -> dict[int, ProduccionOperacion]:
+    """Etapa en proceso de cada máquina, con su parada abierta y su último registro."""
+    operaciones = (
+        ProduccionOperacion.objects.filter(estado=ProduccionOperacion.Estado.EN_PROCESO, equipo_id__in=equipo_ids)
+        .exclude(orden_ruta__estado="cancelada")
+        .select_related("orden_ruta__orden_produccion")
+        .prefetch_related(
+            Prefetch("paradas", queryset=ParadaMaquina.objects.filter(fin__isnull=True), to_attr="parada_abierta"),
+        )
+        .annotate(ultimo_registro=Max("resultados_produccion__created_at"))
+        .order_by("fecha_inicio_real", "id")
+    )
+    return {o.equipo_id: o for o in operaciones}
+
+
+def _entrega(ctx, hoy: date) -> dict | None:
+    """Fecha comprometida del pedido y días que faltan (negativo: atrasado)."""
+    valor = ctx.pedido.get("fecha_entrega") if ctx else None
+    if not valor:
+        return None
+    momento = valor if isinstance(valor, datetime) else datetime.fromisoformat(str(valor))
+    dia = timezone.localtime(momento, prog.ZONA_OPERATIVA).date() if momento.tzinfo else momento.date()
+    return {"fecha": dia.isoformat(), "dias": (dia - hoy).days}
+
+
+def _trabajos_por_maquina(trabajos: list[dict]) -> dict[int, list[dict]]:
+    """Trabajos de la jornada por máquina, uno por ID y en el orden de la cola."""
+    maquinas: dict[int, dict[int, dict]] = {}
+    for t in trabajos:
+        if t["estado"] not in ESTADOS_META:
+            continue
+        equipo = t["equipo_real"] or t["equipo"]
+        orden_id = t["orden_produccion"]["id"]
+        fila = maquinas.setdefault(equipo["id"], {}).setdefault(orden_id, {
+            **{k: t[k] for k in ("orden_produccion", "pedido", "producto")},
+            "equipo": equipo, "meta": CERO, "hecho": CERO, "falta": CERO, "arrastre": False,
+        })
+        fila["meta"] += Decimal(t["kg_habilitados"])
+        fila["hecho"] += Decimal(t["kg_hechos"])
+        fila["falta"] += Decimal(t["kg_saldo"])
+        fila["arrastre"] = fila["arrastre"] or t["arrastre"]
+    return {equipo_id: list(filas.values()) for equipo_id, filas in maquinas.items()}
+
+
+def _trabajo_sin_habilitar(orden, equipo: Equipo, area: str, ctx) -> dict:
+    """ID en marcha sin kg en la cola de hoy: su avance es el de toda la etapa."""
+    fase = next((f for f in ctx.fases_kg() if prog.coincide_area(area, f["etapa"])), {}) if ctx else {}
+    return {
+        **cola_svc._info_id(ctx, orden=orden),
+        "equipo": prog._equipo_json(equipo), "arrastre": False,
+        "meta": prog._dec(fase.get("objetivo_kg")), "hecho": prog._dec(fase.get("hecho_kg")),
+        "falta": prog._dec(fase.get("pendiente_kg")),
+    }
+
+
+def _estado(equipo: Equipo, operacion, trabajo: dict | None, material: str | None) -> str:
+    if operacion:
+        return "detenida" if operacion.parada_abierta else "trabajando"
+    if equipo.estado != Equipo.Estado.OPERATIVO:
+        return "fuera_servicio"
+    if trabajo is None:
+        return "libre"
+    return "espera_material" if material in {"en_transito", "sin_material"} else "por_empezar"
+
+
 def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
     ahora = ahora or timezone.now()
     hoy = prog.jornada_operativa(ahora)
-    base = {
-        "area": {"id": area.id, "nombre": area.nombre},
-        "jornada": hoy.isoformat(),
-        "jornada_etiqueta": cola_svc.etiqueta_jornada(hoy),
-        "cronograma": None,
-        "trabajos": [],
-        "siguientes": [],
-        "completados": [],
-        "maquinas_libres": [],
-    }
     plan = (
         PlanProduccion.objects.filter(
             area_produccion=area, estado=PlanProduccion.Estado.PUBLICADO,
@@ -98,60 +158,86 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
         )
         .select_related("area_produccion").order_by("-id").first()
     )
-    if plan is None:
-        return base
-
     indice = prog.indice_cartera()
-    cola = cola_svc.cola(plan, jornada=hoy, ahora=ahora, con_historial=True, indice=indice)
+    cola = cola_svc.cola(plan, jornada=hoy, ahora=ahora, indice=indice) if plan else {"trabajos": [], "candidatos": []}
+    equipos = list(prog.maquinas_del_area(area))
+    en_marcha = _en_marcha([e.id for e in equipos])
+    por_maquina = _trabajos_por_maquina(cola["trabajos"])
 
-    def abierto(t: dict) -> bool:
-        ctx = indice.get(t["orden_produccion"]["id"])
-        return t["posicion"] is not None and not (ctx and ctx.cerrado)
+    # Trabajo de cada máquina y lo que espera detrás en su cola.
+    actuales: dict[int, dict | None] = {}
+    en_espera: list[dict] = []
+    for e in equipos:
+        operacion = en_marcha.get(e.id)
+        corriendo = operacion.orden_ruta.orden_produccion if operacion else None
+        filas = por_maquina.get(e.id, [])
+        pendientes = [f for f in filas if f["falta"] > prog.TOLERANCIA
+                      and not (corriendo and f["orden_produccion"]["id"] == corriendo.id)
+                      and not getattr(indice.get(f["orden_produccion"]["id"]), "cerrado", False)]
+        if corriendo:
+            actuales[e.id] = next(
+                (f for f in filas if f["orden_produccion"]["id"] == corriendo.id), None,
+            ) or _trabajo_sin_habilitar(corriendo, e, area.nombre, indice.get(corriendo.id))
+        else:
+            actuales[e.id] = pendientes.pop(0) if pendientes else None
+        en_espera += pendientes
 
-    abiertos = [t for t in cola["trabajos"] if abierto(t)]
-    pendiente: dict[int, Decimal] = {}
-    for t in abiertos:
-        orden_id = t["orden_produccion"]["id"]
-        pendiente[orden_id] = pendiente.get(orden_id, CERO) + Decimal(t["kg_saldo"])
-    materiales = _materiales(set(pendiente), area.nombre, indice)
+    falta: dict[int, Decimal] = {}
+    for f in [*filter(None, actuales.values()), *en_espera]:
+        orden_id = f["orden_produccion"]["id"]
+        falta[orden_id] = falta.get(orden_id, CERO) + (f["falta"] or CERO)
+    materiales = _materiales(set(falta), area.nombre, indice)
 
-    trabajos = []
-    for t in abiertos:
-        orden_id = t["orden_produccion"]["id"]
+    def material_json(orden_id: int) -> dict:
         material = materiales.get(orden_id, Material())
-        estado = material.estado(pendiente[orden_id])
-        trabajos.append({
-            **{k: t[k] for k in (
-                "id", "equipo", "equipo_real", "orden_produccion", "pedido", "producto", "posicion", "arrastre",
-                "kg_habilitados", "kg_hechos", "kg_saldo",
-            )},
-            "destino": _destino(indice.get(orden_id), area.nombre),
-            "material": {
-                "estado": estado,
-                "estado_label": MATERIAL_LABEL[estado],
-                "kg_disponibles": prog._q(material.disponible),
-                "kg_en_transito": prog._q(material.en_transito),
-            },
-        })
+        estado = material.estado(falta[orden_id])
+        return {
+            "estado": estado,
+            "estado_label": MATERIAL_LABEL[estado],
+            "kg_disponibles": prog._q(material.disponible),
+            "kg_en_transito": prog._q(material.en_transito),
+        }
 
-    # Una máquina está ocupada si tiene cola o si en ella corre un ID, aunque se programara en otra.
-    ocupadas = {t["equipo"]["id"] for t in trabajos} | set(
-        ProduccionOperacion.objects.filter(
-            estado=ProduccionOperacion.Estado.EN_PROCESO, equipo_id__in=[m["equipo"]["id"] for m in cola["maquinas"]],
-        ).values_list("equipo_id", flat=True)
-    )
+    def maquina_json(e: Equipo) -> dict:
+        operacion, trabajo = en_marcha.get(e.id), actuales[e.id]
+        parada = operacion.parada_abierta[0] if operacion and operacion.parada_abierta else None
+        orden_id = trabajo and trabajo["orden_produccion"]["id"]
+        material = material_json(orden_id) if trabajo else None
+        return {
+            "equipo": prog._equipo_json(e),
+            "estado": _estado(e, operacion, trabajo, material and material["estado"]),
+            "iniciada_en": operacion.fecha_inicio_real if operacion else None,
+            "ultimo_registro_en": operacion.ultimo_registro if operacion else None,
+            "parada": {"motivo": parada.motivo, "inicio": parada.inicio} if parada else None,
+            "trabajo": trabajo and {
+                **{k: trabajo[k] for k in ("orden_produccion", "producto", "arrastre")},
+                "kg_meta": prog._q(trabajo["meta"]),
+                "kg_hechos": prog._q(trabajo["hecho"]),
+                "kg_faltan": prog._q(trabajo["falta"]),
+                "destino": _destino(indice.get(orden_id), area.nombre),
+                "entrega": _entrega(indice.get(orden_id), hoy),
+                "material": material,
+            },
+        }
+
+    # Lo que sigue: primero lo ya habilitado y después lo que falta habilitar de la semana.
+    siguientes = [
+        {**{k: f[k] for k in ("equipo", "orden_produccion", "producto")}, "kg": prog._q(f["falta"]),
+         "habilitado": True, "material": material_json(f["orden_produccion"]["id"])}
+        for f in en_espera
+    ] + [
+        {**{k: c[k] for k in ("equipo", "orden_produccion", "producto")}, "kg": c["kg_habilitable"],
+         "habilitado": False, "material": None}
+        for c in cola["candidatos"]
+        if Decimal(c["kg_habilitable"]) > prog.TOLERANCIA and c["orden_produccion"]["id"] not in falta
+    ]
+    metas = [f for filas in por_maquina.values() for f in filas]
     return {
-        **base,
-        "cronograma": {"id": plan.id, "numero": plan.numero, "version": plan.version},
-        "trabajos": trabajos,
-        "siguientes": [
-            {k: c[k] for k in ("linea_id", "equipo", "orden_produccion", "pedido", "producto", "kg_habilitable")}
-            for c in cola["candidatos"] if Decimal(c["kg_habilitable"]) > prog.TOLERANCIA
-        ],
-        "completados": [
-            {k: t[k] for k in ("id", "jornada", "equipo", "equipo_real", "orden_produccion", "pedido", "producto", "kg_hechos")}
-            for t in cola["historial"]
-            if t["estado"] in {"completado", "terminado"} and Decimal(t["kg_hechos"]) > 0 and t["jornada"] <= base["jornada"]
-        ],
-        "maquinas_libres": [m["equipo"] for m in cola["maquinas"] if m["equipo"]["id"] not in ocupadas],
+        "area": {"id": area.id, "nombre": area.nombre},
+        "jornada": hoy.isoformat(),
+        "cronograma": {"id": plan.id, "numero": plan.numero, "version": plan.version} if plan else None,
+        "kg_meta": prog._q(sum((f["meta"] for f in metas), CERO)),
+        "kg_hechos": prog._q(sum((f["hecho"] for f in metas), CERO)),
+        "maquinas": [maquina_json(e) for e in equipos],
+        "siguientes": siguientes,
     }
