@@ -115,6 +115,22 @@
   gap: 10px;
 }
 
+.reg-salida {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--pid-border);
+  border-radius: 6px;
+}
+
+.reg-salida legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .reg-campos .ancho {
   grid-column: span 2;
 }

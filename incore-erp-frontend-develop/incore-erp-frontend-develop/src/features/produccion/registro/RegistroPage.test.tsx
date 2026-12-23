@@ -9,7 +9,7 @@ import type { Hoja, Pieza } from "./registro.types";
 
 const eje = vi.hoisted(() => ({ listar: vi.fn(), iniciar: vi.fn(), finalizar: vi.fn(), registrarMerma: vi.fn(), cambiarMaquina: vi.fn() }));
 const reg = vi.hoisted(() => ({
-  hoja: vi.fn(), pieza: vi.fn(), bobina: vi.fn(), anular: vi.fn(), insumo: vi.fn(), detener: vi.fn(), reanudar: vi.fn(),
+  hoja: vi.fn(), pieza: vi.fn(), bobina: vi.fn(), corte: vi.fn(), anular: vi.fn(), insumo: vi.fn(), detener: vi.fn(), reanudar: vi.fn(),
 }));
 vi.mock("../ejecucion/ejecucion.api", () => ({ ejecucionApi: eje }));
 vi.mock("./registro.api", async () => {
@@ -45,7 +45,7 @@ const hoja = (o: OperacionDetalle, extra: Partial<Hoja> = {}): Hoja => ({
   instrucciones: [], bobinas_disponibles: [], insumos: [],
   sugerido: { operadores: "Ana", hora_inicio: "2026-01-05T13:00:00Z", hora_inicio_bobina: null, peso_cono: "1.700", peso_forro: "", unidades: null },
   totales: { piezas: 0, kg_neto: "0", kg_no_conforme: "0", kg_scrap: "0", kg_entrada: null, kg_diferencia: null, metros: "0", unidades: 0, unidades_confeccionadas: 0 },
-  piezas: [], bobinas: [], paradas: [], ...extra,
+  piezas: [], bobinas: [], cortes: [], paradas: [], ...extra,
 });
 
 function abrir(h: Hoja) {
@@ -128,6 +128,42 @@ describe("RegistroPage", () => {
     await user.type(within(paquete).getByLabelText("Bolsas por paquete"), "500");
     await user.click(within(paquete).getByRole("button", { name: "Guardar paquete" }));
     expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ unidades: 500, peso_bruto: "20.800" }));
+  });
+
+  it("en Refilado corta una bobina en varias y calcula el scrap", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(operacion({ clave: "refilado", etapa: "Refilado" }), { bobinas_disponibles: [{ bobina: "4", peso: "50.00", usada: false }] }));
+    const form = await screen.findByRole("form", { name: "Registrar corte" });
+    await user.type(within(form).getByLabelText("N.º de bobina"), "4");
+    await user.type(within(form).getByLabelText("Peso bruto (kg)"), "26,7");
+    expect(within(form).getByLabelText("Scrap calculado")).toHaveTextContent("25,00 kg");
+    await user.click(within(form).getByRole("button", { name: "+ Otra bobina que sale" }));
+    const segunda = within(form).getByRole("group", { name: "Bobina 2 que sale" });
+    expect(within(segunda).getByLabelText("Conos (kg)")).toHaveValue("1,7");
+    await user.type(within(segunda).getByLabelText("Peso bruto (kg)"), "36");
+    await user.click(within(form).getByRole("button", { name: "Guardar corte" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("9,30 kg más que la que entró");
+    expect(reg.corte).not.toHaveBeenCalled();
+    await user.clear(within(segunda).getByLabelText("Peso bruto (kg)"));
+    await user.type(within(segunda).getByLabelText("Peso bruto (kg)"), "25,2");
+    expect(within(form).getByLabelText("Scrap calculado")).toHaveTextContent("1,50 kg");
+    await user.type(within(form).getByLabelText("Motivo del scrap"), "Orillas");
+    await user.click(within(form).getByRole("button", { name: "Guardar corte" }));
+    const enviado = reg.corte.mock.calls[0][1];
+    expect(enviado).toMatchObject({ bobina: "4", peso: "50.000", scrap_motivo: "Orillas", salidas: [{ peso_bruto: "26.700", conforme: true }, { peso_bruto: "25.200" }] });
+    expect(enviado).not.toHaveProperty("scrap_kg");
+  });
+
+  it("anula un corte completo", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(operacion({ clave: "refilado", etapa: "Refilado" }), {
+      cortes: [{ ...pieza(), id: 7, bobina: "4", peso: "50.000", scrap_kg: "1.50", piezas: [pieza({ id: 1, peso_neto: "25.00" }), pieza({ id: 2, numero: 2, peso_neto: "23.50" })] }],
+    }));
+    expect(await screen.findByText("23,50 kg")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Anular" }));
+    await user.type(screen.getByLabelText("Motivo"), "Mal pesada");
+    await user.click(screen.getByRole("button", { name: "Confirmar anulación" }));
+    expect(reg.anular).toHaveBeenCalledWith(1, "cortes", 7, "Mal pesada");
   });
 
   it("anula con motivo y, detenida, solo deja reanudar", async () => {

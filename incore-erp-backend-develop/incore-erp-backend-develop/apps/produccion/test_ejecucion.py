@@ -560,10 +560,11 @@ class AvanceUnidadesTests(EjecucionBase):
 class MigracionRutasTests(TestCase):
     def test_crea_las_cuatro_rutas_y_no_duplica(self):
         modulo = import_module("apps.produccion.migrations.0032_rutas_y_operador_produccion")
-        self.assertEqual(RutaProduccion.objects.count(), 4)
+        # La 0040 suma las dos rutas de Refilado.
+        self.assertEqual(RutaProduccion.objects.count(), 6)
         RutaOperacion.objects.filter(ruta_paso__ruta_produccion__codigo="RUTA-EXT").delete()
         with connection.schema_editor() as editor:
             modulo.crear_datos(django_apps, editor)
-        self.assertEqual(RutaProduccion.objects.count(), 4)
-        self.assertEqual(RutaOperacion.objects.count(), 8)
+        self.assertEqual(RutaProduccion.objects.count(), 6)
+        self.assertEqual(RutaOperacion.objects.count(), 13)
         self.assertEqual(RutaOperacion.objects.first().tiempo_estandar_min, Decimal("0"))

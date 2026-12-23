@@ -17,6 +17,7 @@ import { mensajeError } from "./programacion/programacion.model";
 import { useCarteraPedidosIdsCompleta } from "./pedidos-ids.hooks";
 import { AgregarIdModal } from "./pedidos-ids/AgregarIdModal";
 import { NuevoPedidoModal } from "./pedidos-ids/NuevoPedidoModal";
+import { CorteModal } from "./pedidos-ids/CorteModal";
 import { EstadoKpis, RiesgoKpis } from "./pedidos-ids/PedidosIdsKpis";
 import { PedidosIdsTabla } from "./pedidos-ids/PedidosIdsTabla";
 import { RiskSignal } from "./pedidos-ids/RiskSignal";
@@ -32,6 +33,7 @@ import {
   type PeriodoEntrega,
   type RiesgoFiltro,
 } from "./pedidos-ids/pedidos-ids.model";
+import type { PedidoIdsProducto } from "./pedidos-ids.types";
 import "./pedidos-ids/pedidos-ids.css";
 
 const PAGE_SIZES = [10, 25, 50] as const;
@@ -72,6 +74,7 @@ export default function PedidosIdsPage() {
 
   // Modales y mensajes
   const [agregarIdPara, setAgregarIdPara] = useState<number | null>(null);
+  const [cortePara, setCortePara] = useState<PedidoIdsProducto | null>(null);
   const [nuevoPedidoOpen, setNuevoPedidoOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
 
@@ -297,6 +300,7 @@ export default function PedidosIdsPage() {
             onPdf={(pedido, idId) => descargarPdf(pedido.id, idId)}
             canCrearRuta={canCrearRuta}
             creandoRuta={accionRuta.isPending}
+            onCorte={setCortePara}
             onCrearRuta={id => {
               setFeedback("");
               accionRuta.mutate(() => ejecucionApi.crearRuta(id.id), {
@@ -336,6 +340,9 @@ export default function PedidosIdsPage() {
         onClose={() => setAgregarIdPara(null)}
         onCreated={mensaje => setFeedback(mensaje)}
       />
+      {cortePara?.corte && (
+        <CorteModal key={cortePara.id} producto={cortePara} corte={cortePara.corte} onClose={() => setCortePara(null)} onGuardado={setFeedback} />
+      )}
       <NuevoPedidoModal open={nuevoPedidoOpen} onClose={() => setNuevoPedidoOpen(false)} />
     </main>
   );

@@ -106,19 +106,15 @@ class RenglonInputSerializer(serializers.Serializer):
     observaciones = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
 
 
-class RegistrarPiezaInputSerializer(RenglonInputSerializer):
+class PesajeInputSerializer(serializers.Serializer):
     """Pesaje de una bobina o paquete. El neto y el número los calcula el servicio."""
 
     peso_bruto = PesoField(min_value=Decimal("0.001"))
     peso_cono = PesoField(default=Decimal("0"))
     peso_forro = PesoField(default=Decimal("0"))
-    unidades = serializers.IntegerField(min_value=1, max_value=2_000_000_000, required=False, allow_null=True, default=None)
     etiquetado = serializers.BooleanField(default=False)
     conforme = serializers.BooleanField(default=True)
     defecto = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
-    bobina_entrada = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
-    peso_entrada = PesoField(min_value=Decimal("0.001"), required=False, allow_null=True, default=None)
-    metros = CantidadPositivaField(required=False, allow_null=True, default=None)
 
     def validate(self, attrs):
         if attrs["conforme"]:
@@ -126,6 +122,22 @@ class RegistrarPiezaInputSerializer(RenglonInputSerializer):
         elif not attrs["defecto"]:
             raise serializers.ValidationError({"defecto": "Indique el defecto del producto no conforme."})
         return attrs
+
+
+class RegistrarPiezaInputSerializer(PesajeInputSerializer, RenglonInputSerializer):
+    unidades = serializers.IntegerField(min_value=1, max_value=2_000_000_000, required=False, allow_null=True, default=None)
+    bobina_entrada = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    peso_entrada = PesoField(min_value=Decimal("0.001"), required=False, allow_null=True, default=None)
+    metros = CantidadPositivaField(required=False, allow_null=True, default=None)
+
+
+class CorteRefiladoInputSerializer(RenglonInputSerializer):
+    """Bobina que entra a Refilado y las que salen de ella."""
+
+    scrap_kg = None  # Lo calcula el servicio.
+    bobina = serializers.CharField(max_length=30)
+    peso = PesoField(min_value=Decimal("0.001"))
+    salidas = PesajeInputSerializer(many=True, allow_empty=False, max_length=50)
 
 
 class BobinaConfeccionadaInputSerializer(RenglonInputSerializer):

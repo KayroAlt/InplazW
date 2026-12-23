@@ -1,10 +1,10 @@
-/** Renglones de la hoja: la bobina o paquete que sale y, en Confección, la bobina que se convierte en bolsas. */
+/** Renglones de la hoja: la bobina o paquete que sale, la bobina que se convierte en bolsas y la que se corta a medida. */
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { leerCantidad } from "../ejecucion/ejecucion.model";
 import { fmt } from "../programacion/programacion.model";
 import { editable, hora, leerPeso } from "./registro.model";
-import type { AreaRegistro, BobinaDisponible, DatosBobina, DatosPieza, DatosRenglon, Hoja } from "./registro.types";
+import type { AreaRegistro, BobinaDisponible, DatosBobina, DatosCorte, DatosPieza, DatosRenglon, Hoja } from "./registro.types";
 
 export function Campo({ label, ancho, children }: { label: string; ancho?: boolean; children: ReactNode }) {
   return <label className={`eje-campo${ancho ? " ancho" : ""}`}><span>{label}</span>{children}</label>;
@@ -32,8 +32,13 @@ const enteros = (texto: string) => {
   return n !== null && Number.isInteger(n) ? n : null;
 };
 
-/** Operador, horas, scrap y observaciones: iguales en las tres áreas. */
-function useRenglon(operadores: string, inicio: string | null) {
+const netoDe = (bruto: string, cono: string, forro: string) => {
+  const [b, c, f] = [bruto, cono, forro].map(leerPeso);
+  return b === null || c === null || f === null ? null : Math.round((b - c - f) * 100) / 100;
+};
+
+/** Operador, horas, scrap y observaciones: iguales en todas las áreas. Con `calculado`, el scrap se muestra y no se escribe. */
+function useRenglon(operadores: string, inicio: string | null, calculado?: number | null) {
   const [r, setR] = useState({ operadores, inicio: hora(inicio), fin: "", scrap: "", motivo: "", observaciones: "" });
   const poner = (campo: keyof typeof r) => (valor: string) => setR(x => ({ ...x, [campo]: valor }));
   const leer = (): DatosRenglon | string => {
@@ -54,8 +59,10 @@ function useRenglon(operadores: string, inicio: string | null) {
   );
   const cierre = (
     <>
-      <Texto label="Scrap (kg)" numero valor={r.scrap} onChange={poner("scrap")} />
-      {r.scrap.trim() && <Texto label="Motivo del scrap" ancho max={300} valor={r.motivo} onChange={poner("motivo")} />}
+      {calculado === undefined
+        ? <Texto label="Scrap (kg)" numero valor={r.scrap} onChange={poner("scrap")} />
+        : <div className="reg-neto"><small>Scrap calculado</small><output aria-label="Scrap calculado">{calculado === null ? "—" : `${fmt(calculado, 2)} kg`}</output></div>}
+      {(calculado === undefined ? r.scrap.trim() : calculado) ? <Texto label="Motivo del scrap" ancho max={300} valor={r.motivo} onChange={poner("motivo")} /> : null}
       <Texto label="Observaciones" ancho max={1000} valor={r.observaciones} onChange={poner("observaciones")} />
     </>
   );
@@ -107,7 +114,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
 
   const paquete = area === "confeccion";
   const pesos = [bruto, cono, forro].map(leerPeso);
-  const neto = pesos.includes(null) ? null : Math.round((pesos[0]! - pesos[1]! - pesos[2]!) * 100) / 100;
+  const neto = netoDe(bruto, cono, forro);
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
@@ -198,6 +205,92 @@ export function FormBobina({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: b
       <div className="reg-pie">
         <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar bobina</button>
         <span className="prg-note">Si es el saldo de una bobina ya anotada, deja el peso vacío.</span>
+      </div>
+      {error && <p className="eje-error" role="alert">{error}</p>}
+    </form>
+  );
+}
+
+interface Salida {
+  clave: number;
+  bruto: string;
+  cono: string;
+  forro: string;
+  etiquetado: boolean;
+  noConforme: boolean;
+  defecto: string;
+}
+
+/** Refilado: una bobina entra y salen una o varias. Lo que falta para el peso de entrada es scrap. */
+export function FormCorte({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: boolean; onEnviar: (datos: DatosCorte) => void }) {
+  const s = hoja.sugerido;
+  const [entrada, setEntrada] = useState({ bobina: "", peso: "" });
+  const [salidas, setSalidas] = useState<Salida[]>([
+    { clave: 1, bruto: "", cono: editable(s.peso_cono), forro: editable(s.peso_forro), etiquetado: false, noConforme: false, defecto: "" },
+  ]);
+  const [error, setError] = useState("");
+
+  const peso = leerPeso(entrada.peso);
+  const netos = salidas.map(x => (x.bruto.trim() ? netoDe(x.bruto, x.cono, x.forro) : null));
+  const completo = Boolean(peso) && netos.every(n => n !== null && n > 0);
+  const scrap = completo ? Math.round((Math.round(peso! * 100) / 100 - netos.reduce<number>((t, n) => t + n!, 0)) * 100) / 100 : null;
+  const { leer, horas, cierre } = useRenglon(s.operadores, s.hora_inicio, scrap !== null && scrap >= 0 ? scrap : null);
+
+  const cambiar = (clave: number, cambio: Partial<Salida>) => setSalidas(xs => xs.map(x => (x.clave === clave ? { ...x, ...cambio } : x)));
+  const agregar = () => setSalidas(xs => {
+    const ultima = xs[xs.length - 1];
+    return [...xs, { ...ultima, clave: ultima.clave + 1, bruto: "", noConforme: false, defecto: "" }];
+  });
+
+  const enviar = (e: FormEvent) => {
+    e.preventDefault();
+    const renglon = leer();
+    if (!entrada.bobina.trim()) return setError("Escribe el número de la bobina que entra.");
+    if (!peso) return setError("Escribe el peso de la bobina que entra en kg.");
+    const mala = netos.findIndex(n => n === null || n <= 0);
+    if (mala >= 0) return setError(`Revisa los pesos de la bobina ${mala + 1} que sale: el bruto debe ser mayor que conos y forros juntos.`);
+    if (scrap! < 0) return setError(`Las bobinas que salen pesan ${fmt(-scrap!, 2)} kg más que la que entró.`);
+    if (salidas.some(x => x.noConforme && !x.defecto.trim())) return setError("Indica el defecto.");
+    if (typeof renglon === "string") return setError(renglon);
+    setError("");
+    onEnviar({
+      operadores: renglon.operadores, hora_inicio: renglon.hora_inicio, hora_fin: renglon.hora_fin,
+      scrap_motivo: renglon.scrap_motivo, observaciones: renglon.observaciones, bobina: entrada.bobina.trim(), peso: peso.toFixed(3),
+      salidas: salidas.map(x => ({
+        peso_bruto: leerPeso(x.bruto)!.toFixed(3), peso_cono: leerPeso(x.cono)!.toFixed(3), peso_forro: leerPeso(x.forro)!.toFixed(3),
+        etiquetado: x.etiquetado, conforme: !x.noConforme, defecto: x.noConforme ? x.defecto.trim() : "",
+      })),
+    });
+  };
+
+  return (
+    <form className="reg-form" aria-label="Registrar corte" onSubmit={enviar}>
+      <div className="reg-campos">
+        <BobinaEntrada foco disponibles={hoja.bobinas_disponibles} {...entrada} onCambio={(bobina, p) => setEntrada({ bobina, peso: p })} />
+        {horas}
+      </div>
+      {salidas.map((x, i) => (
+        <fieldset key={x.clave} className="reg-salida">
+          <legend>Bobina {i + 1} que sale</legend>
+          <div className="reg-campos">
+            <Texto label="Peso bruto (kg)" numero valor={x.bruto} onChange={bruto => cambiar(x.clave, { bruto })} />
+            <Texto label="Conos (kg)" numero valor={x.cono} onChange={cono => cambiar(x.clave, { cono })} />
+            <Texto label="Forros (kg)" numero valor={x.forro} onChange={forro => cambiar(x.clave, { forro })} />
+            <div className="reg-neto"><small>Peso neto</small><output>{netos[i] !== null && netos[i]! > 0 ? `${fmt(netos[i], 2)} kg` : "—"}</output></div>
+          </div>
+          <div className="reg-pie">
+            <label className="reg-check"><input type="checkbox" checked={x.etiquetado} onChange={e => cambiar(x.clave, { etiquetado: e.target.checked })} /> Etiquetado</label>
+            <label className="reg-check"><input type="checkbox" checked={x.noConforme} onChange={e => cambiar(x.clave, { noConforme: e.target.checked })} /> No conforme</label>
+            {x.noConforme && <Texto label="Defecto" max={200} valor={x.defecto} onChange={defecto => cambiar(x.clave, { defecto })} />}
+            {salidas.length > 1 && <button type="button" className="pid-link" aria-label={`Quitar bobina ${i + 1}`} onClick={() => setSalidas(xs => xs.filter(y => y.clave !== x.clave))}>Quitar</button>}
+          </div>
+        </fieldset>
+      ))}
+      <div><button type="button" className="pid-btn mini" onClick={agregar}>+ Otra bobina que sale</button></div>
+      <div className="reg-campos">{cierre}</div>
+      <div className="reg-pie">
+        <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar corte</button>
+        <span className="prg-note">Si solo cortaste una parte de la bobina, escribe como peso de entrada lo que cortaste.</span>
       </div>
       {error && <p className="eje-error" role="alert">{error}</p>}
     </form>

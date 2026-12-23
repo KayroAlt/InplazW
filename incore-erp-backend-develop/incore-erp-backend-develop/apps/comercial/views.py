@@ -19,6 +19,7 @@ from apps.comercial.permissions import IsAuthenticatedAndDenyTechnicalProduction
 from django.shortcuts import get_object_or_404
 from apps.usuarios.pagination import PaginacionERP
 from apps.roles.permissions import RolPermission
+from apps.produccion.permisos import GestionProduccionPermission
 
 from apps.comercial.models import (
     CuentaComercial,
@@ -54,6 +55,7 @@ from apps.comercial.serializers import (
     CotizacionDetalleSerializer,
     PedidoSerializer,
     PedidoDetalleSerializer,
+    CorteAMedidaInputSerializer,
     VarianteColorSolicitadaSerializer,
     CuentaComercialProductoSerializer,
     ContactoComercialSerializer,
@@ -2402,6 +2404,26 @@ class PedidoDetalleViewSet(viewsets.ModelViewSet):
     queryset = PedidoDetalle.objects.all()
     serializer_class = PedidoDetalleSerializer
     permission_classes = [IsAuthenticatedAndDenyTechnicalProductionWrites]
+
+    @action(
+        detail=True, methods=["post"], url_path="corte-a-medida",
+        permission_classes=[IsAuthenticated, GestionProduccionPermission],
+    )
+    def corte_a_medida(self, request, pk=None):
+        """Define el ancho final de la bobina, que agrega Refilado a la ruta; `ancho` null lo quita."""
+        from apps.produccion.services.corte_service import CorteError, definir_corte
+
+        entrada = CorteAMedidaInputSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        try:
+            detalle = definir_corte(self.get_object(), entrada.validated_data["ancho"])
+        except CorteError as error:
+            return Response({"exito": False, "mensaje": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+        mensaje = (
+            f"Se cortará a {detalle.ancho_corte.normalize():f} cm: pasa por Refilado."
+            if detalle.ancho_corte is not None else "Ya no pasa por Refilado."
+        )
+        return Response({"exito": True, "mensaje": mensaje})
 
     @action(
         detail=True,

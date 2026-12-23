@@ -894,6 +894,10 @@
   color: var(--pid-muted-2);
 }
 
+.pid-corte {
+  font-size: 11px;
+}
+
 .pid-sin-id {
   color: var(--pid-muted-2);
   font-style: italic;
@@ -1125,4 +1129,17 @@
   .pid-filter .pid-select {
     width: 100%;
   }
+}
+
+.pid-corte-campo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.pid-corte-campo input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
 }

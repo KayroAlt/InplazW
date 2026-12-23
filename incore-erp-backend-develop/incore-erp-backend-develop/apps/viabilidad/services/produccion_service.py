@@ -15,6 +15,7 @@ from django.utils import timezone
 from decimal import Decimal, InvalidOperation
 from apps.viabilidad.services.ruta_service import (
     determinar_ruta_producto,
+    ruta_de_pedido,
     validar_ruta_completa,
     EspecificacionComercialAmbigua,
 )
@@ -27,11 +28,11 @@ from apps.viabilidad.models import (
 
 
 def _procesos_evaluados_en_orden(evaluacion_viabilidad):
-    return list(
-        evaluacion_viabilidad.evaluaciones_proceso.order_by("id").values_list(
-            "proceso", flat=True
-        )
+    """Procesos de la viabilidad del producto; Refilado se evalúa aparte, por pedido."""
+    procesos = evaluacion_viabilidad.evaluaciones_proceso.order_by("id").values_list(
+        "proceso", flat=True
     )
+    return [proceso for proceso in procesos if proceso != refilado_service.PROCESO]
 from apps.produccion.models import (
     OrdenProduccion,
     OrdenRuta,
@@ -50,6 +51,7 @@ from apps.productos.services.homologacion_service import (
     producto_version_de_pedido_detalle,
 )
 from apps.recursos.models import Equipo
+from apps.viabilidad.services import refilado_service
 from apps.viabilidad.services.seleccion_service import(
     seleccionar_maquina_automaticamente,
 )
@@ -846,6 +848,8 @@ def crear_ruta_produccion(
             "ruta_evaluada": procesos_requeridos,
             "ruta_esperada": ruta_especificacion,
         }
+    ancho_corte = orden_produccion.pedido_detalle.ancho_corte
+    procesos_requeridos = ruta_de_pedido(especificacion_producto, ancho_corte)
 
     # Buscar una RutaProduccion activa cuya secuencia de pasos
     # coincida con los procesos requeridos (manejo de tildes simplificado)
@@ -967,12 +971,20 @@ def crear_ruta_produccion(
                 f"No existe una RutaOperacion activa para el proceso '{proceso}'."
             )
 
-        evaluacion_proceso = (
-            evaluacion_viabilidad.evaluaciones_proceso
-            .filter(proceso=proceso)
-            .order_by("id")
-            .first()
-        )
+        if proceso == refilado_service.PROCESO:
+            evaluacion_proceso = refilado_service.evaluar_refilado(
+                evaluacion_viabilidad,
+                refilado_service.ancho_bobina(especificacion_producto),
+                ancho_corte,
+                usuario,
+            )
+        else:
+            evaluacion_proceso = (
+                evaluacion_viabilidad.evaluaciones_proceso
+                .filter(proceso=proceso)
+                .order_by("id")
+                .first()
+            )
         resultado_viabilidad, origen_maquina = _maquina_para_proceso(
             orden_produccion, evaluacion_proceso
         )

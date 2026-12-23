@@ -73,6 +73,7 @@ function producto(detalleId: number, nombre: string, cantidad: number, ids: Pedi
     ids,
     cantidad_ids: ids.length,
     cantidad_ids_pendientes: String(Math.max(cantidad - enIds, 0)),
+    corte: null,
     ...extra,
   };
 }
