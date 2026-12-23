@@ -10,6 +10,7 @@ export const VISTAS = [
   { id: "ejecucion", label: "Ejecución de preparadas" },
   { id: "distribucion", label: "Distribución" },
   { id: "kardex", label: "Kardex de mezclas" },
+  { id: "tintas", label: "Tintas y solventes" },
 ] as const;
 export type Vista = (typeof VISTAS)[number]["id"];
 

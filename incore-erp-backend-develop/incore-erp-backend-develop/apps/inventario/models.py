@@ -373,3 +373,119 @@ class RecepcionMezcla(models.Model):
         verbose_name = "Recepción de mezcla"
         verbose_name_plural = "Recepciones de mezcla"
         constraints = [models.CheckConstraint(condition=Q(kg_recibidos__gte=0), name="recepcion_mezcla_kg_valido")]
+
+
+class ArticuloImpresion(models.Model):
+    """Una tinta (Pintura) o un solvente (Disolvente) del catálogo; siempre uno de los dos."""
+
+    pintura = models.ForeignKey(Pintura, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    disolvente = models.ForeignKey(Disolvente, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
+    class Meta:
+        abstract = True
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(pintura__isnull=False, disolvente__isnull=True) | Q(pintura__isnull=True, disolvente__isnull=False),
+                name="%(class)s_un_articulo",
+            ),
+        ]
+
+    @property
+    def articulo(self):
+        return self.pintura or self.disolvente
+
+
+class PedidoTintas(models.Model):
+    """Tintas y solventes que Flexografía pide a Almacenes para una etapa. Se entrega una sola vez."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Por entregar"
+        ENTREGADO = "entregado", "En tránsito"
+        RECIBIDO = "recibido", "Recibido"
+        ANULADO = "anulado", "Anulado"
+
+    numero = models.CharField(max_length=20, unique=True)
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion", on_delete=models.PROTECT, related_name="pedidos_tintas")
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
+    observaciones = models.CharField(max_length=255, blank=True, default="")
+    pedido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    pedido_en = models.DateTimeField(auto_now_add=True)
+    entregado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    entregado_en = models.DateTimeField(null=True, blank=True)
+    # Por qué Almacenes entregó menos de lo pedido.
+    motivo_entrega = models.CharField(max_length=255, blank=True, default="")
+    recibido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    recibido_en = models.DateTimeField(null=True, blank=True)
+    # Por qué Flexografía recibió menos de lo entregado.
+    motivo_recepcion = models.CharField(max_length=255, blank=True, default="")
+    anulado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    motivo_anulacion = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        db_table = "pedido_tintas"
+        verbose_name = "Pedido de tintas"
+        verbose_name_plural = "Pedidos de tintas"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return self.numero
+
+
+class PedidoTintasLinea(ArticuloImpresion):
+    pedido = models.ForeignKey(PedidoTintas, on_delete=models.CASCADE, related_name="lineas")
+    camara = models.PositiveSmallIntegerField()
+    pedida = models.DecimalField(max_digits=10, decimal_places=2)
+    entregada = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    recibida = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Existencia de la que salió; ahí vuelve si se anula la entrega.
+    inventario = models.ForeignKey(Inventario, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
+    class Meta(ArticuloImpresion.Meta):
+        db_table = "pedido_tintas_linea"
+        ordering = ["camara", "id"]
+        constraints = ArticuloImpresion.Meta.constraints + [
+            models.CheckConstraint(condition=Q(camara__gte=1, camara__lte=6), name="pedido_tintas_camara"),
+            models.CheckConstraint(condition=Q(pedida__gt=0), name="pedido_tintas_pedida"),
+            models.CheckConstraint(
+                condition=Q(entregada__isnull=True) | Q(entregada__gte=0, entregada__lte=F("pedida")), name="pedido_tintas_entregada",
+            ),
+            models.CheckConstraint(
+                condition=Q(recibida__isnull=True) | Q(recibida__gte=0, recibida__lte=F("entregada")), name="pedido_tintas_recibida",
+            ),
+        ]
+
+
+class DevolucionTintas(ArticuloImpresion):
+    """Tinta o solvente sobrante que Flexografía devuelve a Almacenes."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Por recibir"
+        RECIBIDA = "recibida", "Recibida"
+        ANULADA = "anulada", "Anulada"
+
+    numero = models.CharField(max_length=20, unique=True)
+    produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion", on_delete=models.PROTECT, related_name="devoluciones_tintas")
+    cantidad = models.DecimalField(max_digits=10, decimal_places=2)
+    motivo = models.CharField(max_length=255)
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
+    recibida = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Motivo de la diferencia al recibir o de la anulación.
+    nota_cierre = models.CharField(max_length=255, blank=True, default="")
+    emitida_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    emitida_en = models.DateTimeField(auto_now_add=True)
+    cerrada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    cerrada_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta(ArticuloImpresion.Meta):
+        db_table = "devolucion_tintas"
+        verbose_name = "Devolución de tintas"
+        verbose_name_plural = "Devoluciones de tintas"
+        ordering = ["-id"]
+        constraints = ArticuloImpresion.Meta.constraints + [
+            models.CheckConstraint(condition=Q(cantidad__gt=0), name="devolucion_tintas_cantidad"),
+            models.CheckConstraint(
+                condition=Q(estado="recibida", recibida__gte=0, recibida__lte=F("cantidad"))
+                | (~Q(estado="recibida") & Q(recibida__isnull=True)),
+                name="devolucion_tintas_recepcion",
+            ),
+        ]

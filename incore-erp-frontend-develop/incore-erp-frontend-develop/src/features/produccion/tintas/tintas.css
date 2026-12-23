@@ -1,0 +1,62 @@
+/* Tintas y solventes. Usa las variables y clases de ../pedidos-ids, ../programacion, ../ejecucion y ../materiales. */
+
+.tin-lineas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tin-camara {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tin-camara legend {
+  padding: 0 0 4px;
+  font-weight: 700;
+}
+
+.tin-camara .pid-select {
+  width: 100%;
+  min-height: 47px;
+}
+
+.tin-titulo {
+  margin: 12px 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tin-sobrante {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.tin-sobrante li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.tin-sobrante li + li {
+  border-top: 1px solid var(--pid-border-2);
+}
+
+/* .prg-table alinea a la derecha las celdas sin clase. */
+.reg-hoja .prg-table td.pid-empty {
+  text-align: center;
+}
+
+@media (max-width: 700px) {
+  .tin-camara {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}

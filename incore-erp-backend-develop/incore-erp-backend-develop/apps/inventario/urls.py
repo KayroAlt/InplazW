@@ -19,6 +19,12 @@ from apps.inventario.mezclado_views import (
     OrdenMezcladoViewSet,
     PreparadaViewSet,
 )
+from apps.inventario.tintas_views import (
+    ArticuloTintasViewSet,
+    DevolucionTintasViewSet,
+    PedidoTintasViewSet,
+    TintasViewSet,
+)
 
 router = DefaultRouter()
 router.register(r"almacenes", AlmacenViewSet, basename="almacen")
@@ -36,5 +42,10 @@ router.register(r"mezclado/preparadas", PreparadaViewSet, basename="mezclado-pre
 router.register(r"mezclado/kardex", KardexMezclaViewSet, basename="mezclado-kardex")
 router.register(r"mezclado/distribucion", DistribucionMezclaViewSet, basename="mezclado-distribucion")
 router.register(r"mezclado/devoluciones", DevolucionMezclaViewSet, basename="mezclado-devolucion")
+# Tintas y solventes: pedido de Flexografía, entrega de Almacenes y devolución.
+router.register(r"tintas/articulos", ArticuloTintasViewSet, basename="tintas-articulo")
+router.register(r"tintas/pedidos", PedidoTintasViewSet, basename="tintas-pedido")
+router.register(r"tintas/devoluciones", DevolucionTintasViewSet, basename="tintas-devolucion")
+router.register(r"tintas", TintasViewSet, basename="tintas")
 
 urlpatterns = router.urls

@@ -17,6 +17,8 @@ vi.mock("./registro.api", async () => {
   return { registroApi: reg, useHoja: (id: number) => useQuery({ queryKey: ["produccion", "registro", id], queryFn: () => reg.hoja(id) }) };
 });
 
+vi.mock("../tintas/TintasEtapa", () => ({ TintasEtapa: () => null }));
+
 import RegistroPage from "./RegistroPage";
 import { leerPeso, trabajosDe } from "./registro.model";
 

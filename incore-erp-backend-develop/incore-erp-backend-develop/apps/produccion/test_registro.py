@@ -187,7 +187,7 @@ class FlexografiaTests(RegistroBase):
         self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "tinta_final": "7.1"}).status_code, 400)
         self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "camara": 7}).status_code, 400)
         self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "tinta_final": "4.5"}).status_code, 200)
-        self.assertEqual([(i["camara"], i["tinta_final"], i["guardada"]) for i in self.hoja(self.flexo)["insumos"]], [(1, "4.500", True)])
+        self.assertEqual([(i["camara"], i["tinta_final"], i["guardada"]) for i in self.hoja(self.flexo)["insumos"]], [(1, "4.500", True), (2, None, False)])
 
         self.pieza(self.flexo, "39.2", peso_cono="1.7", bobina_entrada="1", peso_entrada="40", metros="1650", scrap_kg="1")
         hoja = self.hoja(self.flexo)
