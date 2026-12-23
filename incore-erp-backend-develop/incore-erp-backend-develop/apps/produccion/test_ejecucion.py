@@ -15,6 +15,7 @@ from apps.comercial.models import (
     Cotizacion, CotizacionVersion, CuentaComercial, Pedido, PedidoDetalle,
     PedidoVersionAceptada, SolicitudComercial,
 )
+from apps.inventario.models import Mezcla, MezclaDeOrden, MovimientoMezcla, RecepcionMezcla
 from apps.produccion.models import (
     OrdenProduccion, OrdenRuta, PlanDetalle, PlanProduccion, ProduccionOperacion,
     ResultadoProduccion, RutaOperacion, RutaProduccion,
@@ -136,8 +137,21 @@ class EjecucionBase(TestCase):
     def accion(self, operacion, nombre, datos=None, cliente=None):
         return (cliente or self.op).post(f"{API}producciones-operaciones/{operacion.id}/{nombre}/", datos or {}, format="json")
 
-    def en_proceso(self, orden=None):
+    def enviar_mezcla(self, kg, orden=None):
         orden = orden or self.orden
+        mezcla, _ = Mezcla.objects.get_or_create(codigo="MZ-1", defaults={"nombre": "BD natural"})
+        MezclaDeOrden.objects.get_or_create(orden_produccion=orden, defaults={"mezcla": mezcla})
+        return MovimientoMezcla.objects.create(
+            mezcla=mezcla, tipo=MovimientoMezcla.Tipo.SALIDA, referencia="SAL-1", kg=kg, orden_produccion=orden,
+        )
+
+    def dar_mezcla(self, kg=1000, orden=None):
+        """Mezcla entregada y recibida: sin ella Extrusión no puede iniciar."""
+        return RecepcionMezcla.objects.create(salida=self.enviar_mezcla(kg, orden), kg_recibidos=kg)
+
+    def en_proceso(self, orden=None, mezcla=1000):
+        orden = orden or self.orden
+        self.dar_mezcla(mezcla, orden)
         self.assertEqual(self.crear_ruta(orden).status_code, 201)
         self.assertEqual(self.api.post(f"{API}ordenes-produccion/{orden.id}/aprobar_jefe/").status_code, 200)
         operaciones = self.operaciones(orden)
@@ -420,6 +434,7 @@ class EjecucionTests(EjecucionBase):
         self.crear_ruta()
         self.api.post(f"{API}ordenes-produccion/{self.orden.id}/aprobar_jefe/")
         operacion = self.operaciones()[0]
+        self.dar_mezcla()
         self.assertEqual(self.accion(operacion, "iniciar").status_code, 400)
 
         url = f"{API}ordenes-produccion/{self.orden.id}/revisar-comercialmente/"
@@ -438,6 +453,71 @@ class EjecucionTests(EjecucionBase):
         fila = self.ver()["operaciones"][0]
         self.assertEqual((fila["equipo"]["codigo"], fila["maquina_programada"]["codigo"]), ("EXT-02", "EXT-01"))
         self.assertEqual({a["codigo"] for a in fila["alternativas"]}, {"EXT-01", "EXT-02"})
+
+
+class MezclaRecibidaTests(EjecucionBase):
+    def aprobada(self):
+        self.crear_ruta()
+        self.api.post(f"{API}ordenes-produccion/{self.orden.id}/aprobar_jefe/")
+        return self.operaciones()[0]
+
+    def producir(self, operacion, kg):
+        return self.accion(operacion, "registrar-produccion", {"cantidad": str(kg), "bobinas": [{"peso": str(kg)}]})
+
+    def merma(self, operacion, kg, clasificacion="merma_normal"):
+        return self.accion(operacion, "registrar-merma", {"cantidad": str(kg), "clasificacion": clasificacion})
+
+    def mezcla(self):
+        return self.ver()["operaciones"][0]["mezcla"]
+
+    def test_no_inicia_hasta_recibir_la_mezcla(self):
+        extrusion = self.aprobada()
+        r = self.accion(extrusion, "iniciar")
+        self.assertEqual((r.status_code, r.data["mensaje"]),
+                         (400, "El ID no tiene mezcla recibida: Extrusión no puede iniciar."))
+        self.assertEqual(self.mezcla()["impide_iniciar"], r.data["mensaje"])
+        salida = self.enviar_mezcla(100)
+        r = self.accion(extrusion, "iniciar")
+        self.assertEqual((r.status_code, "100 kg de mezcla en camino" in r.data["mensaje"]), (400, True))
+        self.assertEqual((self.mezcla()["disponible"], self.mezcla()["en_transito"]), (None, "100.00"))
+        # Recibir menos no bloquea: trabaja con lo que llegó.
+        RecepcionMezcla.objects.create(salida=salida, kg_recibidos=90, motivo_diferencia="Bolsa rota")
+        self.assertEqual(self.mezcla(), {"disponible": "90.00", "en_transito": "0.00", "impide_iniciar": None})
+        self.assertEqual(self.accion(extrusion, "iniciar").status_code, 200)
+        self.assertIsNone(self.ver()["operaciones"][1]["mezcla"])
+
+    def test_no_registra_mas_que_lo_recibido(self):
+        extrusion, _ = self.en_proceso(mezcla=90)
+        self.assertEqual(self.producir(extrusion, 60).status_code, 200)
+        self.assertEqual(self.merma(extrusion, 5).status_code, 200)
+        # Lo no conforme ya está dentro de lo producido.
+        self.assertEqual(self.merma(extrusion, 60, "producto_no_conforme").status_code, 200)
+        r = self.producir(extrusion, "25.01")
+        self.assertEqual((r.status_code, "Solo quedan 25.00 kg de mezcla" in r.data["mensaje"]), (400, True))
+        self.assertEqual(self.merma(extrusion, "25.01").status_code, 400)
+        self.assertEqual(self.producir(extrusion, 25).status_code, 200)
+        self.assertEqual(self.mezcla()["disponible"], "0.00")
+        self.dar_mezcla(10)
+        self.assertEqual(self.producir(extrusion, 10).status_code, 200)
+
+    def test_un_id_que_ya_estaba_en_marcha_sigue_sin_limite(self):
+        extrusion = self.aprobada()
+        ProduccionOperacion.objects.filter(pk=extrusion.pk).update(estado="en_proceso")
+        OrdenProduccion.objects.filter(pk=self.orden.pk).update(estado="en_proceso")
+        self.assertEqual(self.mezcla(), {"disponible": None, "en_transito": "0.00", "impide_iniciar": None})
+        self.assertEqual(self.producir(extrusion, 60).status_code, 200)
+        # Desde que recibe mezcla, vale el límite; lo producido antes no la consume.
+        self.dar_mezcla(20)
+        self.assertEqual(self.producir(extrusion, 21).status_code, 400)
+        self.assertEqual(self.producir(extrusion, 20).status_code, 200)
+
+    def test_una_etapa_reabierta_repone_lo_rechazado(self):
+        extrusion, _ = self.en_proceso(mezcla=50)
+        self.extruir(extrusion, 50)
+        self.finalizar(extrusion)
+        self.accion(extrusion, "calidad-final", {"resultado": "rechazado", "observaciones": "Micraje"}, self.api)
+        self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "Repetir"}, self.api).status_code, 200)
+        self.assertEqual(self.producir(extrusion, 30).status_code, 200)
 
 
 class AvanceUnidadesTests(EjecucionBase):

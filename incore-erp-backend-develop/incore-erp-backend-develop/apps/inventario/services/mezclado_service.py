@@ -14,6 +14,8 @@ Reglas (prototipo INCORE V0.52, confirmadas por el negocio):
 - El sobrante se devuelve con motivo; cuando Almacenes lo recibe vuelve al saldo de la mezcla,
   al costo con que se entregó a ese ID.
 - Consumo real de un ID = recibido − devuelto.
+- Extrusión no empieza un ID sin mezcla recibida y no registra más kg (producto más merma) que los
+  recibidos. Recibir menos de lo enviado no la detiene: trabaja con lo que llegó.
 - El costo por kg puede faltar: los importes que dependen de él quedan vacíos (None).
 """
 from __future__ import annotations
@@ -362,6 +364,28 @@ def flujo_por_id(orden_ids: Iterable[int], indice) -> dict[int, FlujoId]:
     for orden_id, kg in _registrado({i: f.desde for i, f in flujos.items()}, indice).items():
         flujos[orden_id].registrado = kg
     return flujos
+
+
+def mezcla_para_iniciar(flujo: FlujoId | None) -> str | None:
+    """Motivo por el que Extrusión no puede empezar el ID; None si tiene mezcla recibida."""
+    if flujo and flujo.en_area > 0:
+        return None
+    if flujo and flujo.en_transito > 0:
+        return f"Hay {_pct(flujo.en_transito)} kg de mezcla en camino: confirma la recepción antes de iniciar Extrusión."
+    return "El ID no tiene mezcla recibida: Extrusión no puede iniciar."
+
+
+def mezcla_disponible(orden_id: int) -> Decimal | None:
+    """Kg recibidos sin usar de un ID; negativo si ya se registró de más.
+
+    None si el ID nunca recibió mezcla: solo ocurre con los que ya estaban en marcha cuando
+    empezó a exigirse la recepción, y esos siguen sin límite. Bloquea la mezcla del ID para
+    que no se devuelva mientras se registra.
+    """
+    MezclaDeOrden.objects.select_for_update().filter(orden_produccion_id=orden_id).first()
+    # Extrusión registra en kg: no hace falta el peso por unidad de la cartera.
+    flujo = flujo_por_id({orden_id}, {}).get(orden_id)
+    return flujo.consumo_real - flujo.registrado if flujo and flujo.recibido > 0 else None
 
 
 def _registrado(desde: dict[int, datetime], indice) -> dict[int, Decimal]:

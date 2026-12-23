@@ -10,9 +10,10 @@ Reglas (tomadas del prototipo INCORE V0.52, «Cola de trabajo»):
 - Lo habilitable de un ID = kg del plan − kg procesados en la semana − saldo
   abierto ya habilitado en la versión vigente.
 - Lo hecho de cada habilitación se calcula con los resultados de producción del
-  ID en esa máquina y área, desde el inicio de su jornada (y no antes de que se
-  creara), asignándolos a la habilitación más antigua con saldo (así funciona el
-  arrastre).
+  ID en el área, desde el inicio de su jornada (y no antes de que se creara),
+  asignándolos a la habilitación más antigua con saldo (así funciona el arrastre).
+  La máquina del plan es obligatoria, pero al ejecutar puede usarse otra: lo hecho
+  en ella también cuenta.
 - Una habilitación con saldo de una jornada anterior se muestra como
   «Arrastre» en las jornadas siguientes, sin pedir material de nuevo.
 - Retirar libera solo el saldo pendiente; lo hecho se conserva. Reprogramar
@@ -33,6 +34,7 @@ from django.utils import timezone
 from apps.produccion.models import (
     HabilitacionJornada,
     PlanProduccion,
+    ProduccionOperacion,
     ResultadoProduccion,
     SecuenciaOrdenProduccion,
 )
@@ -56,6 +58,7 @@ from apps.produccion.services.programacion_service import (
     maquinas_del_area,
     ventana_semana,
 )
+from apps.recursos.models import Equipo
 
 CLAVE_SECUENCIA_COLA = "cola_trabajo"
 
@@ -130,8 +133,9 @@ def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
               indice: dict[int, ContextoId]) -> dict[int, Decimal]:
     """Kg producidos que corresponden a cada habilitación (id → kg).
 
-    Cada resultado se asigna a la habilitación más antigua del mismo ID y máquina que
-    ya existía y había empezado, seguía abierta y tenía saldo; lo que sobra no se imputa.
+    Cada resultado se asigna a la habilitación más antigua del mismo ID que ya existía y
+    había empezado, seguía abierta y tenía saldo; lo que sobra no se imputa. Si el ID está
+    habilitado en varias máquinas, primero cuenta en la que lo produjo.
     """
     hechos = {h.id: CERO for h in habilitaciones}
     if not habilitaciones or not plan.fecha_inicio or not plan.area_produccion_id:
@@ -139,14 +143,13 @@ def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
     _, fin_semana = ventana_semana(plan.fecha_inicio)
     desde = min(inicio_jornada(h.jornada) for h in habilitaciones)
     ids = {h.orden_produccion_id for h in habilitaciones}
-    grupos: dict[tuple[int, int], list[HabilitacionJornada]] = {}
+    grupos: dict[int, list[HabilitacionJornada]] = {}
     for h in sorted(habilitaciones, key=lambda x: (x.jornada, x.id)):
-        grupos.setdefault((h.orden_produccion_id, h.equipo_id), []).append(h)
+        grupos.setdefault(h.orden_produccion_id, []).append(h)
     for r in sorted(resultados_por_maquina(ids, plan.area_produccion.nombre, desde, fin_semana, indice),
                     key=lambda x: x["momento"]):
-        grupo = grupos.get((r["orden_id"], r["equipo_id"]))
-        if not grupo:
-            continue
+        # El orden es estable: dentro de cada máquina se conserva el de las jornadas.
+        grupo = sorted(grupos.get(r["orden_id"], []), key=lambda h: h.equipo_id != r["equipo_id"])
         kg, momento = r["kg"], r["momento"]
         for h in grupo:
             if kg <= 0:
@@ -163,6 +166,22 @@ def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
             hechos[h.id] += toma
             kg -= toma
     return hechos
+
+
+def maquinas_en_uso(orden_ids: set[int], area: str) -> dict[int, tuple[Equipo, bool]]:
+    """Máquina en la que se trabaja o se trabajó cada ID en el área, y si sigue en marcha."""
+    operaciones = (
+        ProduccionOperacion.objects.filter(
+            orden_ruta__orden_produccion_id__in=orden_ids,
+            estado__in=[ProduccionOperacion.Estado.EN_PROCESO, ProduccionOperacion.Estado.COMPLETADA],
+        )
+        .exclude(orden_ruta__estado="cancelada")
+        .select_related("equipo", "orden_ruta", "ruta_operacion__ruta_paso").order_by("id")
+    )
+    return {
+        o.orden_ruta.orden_produccion_id: (o.equipo, o.estado == ProduccionOperacion.Estado.EN_PROCESO)
+        for o in operaciones if coincide_area(area, o.ruta_operacion.ruta_paso.nombre)
+    }
 
 
 def estado_habilitacion(h: HabilitacionJornada, hecho: Decimal, hoy: date) -> str:
@@ -286,6 +305,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
     )
     hechos = kg_hechos(plan, todas, indice)
     visibles = [h for h in todas if version is None or h.version == version]
+    en_uso = maquinas_en_uso({h.orden_produccion_id for h in visibles}, plan.area_produccion.nombre)
 
     maquinas = list(maquinas_del_area(plan.area_produccion))
     ids_maquinas = {m.id for m in maquinas}
@@ -308,6 +328,8 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
     def trabajo_json(h: HabilitacionJornada, posicion: int | None = None, arrastre: bool = False) -> dict:
         hecho = hechos[h.id]
         estado = estado_habilitacion(h, hecho, hoy)
+        usada, en_marcha = en_uso.get(h.orden_produccion_id, (None, False))
+        en_otra = usada and usada.id != h.equipo_id and (hecho > 0 or (en_marcha and not h.liberado_en))
         usuario = lambda u: (u.get_full_name() or u.username) if u else None  # noqa: E731
         return {
             "id": h.id,
@@ -315,6 +337,8 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
             "jornada": h.jornada.isoformat(),
             "version": h.version,
             "equipo": _equipo_json(h.equipo),
+            # Solo si el ID se trabaja en una máquina distinta de la programada.
+            "equipo_real": _equipo_json(usada) if en_otra else None,
             **_info_id(indice.get(h.orden_produccion_id), orden=h.orden_produccion),
             "kg_habilitados": _q(h.kg_habilitados),
             "kg_hechos": _q(hecho),
@@ -506,7 +530,9 @@ def retirar(plan: PlanProduccion, usuario, habilitacion_id, motivo: str,
         raise ProgramacionError("La habilitación no existe en este cronograma.", "habilitacion")
     if h.liberado_en:
         raise ProgramacionError("Esa habilitación ya no tiene saldo abierto.", "habilitacion")
-    hecho = kg_hechos(plan, [h], indice_cartera())[h.id]
+    # Lo hecho se reparte entre todas las habilitaciones del ID, no solo la que se retira.
+    del_id = list(HabilitacionJornada.objects.filter(plan_produccion=plan, orden_produccion_id=h.orden_produccion_id))
+    hecho = kg_hechos(plan, del_id, indice_cartera())[h.id]
     if h.kg_habilitados - hecho <= TOLERANCIA:
         raise ProgramacionError("Esa habilitación ya está completa.", "habilitacion")
     h.liberado_en = ahora or timezone.now()

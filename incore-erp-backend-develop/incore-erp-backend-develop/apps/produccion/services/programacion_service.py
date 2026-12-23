@@ -217,7 +217,7 @@ def lineas_programadas(orden_ids: Iterable[int]) -> list[PlanDetalle]:
 
 
 def maquina_programada(orden_id: int, proceso: str, lineas: list[PlanDetalle] | None = None) -> Equipo | None:
-    """Máquina en la que está programado el ID para un proceso. La cola solo cuenta lo hecho en ella."""
+    """Máquina en la que está programado el ID para un proceso; al ejecutar puede usarse otra."""
     for linea in lineas_programadas([orden_id]) if lineas is None else lineas:
         if linea.orden_produccion_id == orden_id and coincide_area(
             linea.plan_produccion.area_produccion.nombre, proceso,

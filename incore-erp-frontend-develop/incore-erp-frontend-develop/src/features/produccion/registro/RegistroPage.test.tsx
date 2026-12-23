@@ -22,7 +22,7 @@ import { leerPeso, trabajosDe } from "./registro.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
-  paso: "producir", motivo_cierre: "", detenida: false,
+  paso: "producir", motivo_cierre: "", detenida: false, mezcla: null,
   wip: { destino: "Confección", a_almacenes: false, aceptado: "0", por_aclarar: "0", falta_entregar: true, recibido: null, por_recibir: "0", por_procesar: null, entregado: "0", en_transito: "0", por_entregar: "0", puede_entregar: false, requiere_visto_bueno: true },
   id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "en_proceso", equipo: maquina(11, "EXT-01"), maquina_programada: null,
   iniciada_en: "2026-01-05T12:00:00Z", finalizada_en: null, unidad_sugerida: "kg", requiere_peso: false, registros: 0, kg_producidos: "0.00",
@@ -143,6 +143,13 @@ describe("RegistroPage", () => {
     expect(reg.anular).toHaveBeenCalledWith(1, "piezas", 9, "Mal pesada");
     await user.click(screen.getByRole("button", { name: "Reanudar máquina" }));
     expect(reg.reanudar).toHaveBeenCalledWith(1);
+  });
+
+  it("muestra la mezcla que queda y bloquea el inicio si falta", async () => {
+    abrir(hoja(operacion({ estado: "pendiente", paso: "iniciar", mezcla: { disponible: "0.00", en_transito: "0.00", impide_iniciar: "El ID no tiene mezcla recibida." } })));
+    expect(await screen.findByText(/El ID no tiene mezcla recibida/)).toBeInTheDocument();
+    expect(screen.getByText("Mezcla sin usar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Iniciar Extrusión" })).toBeDisabled();
   });
 
   it("permite trabajar en otra máquina antes de iniciar", async () => {

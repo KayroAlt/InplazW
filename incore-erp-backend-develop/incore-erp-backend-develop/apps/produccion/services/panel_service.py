@@ -14,7 +14,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from apps.inventario.services import mezclado_service as mezclado
-from apps.produccion.models import PlanProduccion
+from apps.produccion.models import PlanProduccion, ProduccionOperacion
 from apps.produccion.services import cola_trabajo_service as cola_svc
 from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import programacion_service as prog
@@ -122,7 +122,7 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
         estado = material.estado(pendiente[orden_id])
         trabajos.append({
             **{k: t[k] for k in (
-                "id", "equipo", "orden_produccion", "pedido", "producto", "posicion", "arrastre",
+                "id", "equipo", "equipo_real", "orden_produccion", "pedido", "producto", "posicion", "arrastre",
                 "kg_habilitados", "kg_hechos", "kg_saldo",
             )},
             "destino": _destino(indice.get(orden_id), area.nombre),
@@ -134,7 +134,12 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
             },
         })
 
-    ocupadas = {t["equipo"]["id"] for t in trabajos}
+    # Una máquina está ocupada si tiene cola o si en ella corre un ID, aunque se programara en otra.
+    ocupadas = {t["equipo"]["id"] for t in trabajos} | set(
+        ProduccionOperacion.objects.filter(
+            estado=ProduccionOperacion.Estado.EN_PROCESO, equipo_id__in=[m["equipo"]["id"] for m in cola["maquinas"]],
+        ).values_list("equipo_id", flat=True)
+    )
     return {
         **base,
         "cronograma": {"id": plan.id, "numero": plan.numero, "version": plan.version},
@@ -144,7 +149,7 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
             for c in cola["candidatos"] if Decimal(c["kg_habilitable"]) > prog.TOLERANCIA
         ],
         "completados": [
-            {k: t[k] for k in ("id", "jornada", "equipo", "orden_produccion", "pedido", "producto", "kg_hechos")}
+            {k: t[k] for k in ("id", "jornada", "equipo", "equipo_real", "orden_produccion", "pedido", "producto", "kg_hechos")}
             for t in cola["historial"] if t["estado"] == "completado" and t["jornada"] <= base["jornada"]
         ],
         "maquinas_libres": [m["equipo"] for m in cola["maquinas"] if m["equipo"]["id"] not in ocupadas],

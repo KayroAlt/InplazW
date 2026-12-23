@@ -26,7 +26,7 @@ const cronograma = (extra: Partial<CronogramaListado> = {}): CronogramaListado =
   cerrado_por: null, cerrado_en: null, puede_cerrar: false, puede_reprogramar: true, puede_editar: false, ids: 2, kg_plan: "160", ...extra,
 });
 const trabajo = (id: number, numero: string, posicion: number | null, extra: Partial<TrabajoCola> = {}): TrabajoCola => ({
-  id, referencia: `COLA-0000${id}`, jornada: HOY, version: 0, equipo: ext1, orden_produccion: { id, numero, estado: "aprobada_jefe" },
+  id, referencia: `COLA-0000${id}`, jornada: HOY, version: 0, equipo: ext1, equipo_real: null, orden_produccion: { id, numero, estado: "aprobada_jefe" },
   pedido: null, producto: null, kg_habilitados: "30.00", kg_hechos: "0.00", kg_saldo: "30.00", estado: "habilitado",
   estado_label: "Habilitado", arrastre: false, posicion, puede_retirar: true, creado_por: "jefe", creado_en: HOY,
   liberado_en: null, motivo_liberacion: "", ...extra,
