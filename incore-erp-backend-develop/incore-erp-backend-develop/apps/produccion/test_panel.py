@@ -11,6 +11,7 @@ from apps.produccion.services import programacion_service as prog
 from apps.produccion.test_cola_trabajo import ColaBase, LUNES, MIERCOLES
 from apps.produccion.test_ejecucion import API, EjecucionBase
 from apps.produccion.test_programacion import URL, momento, reloj
+from apps.productos.models import Producto, ProductoVersion
 from apps.recursos.models import Equipo
 
 PANEL = f"{URL}panel/"
@@ -156,6 +157,14 @@ class PanelEnMarchaTests(EjecucionBase):
         self.extruir(self.extrusion, 20)
         maquina = maquinas(self.panel())["EXT-02"]
         self.assertEqual((maquina["estado"], maquina["trabajo"]["kg_faltan"]), ("trabajando", "0.00"))
+
+    def test_la_medida_sale_una_sola_vez(self):
+        self.iniciar()
+        ProductoVersion.objects.update(micraje="35.50")
+        producto = lambda: maquinas(self.panel())["EXT-02"]["trabajo"]["producto"]
+        self.assertEqual((producto()["nombre"], producto()["medida"]), ("Bolsa", "40 × 60 cm · 35,5 µ"))
+        Producto.objects.update(nombre="Bolsa negra 40X35X60")
+        self.assertEqual((producto()["nombre"], producto()["medida"]), ("Bolsa negra 40X35X60", ""))
 
     def test_detenida_muestra_la_parada_abierta(self):
         self.iniciar()

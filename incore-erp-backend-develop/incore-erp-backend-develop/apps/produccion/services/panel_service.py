@@ -9,6 +9,7 @@ por ID y área, no por máquina: dos trabajos del mismo ID comparten el mismo ma
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -35,6 +36,7 @@ MATERIAL_LABEL = {
 }
 # Habilitaciones que cuentan para la meta de la jornada; las retiradas o sustituidas, no.
 ESTADOS_META = {"habilitado", "parcial", "completado"}
+MEDIDA_EN_NOMBRE = re.compile(r"\d\s*[x×*]\s*\d", re.IGNORECASE)
 
 
 @dataclass
@@ -96,6 +98,24 @@ def _en_marcha(equipo_ids: list[int]) -> dict[int, ProduccionOperacion]:
         .order_by("fecha_inicio_real", "id")
     )
     return {o.equipo_id: o for o in operaciones}
+
+
+def _producto(ctx, producto: dict | None) -> dict | None:
+    """Producto con su medida legible, vacía si el nombre ya la trae («BLS NEGRA 71X35X60»)."""
+    if not producto:
+        return producto
+    s = (ctx.producto.get("especificaciones") or {}) if ctx else {}
+    ancho = s.get("ancho_desdoblado") or s.get("ancho") or s.get("ancho_doblado")
+    largo = s.get("largo_desdoblado") or s.get("largo") or s.get("largo_doblado")
+    lados = " × ".join(_numero(v) for v in (ancho, largo) if v)
+    partes = [f"{lados} cm" if lados else "", f"{_numero(s['micraje'])} µ" if s.get("micraje") else ""]
+    en_nombre = MEDIDA_EN_NOMBRE.search(producto.get("nombre") or "")
+    return {**producto, "medida": "" if en_nombre else " · ".join(p for p in partes if p)}
+
+
+def _numero(valor) -> str:
+    """«71.00» → «71»; «35.50» → «35,5»."""
+    return f"{Decimal(str(valor)).normalize():f}".replace(".", ",")
 
 
 def _entrega(ctx, hoy: date) -> dict | None:
@@ -210,7 +230,8 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
             "ultimo_registro_en": operacion.ultimo_registro if operacion else None,
             "parada": {"motivo": parada.motivo, "inicio": parada.inicio} if parada else None,
             "trabajo": trabajo and {
-                **{k: trabajo[k] for k in ("orden_produccion", "producto", "arrastre")},
+                **{k: trabajo[k] for k in ("orden_produccion", "arrastre")},
+                "producto": _producto(indice.get(orden_id), trabajo["producto"]),
                 "kg_meta": prog._q(trabajo["meta"]),
                 "kg_hechos": prog._q(trabajo["hecho"]),
                 "kg_faltan": prog._q(trabajo["falta"]),
@@ -222,11 +243,13 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
 
     # Lo que sigue: primero lo ya habilitado y después lo que falta habilitar de la semana.
     siguientes = [
-        {**{k: f[k] for k in ("equipo", "orden_produccion", "producto")}, "kg": prog._q(f["falta"]),
+        {**{k: f[k] for k in ("equipo", "orden_produccion")},
+         "producto": _producto(indice.get(f["orden_produccion"]["id"]), f["producto"]), "kg": prog._q(f["falta"]),
          "habilitado": True, "material": material_json(f["orden_produccion"]["id"])}
         for f in en_espera
     ] + [
-        {**{k: c[k] for k in ("equipo", "orden_produccion", "producto")}, "kg": c["kg_habilitable"],
+        {**{k: c[k] for k in ("equipo", "orden_produccion")},
+         "producto": _producto(indice.get(c["orden_produccion"]["id"]), c["producto"]), "kg": c["kg_habilitable"],
          "habilitado": False, "material": None}
         for c in cola["candidatos"]
         if Decimal(c["kg_habilitable"]) > prog.TOLERANCIA and c["orden_produccion"]["id"] not in falta
