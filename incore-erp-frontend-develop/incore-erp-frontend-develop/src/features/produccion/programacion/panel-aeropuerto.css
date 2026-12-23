@@ -1,5 +1,6 @@
 /* Panel aeropuerto: siempre oscuro, para leerse de lejos.
-   Todo se mide en em sobre el tamaño del tablero: 1em = 20px en un monitor de 1920x1080. */
+   Todo se mide en em sobre el tamaño del tablero: 1em = 20px en un monitor de 1920x1080.
+   Ningún texto se corta: baja de línea, la letra se ajusta (useAjuste) y, si hace falta, el tablero crece. */
 
 .aero {
   --verde: #10b981;
@@ -8,9 +9,8 @@
   --azul: #38bdf8;
   --gris: #64748b;
   position: relative;
-  container-type: size;
-  height: calc(100dvh - 230px);
-  min-height: 540px;
+  --alto: max(540px, calc(100dvh - 230px));
+  container-type: inline-size;
   overflow: hidden;
   border-radius: 0 0 12px 12px;
   background: #090d16;
@@ -18,7 +18,8 @@
 }
 
 .aero:fullscreen {
-  height: 100%;
+  --alto: 100dvh;
+  overflow-y: auto;
   border-radius: 0;
 }
 
@@ -26,10 +27,11 @@
   display: flex;
   flex-direction: column;
   gap: 0.8em;
-  height: 100%;
+  min-height: var(--alto);
   padding: 1.2em 1.6em;
-  font-size: max(9px, min(calc(100cqw / 96), calc(100cqh / 54)));
+  font-size: max(13px, min(calc(100cqw / 96), calc(var(--alto) / 54)));
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .aero p,
@@ -58,9 +60,10 @@
 
 .aero-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 2em;
+  gap: 0.5em 2em;
 }
 
 .aero-head h2 {
@@ -95,6 +98,7 @@
 
 .aero-contadores {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.7em;
 }
 
@@ -127,20 +131,35 @@
 .aero-libre,
 .aero-fuera_servicio { --tono: var(--gris); }
 
-/* Las filas se reparten el alto: caben siempre, sin desplazarse. */
+/* Las filas se reparten el alto que sobra. */
 .aero-maquinas {
   flex: 1;
-  min-height: 0;
   display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(var(--filas), minmax(0, 11em));
-  grid-template-columns: repeat(var(--columnas), minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6em;
 }
 
+.aero-maquinas.pocas {
+  grid-auto-rows: minmax(9em, auto);
+  align-content: start;
+}
+
+@container (min-width: 1000px) {
+  .aero-maquinas.columnas-2,
+  .aero-maquinas.columnas-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1500px) {
+  .aero-maquinas.columnas-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .aero-fila {
-  container-type: size;
-  overflow: hidden;
+  container-type: inline-size;
+  display: grid;
   border: 1px solid #1f2937;
   border-left: 0.6em solid var(--tono);
   border-radius: 0.5em;
@@ -155,23 +174,32 @@
 .aero-fila-in {
   display: grid;
   grid-template-columns: calc(var(--letras) * 1.55em) minmax(0, 1fr) 17em;
+  align-content: center;
   align-items: center;
   gap: 1.2em;
-  height: 100%;
-  padding: 0 1.2em;
-  font-size: min(16cqh, 1.95cqw, 1.45em);
+  padding: 0.5em 1.2em;
+  font-size: calc(max(1em, min(1.95cqw, 1.45em)) * var(--escala, 1));
+}
+
+/* Fila angosta: el código y los kg arriba, y el detalle usa todo el ancho. */
+@container (max-width: 760px) {
+  .aero-fila-in {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 17em);
+    gap: 0.4em 1em;
+  }
+
+  .aero-detalle {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 .aero-codigo {
   font-size: 2.1em;
   font-weight: 800;
   line-height: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: #fff;
 }
-
 
 .aero-detalle,
 .aero-avance {
@@ -183,10 +211,9 @@
 .aero-linea,
 .aero-contexto {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.8em;
-  overflow: hidden;
-  white-space: nowrap;
+  gap: 0.15em 0.8em;
 }
 
 .aero-estado {
@@ -205,10 +232,7 @@
 }
 
 .aero-id {
-  overflow: hidden;
   font-size: 1.35em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .aero-id b {
@@ -219,16 +243,6 @@
 
 .aero-contexto {
   color: #94a3b8;
-}
-
-.aero-contexto > * {
-  flex-shrink: 0;
-}
-
-.aero-contexto > :last-child {
-  flex-shrink: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .aero-contexto b {
@@ -249,7 +263,6 @@
   font-weight: 600;
   text-align: right;
   text-transform: uppercase;
-  white-space: nowrap;
   color: #cbd5e1;
 }
 
@@ -280,17 +293,18 @@
   display: flex;
   justify-content: space-between;
   gap: 1em;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: #94a3b8;
 }
 
 .aero-hecho b {
+  white-space: nowrap;
   color: #fff;
 }
 
 .aero-sigue {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1.2em;
   padding-top: 0.8em;
@@ -307,9 +321,9 @@
 }
 
 .aero-sigue ul {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 30em;
   display: flex;
+  flex-wrap: wrap;
   gap: 0.7em;
 }
 
@@ -318,19 +332,17 @@
 }
 
 .aero-sigue li {
-  flex: 0 1 25%;
-  min-width: 0;
+  flex: 1 1 15em;
+  max-width: 28em;
   display: grid;
+  align-content: start;
   padding: 0.4em 0.8em;
   border-radius: 0.5em;
   background: #111827;
 }
 
 .aero-sigue li > * {
-  overflow: hidden;
   font-size: 1em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .aero-sigue li b {

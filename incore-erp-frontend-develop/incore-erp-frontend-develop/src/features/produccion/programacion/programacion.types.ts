@@ -375,9 +375,10 @@ export interface MaquinaPanel {
   parada: { motivo: string; inicio: string } | null;
   /** El ID en marcha o, si no hay, el primero de su cola. */
   trabajo: (Pick<TrabajoCola, "orden_produccion" | "producto" | "arrastre"> & {
-    kg_meta: string;
-    kg_hechos: string;
-    kg_faltan: string;
+    /** null: el ID no tiene peso registrado. */
+    kg_meta: string | null;
+    kg_hechos: string | null;
+    kg_faltan: string | null;
     destino: string | null;
     /** dias negativo: atrasado. */
     entrega: { fecha: string; dias: number } | null;

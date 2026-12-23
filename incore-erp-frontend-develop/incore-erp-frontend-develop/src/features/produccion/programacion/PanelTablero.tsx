@@ -1,6 +1,6 @@
 /** Tablero del Panel aeropuerto: una fila fija por máquina, para leerse de lejos y sin tocar nada. */
-import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, RefObject } from "react";
 
 import { etiquetaCronograma, fmt, num, parseIso } from "./programacion.model";
 import type { EstadoMaquina, MaquinaPanel, PanelArea, ProductoRef, SiguientePanel } from "./programacion.types";
@@ -22,6 +22,10 @@ const ESTADO: Record<EstadoMaquina, string> = {
   fuera_servicio: "Fuera de servicio",
 };
 const MAX_SIGUIENTES = 4;
+/** Letra más chica de una fila, en px. Si ni así cabe todo, el tablero crece en vez de cortar textos. */
+const LETRA_MINIMA = 14;
+/** En pantalla completa nadie desplaza el monitor: si algo queda abajo, baja solo cada tantos segundos. */
+const SEGUNDOS_POR_TRAMO = 6;
 
 const nombreProducto = (p: ProductoRef | null) => [p?.nombre ?? "Producto", p?.medida].filter(Boolean).join(" · ");
 /** Kilos sin «,0»: de lejos se lee antes 200 que 200,0. */
@@ -76,10 +80,12 @@ export default function PanelTablero({ panel, alerta }: { panel: PanelArea; aler
   const ahora = useAhora();
   const { maquinas, siguientes, cronograma } = panel;
   const columnas = maquinas.length <= 7 ? 1 : maquinas.length <= 16 ? 2 : 3;
+  const lienzo = useAjuste(panel, alerta, Math.floor(ahora / 60_000));
+  useRecorrido(lienzo, panel.area.id);
   const reloj = new Date(ahora);
 
   return (
-    <div className="aero-lienzo">
+    <div ref={lienzo} className="aero-lienzo">
       <header className="aero-head">
         <div>
           <h2>{panel.area.nombre}</h2>
@@ -106,11 +112,9 @@ export default function PanelTablero({ panel, alerta }: { panel: PanelArea; aler
 
       {maquinas.length === 0 && <p className="aero-vacio">Esta área no tiene máquinas registradas.</p>}
       <ul
-        className="aero-maquinas"
+        className={`aero-maquinas columnas-${columnas}${maquinas.length < 4 ? " pocas" : ""}`}
         aria-label="Máquinas"
         style={{
-          "--columnas": columnas,
-          "--filas": Math.max(Math.ceil(maquinas.length / columnas), 1),
           // Ancho común para el código más largo: así las filas quedan alineadas.
           "--letras": Math.min(12, Math.max(6, ...maquinas.map(m => m.equipo.codigo.length))),
         } as CSSProperties}
@@ -169,7 +173,13 @@ function Fila({ maquina: m, siguiente, ahora }: { maquina: MaquinaPanel; siguien
             </p>
           )}
         </div>
-        {trabajo && (
+        {trabajo && trabajo.kg_meta === null && (
+          <div className="aero-avance">
+            <p className="aero-faltan">Sin peso registrado</p>
+            {num(trabajo.kg_hechos) > 0 && <p className="aero-hecho"><span>Hecho {kg(trabajo.kg_hechos)} kg</span></p>}
+          </div>
+        )}
+        {trabajo && trabajo.kg_meta !== null && (
           <div className="aero-avance">
             <p className="aero-faltan">
               {cumplida ? <strong>Meta cumplida</strong> : <>Faltan <strong>{kg(trabajo.kg_faltan)}</strong> kg</>}
@@ -186,6 +196,57 @@ function Fila({ maquina: m, siguiente, ahora }: { maquina: MaquinaPanel; siguien
       </div>
     </li>
   );
+}
+
+/**
+ * Achica la letra de las filas solo lo necesario para que el tablero entre en la pantalla con todos los textos completos.
+ * Se repite al cambiar los datos o el ancho.
+ */
+function useAjuste(...datos: unknown[]) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [ancho, setAncho] = useState("");
+
+  useEffect(() => {
+    const medir = () => setAncho(`${ref.current?.clientWidth}x${window.innerHeight}`);
+    const observador = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(medir);
+    if (ref.current) observador?.observe(ref.current);
+    window.addEventListener("resize", medir);
+    void document.fonts?.ready.then(medir);
+    return () => {
+      observador?.disconnect();
+      window.removeEventListener("resize", medir);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const nodo = ref.current;
+    const fila = nodo?.querySelector(".aero-fila-in");
+    if (!nodo || !fila) return;
+    const alto = parseFloat(getComputedStyle(nodo).minHeight);
+    let escala = 1;
+    nodo.style.setProperty("--escala", "1");
+    while (nodo.offsetHeight > alto + 1 && parseFloat(getComputedStyle(fila).fontSize) * 0.96 >= LETRA_MINIMA) {
+      escala *= 0.96;
+      nodo.style.setProperty("--escala", String(escala));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- los datos llegan como lista
+  }, [ancho, ...datos]);
+
+  return ref;
+}
+
+function useRecorrido(ref: RefObject<HTMLDivElement | null>, area: number) {
+  useEffect(() => {
+    const tablero = ref.current?.parentElement;
+    if (!tablero) return;
+    tablero.scrollTo?.({ top: 0 });
+    const id = setInterval(() => {
+      if (document.fullscreenElement !== tablero) return;
+      const resto = tablero.scrollHeight - tablero.clientHeight - tablero.scrollTop;
+      tablero.scrollTo({ top: resto > 2 ? tablero.scrollTop + tablero.clientHeight * 0.8 : 0, behavior: "smooth" });
+    }, SEGUNDOS_POR_TRAMO * 1000);
+    return () => clearInterval(id);
+  }, [ref, area]);
 }
 
 /** Hora actual; se renueva cada segundo para que el reloj cambie de minuto a tiempo. */

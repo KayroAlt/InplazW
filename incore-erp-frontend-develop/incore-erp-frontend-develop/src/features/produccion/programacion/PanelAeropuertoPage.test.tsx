@@ -80,6 +80,14 @@ describe("PanelAeropuertoPage", () => {
     expect(screen.getByText("Meta cumplida")).toBeInTheDocument();
   });
 
+  it("un ID sin peso no muestra kg vacíos", async () => {
+    api.panel.mockResolvedValue(panel({ maquinas: [maquina({ trabajo: trabajo({ kg_meta: null, kg_hechos: null, kg_faltan: null }) })] }));
+    abrir();
+    expect(await screen.findByText("Sin peso registrado")).toBeInTheDocument();
+    expect(screen.queryByText(/—/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
   it("rota las áreas solo si se pide", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     abrir("/produccion/panel?rotar=1");
