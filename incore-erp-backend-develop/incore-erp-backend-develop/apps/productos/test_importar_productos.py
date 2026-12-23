@@ -85,6 +85,19 @@ class ImportarProductosTests(Base):
         self.assertEqual(version.producto.presentacion.unidades_por_fajo, 50)
         self.assertEqual(self.version("654321").especificacion_bobina.longitud, 50)
 
+    def test_guarda_los_textos_de_la_ficha_sin_crear_otra_version(self):
+        self.importar(BOLSA)
+        textos = {"uso 1": "Empaque", "uso 3": "Transporte", "Ventaja 1": "Resistente", "ALM UV": "Evitar el sol",
+                  "DIMENSIONES AREA DE IMPRESION": "4 cm a la izquierda", "PRESENTACION": "Paquete"}
+        self.assertEqual(self.importar(BOLSA | textos).data["actualizado"], 1)
+        self.assertEqual(self.importar(BOLSA | {"uso 1": ""}).data["sin_cambios"], 1)
+        producto = Producto.objects.get(codigo="1234")
+        self.assertEqual(producto.versiones.count(), 1)
+        ficha = self.client.get(f"{URL}{producto.id}/").data["ficha_tecnica"]
+        self.assertEqual((ficha["usos"], ficha["ventajas"], ficha["proteccion_uv"], ficha["presentacion"], ficha["area_impresion"]),
+                         (["Empaque", "Transporte"], ["Resistente"], "Evitar el sol", "Paquete", "4 cm a la izquierda"))
+        self.assertEqual((producto.estado_homologacion, producto.numero_homologacion), ("pendiente", None))
+
     def test_reimportar_no_repite_versiones_ni_cambia_fuelle_troquel_y_pestana(self):
         self.importar(BOLSA)
         self.assertEqual(self.importar(BOLSA).data["sin_cambios"], 1)

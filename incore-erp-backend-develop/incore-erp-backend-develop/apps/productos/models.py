@@ -274,3 +274,31 @@ class PresentacionProducto(models.Model):
 
     def __str__(self):
         return f"Presentación - {self.producto}"
+
+
+class FichaTecnica(models.Model):
+    """Textos de la ficha técnica que no dependen de la versión del producto."""
+    producto = models.OneToOneField("productos.Producto", on_delete=models.CASCADE, related_name="ficha_tecnica")
+    marca = models.CharField(max_length=100, blank=True)
+    area_cobertura = models.CharField(max_length=150, blank=True)
+    presentacion = models.CharField(max_length=50, blank=True)
+    contenido_base = models.CharField(max_length=100, blank=True)
+    diseno_impresion = models.CharField(max_length=200, blank=True)
+    area_impresion = models.CharField(max_length=250, blank=True)
+    proteccion_uv = models.TextField(blank=True)
+    temperatura = models.TextField(blank=True)
+    apilamiento = models.TextField(blank=True)
+    danos_mecanicos = models.TextField(blank=True)
+    limpieza = models.TextField(blank=True)
+    usos = ArrayField(base_field=models.TextField(), default=list, blank=True)
+    ventajas = ArrayField(base_field=models.TextField(), default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "ficha_tecnica_producto"
+        verbose_name = "Ficha técnica"
+        verbose_name_plural = "Fichas técnicas"
+
+    def __str__(self):
+        return f"Ficha técnica - {self.producto}"

@@ -109,6 +109,7 @@ export interface ProductoComercialDetalle extends Producto {
     impresion: boolean;
     color_impresion: string[];
     tipo_impresion: string;
+    laminado: string;
     colores_cara_a: number | null;
     colores_cara_b: number | null;
     numero_rodillo_cara_a: string;
@@ -132,6 +133,24 @@ export interface ProductoComercialDetalle extends Producto {
     } | null;
   }>;
   presentacion: (NonNullable<ProductoComercialCreate["presentacion"]> & { id: number }) | null;
+  ficha_tecnica: FichaTecnica | null;
+}
+
+/** Textos de la ficha técnica que llegan con el Excel. */
+export interface FichaTecnica {
+  marca: string;
+  area_cobertura: string;
+  presentacion: string;
+  contenido_base: string;
+  diseno_impresion: string;
+  area_impresion: string;
+  proteccion_uv: string;
+  temperatura: string;
+  apilamiento: string;
+  danos_mecanicos: string;
+  limpieza: string;
+  usos: string[];
+  ventajas: string[];
 }
 
 export interface Producto {

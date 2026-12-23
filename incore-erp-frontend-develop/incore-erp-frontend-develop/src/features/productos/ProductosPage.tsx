@@ -49,7 +49,7 @@ export default function ProductosPage() {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [mensajeGuardado, setMensajeGuardado] = useState("");
   const [productoEditando, setProductoEditando] = useState<Producto | null>(null);
-  const [productoConsultado, setProductoConsultado] = useState<Producto | null>(null);
+  const [consultadoId, setConsultadoId] = useState<number | null>(null);
 
   //Estado del pdf
   const [productoPDF, setProductoPDF] = useState<Producto | null>(null);
@@ -67,6 +67,8 @@ export default function ProductosPage() {
   const { data: categorias } = useProductosCategorias();
 
   const productosRegistrados = useMemo(() => dataProductos ?? [], [dataProductos]);
+  // Se toma del listado para que la ficha abierta reciba los cambios, como el número de homologación.
+  const productoConsultado = productosRegistrados.find(p => p.id === consultadoId);
 
   const nombreCategoria = useCallback((categoriaId: number | null | undefined) => {
     if (categoriaId == null) return "Sin categoría";
@@ -478,7 +480,7 @@ export default function ProductosPage() {
                 </div>
 
                 <div className="mt-4 flex justify-end gap-2 border-t border-border pt-3">
-                  <button type="button" onClick={() => setProductoConsultado(p)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-secondary"><Eye className="h-3.5 w-3.5" />Consultar</button>
+                  <button type="button" onClick={() => setConsultadoId(p.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-secondary"><Eye className="h-3.5 w-3.5" />Consultar</button>
                   {p.estado_homologacion !== "homologado" && <button type="button" onClick={() => abrirEdicion(p)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90"><Pencil className="h-3.5 w-3.5" />Editar</button>}
                 </div>
               </CardBody>
@@ -565,7 +567,7 @@ export default function ProductosPage() {
                         <div className="flex justify-end gap-2">
                           <button
                             type="button"
-                            onClick={() => setProductoConsultado(p)}
+                            onClick={() => setConsultadoId(p.id)}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
                             Ver
@@ -657,12 +659,11 @@ export default function ProductosPage() {
         <FichaTecnicaPDF
           producto={productoPDF}
           categoria={nombreCategoria(productoPDF.categoria)}
-          version={catalogoPorProducto.get(productoPDF.id)}
           onClose={() => setProductoPDF(null)}
         />
       )}
 
-      {productoConsultado && <ProductoDetalleDialog producto={productoConsultado} categoria={nombreCategoria(productoConsultado.categoria)} version={catalogoPorProducto.get(productoConsultado.id)} precio={precios?.[productoConsultado.id]} onClose={() => setProductoConsultado(null)} />}
+      {productoConsultado && <ProductoDetalleDialog producto={productoConsultado} categoria={nombreCategoria(productoConsultado.categoria)} version={catalogoPorProducto.get(productoConsultado.id)} precio={precios?.[productoConsultado.id]} onClose={() => setConsultadoId(null)} />}
     </div>
   );
 }
@@ -730,11 +731,11 @@ function ProductoDetalleDialog({ producto, categoria, version, precio, onClose }
   const itemClass = "rounded-lg border border-border bg-background px-3 py-3";
   return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-5" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="producto-detalle-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
-      <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6"><div><p className="font-mono text-xs font-semibold text-primary">{producto.codigo}</p><h2 id="producto-detalle-title" className="mt-1 text-lg font-bold text-foreground">{producto.nombre}</h2><div className="mt-2 flex flex-wrap gap-2"><Badge variant={homologacionVariant(producto.estado_homologacion)}>{homologacionLabel(producto.estado_homologacion)}</Badge><Badge variant={producto.estado ? "success" : "destructive"}>{producto.estado ? "Activo" : "Inactivo"}</Badge></div></div><button type="button" aria-label="Cerrar ficha" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X className="h-5 w-5" /></button></header>
+      <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6"><div><p className="inline-block rounded-lg bg-primary px-3 py-1 font-mono text-xl font-bold text-primary-foreground">{producto.codigo}</p><h2 id="producto-detalle-title" className="mt-2 text-lg font-bold text-foreground">{producto.nombre}</h2><div className="mt-2 flex flex-wrap gap-2"><Badge variant={homologacionVariant(producto.estado_homologacion)}>{homologacionLabel(producto.estado_homologacion)}</Badge><Badge variant={producto.estado ? "success" : "destructive"}>{producto.estado ? "Activo" : "Inactivo"}</Badge></div></div><button type="button" aria-label="Cerrar ficha" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X className="h-5 w-5" /></button></header>
       <div className="overflow-y-auto p-5 sm:p-6"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <DetailItem label="Categoría" value={categoria} className={itemClass} /><DetailItem label="Subcategoría" value={version?.subcategoria ?? "Sin subcategoría"} className={itemClass} /><DetailItem label="Unidad de medida" value={producto.unidad_medida} className={itemClass} />
         <DetailItem label="Material" value={version?.material ?? "No especificado"} className={itemClass} /><DetailItem label="Color" value={version?.color_bolsa || "Sin color"} className={itemClass} /><DetailItem label="Micraje" value={version?.micraje != null ? `${version.micraje} µm` : "No especificado"} className={itemClass} /><DetailItem label="Capas" value={version?.capas ?? "No especificadas"} className={itemClass} />
-        <DetailItem label="Impresión" value={version ? version.impresion ? "Sí" : "No" : "No especificado"} className={itemClass} /><DetailItem label="Versión" value={version ? `v${version.version_numero}` : "Sin versión técnica"} className={itemClass} /><DetailItem label="N.º homologación" value={producto.numero_homologacion || "Sin asignar"} className={itemClass} />
+        <DetailItem label="Impresión" value={version ? version.impresion ? "Sí" : "No" : "No especificado"} className={itemClass} /><DetailItem label="Versión" value={version ? `v${version.version_numero}` : "Sin versión técnica"} className={itemClass} /><DetailItem label="N.º homologación" value={producto.numero_homologacion || "PENDIENTE"} className={itemClass} />
       </div>
         {precio && <PrecioDetalle precio={precio} />}
         {producto.descripcion && <p className="mt-4 rounded-lg bg-secondary/50 p-3 text-sm text-foreground">{producto.descripcion}</p>}

@@ -84,6 +84,15 @@ export function useProducto(id: number, enabled = true) {
   });
 }
 
+/** Como useProducto, pero siempre vuelve a consultar al abrir. */
+export function useProductoAlDia(id: number) {
+  return useQuery({
+    queryKey: productosQueryKeys.producto(id),
+    queryFn: () => productosApi.get(id),
+    refetchOnMount: "always",
+  });
+}
+
 // ============================================================
 // LISTADO GENERAL DE PRODUCTOS
 // ============================================================

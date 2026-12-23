@@ -7,6 +7,7 @@ from apps.productos.models import (
     EspecificacionBolsa,
     ProductoSubcategoria,
     PresentacionProducto,
+    FichaTecnica,
     
     )
 
@@ -46,6 +47,12 @@ class PresentacionProductoSerializer(serializers.ModelSerializer):
         ]
 
 
+class FichaTecnicaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FichaTecnica
+        exclude = ["id", "producto", "created_at", "updated_at"]
+
+
 class ImportarProductosSerializer(serializers.Serializer):
     archivo = serializers.FileField()
     simular = serializers.BooleanField(default=False)
@@ -54,6 +61,11 @@ class ImportarProductosSerializer(serializers.Serializer):
 class ProductoSerializer(serializers.ModelSerializer):
     subcategoria_nombre = serializers.CharField(source="subcategoria.nombre", read_only=True, default=None)
     versiones = serializers.SerializerMethodField()
+    ficha_tecnica = serializers.SerializerMethodField()
+
+    def get_ficha_tecnica(self, obj):
+        ficha = getattr(obj, "ficha_tecnica", None)
+        return FichaTecnicaSerializer(ficha).data if ficha else None
 
     def get_versiones(self, obj):
         versiones = sorted(obj.versiones.all(), key=lambda v: -v.numero_version)
@@ -148,6 +160,7 @@ class ProductoSerializer(serializers.ModelSerializer):
             "estado",
             "versiones",
             "presentacion",
+            "ficha_tecnica",
             "estado_homologacion",
             "numero_homologacion",
             "homologado_por",

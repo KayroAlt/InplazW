@@ -21,6 +21,7 @@ from apps.produccion.services.programacion_service import normalizar
 from apps.productos.models import (
     EspecificacionBobina,
     EspecificacionBolsa,
+    FichaTecnica,
     PresentacionProducto,
     Producto,
     ProductoCategoria,
@@ -47,14 +48,26 @@ COLUMNAS = {
     "TIPO IMPRESION": "tipo_impresion", "DISEÑO DE IMPRESION": "diseno_colores",
     "COLORES DE IMPRESIÓN": "num_colores", "DISEÑO FRONTAL": "arte_a", "DISEÑO POSTERIOR": "arte_b",
     "DESCRIPCION": "descripcion", "PAIS DE ORIGEN": "pais", "ESTADO": "estado",
+    "MARCA": "marca", "AREA DE COBERTURA": "area_cobertura", "CONTENIDO BASE": "contenido_base",
+    "DISEÑO IMPRESION": "diseno_impresion", "DIMENSIONES AREA DE IMPRESION": "area_impresion",
+    "ALM UV": "proteccion_uv", "ALM TEMPERATURA": "temperatura", "ALM APILAMIENTO": "apilamiento",
+    "ALM DAÑOS MECANICOS": "danos_mecanicos", "ALM LIMPIEZA": "limpieza",
+    "USO 1": "uso_1", "USO 2": "uso_2", "USO 3": "uso_3",
+    "VENTAJA 1": "ventaja_1", "VENTAJA 2": "ventaja_2", "VENTAJA 3": "ventaja_3",
 }
+# Campos de la ficha técnica que se copian tal como vienen.
+TEXTOS_FICHA = (
+    "marca", "area_cobertura", "presentacion", "contenido_base", "area_impresion",
+    "proteccion_uv", "temperatura", "apilamiento", "danos_mecanicos", "limpieza",
+)
 EJEMPLOS = [
     {"codigo": 900001, "nombre": "BLS. PEAD 30x40x20 - BLANCO (Fajo de 100 unidades)", "categoria": "BOLSAS ALTA",
      "subcategoria": "TIPO CAMISETA", "unidad": "BOLSA", "color": "BLANCO", "material": "PEAD", "capas": "MONOCAPA",
      "espesor": "20 Micras", "ancho_doblado": "20 cm", "ancho": "30 cm", "largo": "40 cm", "fuelle": "5 cm a cada lado",
      "troquel": "Tipo camiseta", "sello": "Fondo con pestaña", "contenido": 100, "presentacion": "Fajo",
      "alimentos": "NO", "tipo_impresion": "Dimensionada", "diseno_colores": "LOGO; ROJO", "num_colores": 1,
-     "arte_a": "LOGO", "estado": "TRUE"},
+     "arte_a": "LOGO", "estado": "TRUE", "marca": "INPLAZ SRL", "contenido_base": "BOLSA", "area_impresion": "5 cm a cada lado",
+     "uso_1": "Empaque y transporte de productos.", "ventaja_1": "Fácil manipulación."},
     {"codigo": 900002, "nombre": "BOB. PEBD 100x70x100 - NEGRO", "categoria": "ROLLOS BAJA", "subcategoria": "DOBLES DE 70 MICRAS",
      "unidad": "ROLLO", "color": "NEGRO", "material": "PEBD", "capas": "MONOCAPA", "espesor": "70 Micras",
      "ancho": "100 cm", "largo": "100 Metros", "presentacion": "TUBULAR", "alimentos": "NO", "estado": "TRUE"},
@@ -250,6 +263,17 @@ def _impresion(celdas: dict, avisos: list[str]) -> dict:
     return datos
 
 
+def _ficha_tecnica(celdas: dict) -> dict:
+    """Solo lo que la fila trae: una celda vacía no borra lo ya guardado."""
+    datos = {c: celdas[c] for c in TEXTOS_FICHA}
+    datos["diseno_impresion"] = celdas["diseno_colores"] or celdas["diseno_impresion"]
+    for campo in ("marca", "area_cobertura", "presentacion", "contenido_base", "diseno_impresion", "area_impresion"):
+        datos[campo] = datos[campo][:FichaTecnica._meta.get_field(campo).max_length]
+    datos["usos"] = [celdas[f"uso_{i}"] for i in (1, 2, 3) if celdas[f"uso_{i}"]]
+    datos["ventajas"] = [celdas[f"ventaja_{i}"] for i in (1, 2, 3) if celdas[f"ventaja_{i}"]]
+    return {c: v for c, v in datos.items() if v}
+
+
 def _interpretar(celdas: dict, precios: Precios) -> dict:
     """Traduce una fila del Excel a los campos del módulo. Solo incluye lo que la fila trae."""
     avisos: list[str] = []
@@ -324,7 +348,7 @@ def _interpretar(celdas: dict, precios: Precios) -> dict:
     contenido = celdas["contenido"] if celdas["contenido"].isdigit() else del_nombre[1] if del_nombre else ""
     return {
         "tipo": tipo, "codigo": celdas["codigo"], "categoria": celdas["categoria"], "subcategoria": celdas["subcategoria"][:100],
-        "producto": producto, "version": version, "spec": spec,
+        "producto": producto, "version": version, "spec": spec, "ficha": _ficha_tecnica(celdas),
         "unidades_por_fajo": int(contenido) if tipo == "bolsa" and contenido else None, "avisos": avisos,
     }
 
@@ -412,6 +436,14 @@ def _fajo(producto: Producto, unidades: int | None) -> bool:
     return True
 
 
+def _guardar_ficha(producto: Producto, datos: dict) -> bool:
+    ficha = FichaTecnica.objects.filter(producto=producto).first()
+    if not datos or (ficha and not _cambios(ficha, datos)):
+        return False
+    FichaTecnica.objects.update_or_create(producto=producto, defaults=datos)
+    return True
+
+
 def _crear(fila: dict, catalogo: _Catalogo) -> str:
     modelo = EspecificacionBolsa if fila["tipo"] == "bolsa" else EspecificacionBobina
     _validar_dimensiones(fila["tipo"], fila["spec"])
@@ -426,6 +458,7 @@ def _crear(fila: dict, catalogo: _Catalogo) -> str:
     version = ProductoVersion.objects.create(producto=producto, numero_version=1, **datos)
     modelo.objects.create(producto_version=version, **fila["spec"])
     _fajo(producto, fila["unidades_por_fajo"])
+    _guardar_ficha(producto, fila["ficha"])
     return "nuevo"
 
 
@@ -479,7 +512,9 @@ def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Pr
             producto=producto, numero_version=anterior.numero_version + 1 if anterior else 1, **version | fila["version"])
         modelo.objects.create(producto_version=nueva, **spec)
         cambio = True
-    return "actualizado" if _fajo(producto, fila["unidades_por_fajo"]) or cambio else "sin_cambios"
+    cambio = _fajo(producto, fila["unidades_por_fajo"]) or cambio
+    cambio = _guardar_ficha(producto, fila["ficha"]) or cambio
+    return "actualizado" if cambio else "sin_cambios"
 
 
 @transaction.atomic

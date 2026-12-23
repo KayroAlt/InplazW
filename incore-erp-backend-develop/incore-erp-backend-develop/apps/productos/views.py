@@ -55,7 +55,7 @@ class ProductoViewSet(viewsets.ModelViewSet):
         if self.action != "list":
             return super().get_queryset()
         # El listado trae todas las versiones: sin esto son varias consultas por producto.
-        return super().get_queryset().select_related("subcategoria", "presentacion").prefetch_related(
+        return super().get_queryset().select_related("subcategoria", "presentacion", "ficha_tecnica").prefetch_related(
             Prefetch(
                 "versiones",
                 queryset=ProductoVersion.objects.select_related("especificacion_bolsa", "especificacion_bobina"),

@@ -23,6 +23,10 @@ export function useAccionEjecucion() {
   return useMutation({
     mutationFn: (accion: () => Promise<Respuesta>) => accion(),
     // También al fallar: el rechazo habitual es que otro usuario ya avanzó la etapa.
-    onSettled: () => qc.invalidateQueries({ queryKey: ["produccion"] }),
+    // Productos: homologar cambia el número que muestran su ficha y su PDF.
+    onSettled: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ["produccion"] }),
+      qc.invalidateQueries({ queryKey: ["productos"] }),
+    ]),
   });
 }
