@@ -4,6 +4,7 @@ import { X, Download, FileText, LoaderCircle } from "lucide-react";
 import { jsPDF } from "jspdf";
 import type { Producto } from "./productos.types";
 import type { ProductoBusquedaResultado } from "@/features/comercial/comercial.types";
+import "./productos-oscuro.css";
 
 interface FichaTecnicaPDFProps {
   producto: Producto;
@@ -266,7 +267,7 @@ export default function FichaTecnicaPDF({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 sm:p-6"
+      className="tema-productos fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 sm:p-6"
       onClick={onClose}
     >
       <section

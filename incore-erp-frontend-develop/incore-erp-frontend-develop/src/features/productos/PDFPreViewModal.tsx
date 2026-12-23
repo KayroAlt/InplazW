@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { X, Download, FileText, LoaderCircle } from "lucide-react";
+import "./productos-oscuro.css";
 
 interface PdfPreviewModalProps {
   pdf: Blob;
@@ -37,7 +38,7 @@ export default function PdfPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 sm:p-6"
+      className="tema-productos fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 sm:p-6"
       onClick={onClose}
     >
       <section

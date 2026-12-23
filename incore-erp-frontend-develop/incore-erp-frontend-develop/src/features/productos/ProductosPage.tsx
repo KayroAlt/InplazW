@@ -32,6 +32,7 @@ import ProductoComercialWizardModal from "./ProductoComercialWizardModal";
 import ImportarProductosModal from "./ImportarProductosModal";
 import { formatoBs, precioDeMargen, versionActual } from "./productos.model";
 import type { PrecioProducto, Producto } from "./productos.types";
+import "./productos-oscuro.css";
 
 export default function ProductosPage() {
   const [catalogo, setCatalogo] = useState<"todos" | "comerciales" | "homologados">("todos");
@@ -183,7 +184,7 @@ export default function ProductosPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="tema-productos space-y-5">
       <PageHeader
         title="Productos y fichas"
         subtitle={`${cantidad} productos encontrados`}

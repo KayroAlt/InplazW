@@ -1,0 +1,69 @@
+/**
+ * Modo oscuro de Productos.
+ *
+ * Estas pantallas usan la paleta fija de Tailwind (slate, blue, emerald…),
+ * pensada para fondo claro. Dentro de `.tema-productos` se reasigna esa paleta
+ * solo cuando el tema es oscuro: el modo claro no cambia.
+ *
+ * Tonos 50 a 300: fondos y bordes. Tonos 400 a 950: textos e iconos.
+ */
+.dark .tema-productos {
+  --border: #5b5b65;
+  --color-white: var(--card);
+
+  --color-slate-50: #323238;
+  --color-slate-100: #3f3f46;
+  --color-slate-200: #52525b;
+  --color-slate-300: #71717a;
+  --color-slate-400: #a1a1aa;
+  --color-slate-500: #b4b4bd;
+  --color-slate-600: #d4d4d8;
+  --color-slate-700: #e4e4e7;
+  --color-slate-800: #fafafa;
+  --color-slate-900: #fafafa;
+
+  --color-blue-50: #1e2f4d;
+  --color-blue-100: #27406b;
+  --color-blue-200: #2f5088;
+  --color-blue-300: #3b6fc4;
+  --color-blue-500: #60a5fa;
+  --color-blue-600: #60a5fa;
+  --color-blue-700: #93c5fd;
+  --color-blue-800: #bfdbfe;
+
+  --color-emerald-50: #12372b;
+  --color-emerald-200: #1d6b50;
+  --color-emerald-600: #34d399;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-emerald-950: #d1fae5;
+  --color-green-700: #86efac;
+
+  --color-amber-50: #3f2d0f;
+  --color-amber-200: #7c5a17;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fde68a;
+
+  --color-red-50: #43191c;
+  --color-red-200: #7f2d32;
+  --color-red-500: #f87171;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+}
+
+/* Botones de color sólido: conservan su fondo y el texto blanco. */
+.dark .tema-productos :is(.bg-blue-600, .bg-emerald-600, .bg-emerald-700) {
+  --color-white: #ffffff;
+  --color-blue-600: #2563eb;
+  --color-blue-700: #1d4ed8;
+  --color-emerald-600: #047857;
+  --color-emerald-700: #047857;
+  --color-emerald-800: #065f46;
+}
+
+/* Rótulos de los dibujos de fuelles y troqueles, fuera de la bolsa. */
+.dark .tema-productos svg text {
+  fill: #93c5fd;
+}

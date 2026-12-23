@@ -11,6 +11,7 @@ import { useMaterialesCotizador } from "@/features/cotizador/cotizador.hooks";
 import type { MaterialCotizador } from "@/features/cotizador/cotizador.types";
 import ColorProductoField from "./ColorProductoField";
 import MaterialCotizadorModal from "@/features/cotizador/components/MaterialCotizadorModal";
+import "./productos-oscuro.css";
 const steps = [
   "Aplicación",
   "Características físicas",
@@ -2720,7 +2721,7 @@ export default function ProductoComercialWizardModal({
   };
 
   // Estructura compartida del modal: encabezado, navegación, panel de viabilidad y acciones.
-  return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-2 sm:p-4">
+  return <div className="tema-productos fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-2 sm:p-4">
     <div className="flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
       <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 className="text-base font-bold text-slate-800 sm:text-lg">{producto ? `Editar producto · ${producto.codigo}` : "Producto comercial nuevo"} · {steps[step]}</h2><button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></header>
       <div className="flex-1 overflow-y-auto p-4 sm:p-5">
