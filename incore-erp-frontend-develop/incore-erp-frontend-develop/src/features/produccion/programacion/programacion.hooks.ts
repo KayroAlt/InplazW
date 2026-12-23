@@ -80,6 +80,8 @@ export function usePanel(area: number | null) {
     queryKey: [...KEY, "panel", area],
     queryFn: () => programacionApi.panel(area!),
     enabled: area !== null,
+    // Al rotar, cada área se pide de nuevo: el intervalo se reinicia con cada cambio y no llegaría a cumplirse.
+    staleTime: 0,
     refetchInterval: 30_000,
     refetchIntervalInBackground: true,
     // Sin red debe fallar y avisar, no quedarse en pausa con datos viejos.

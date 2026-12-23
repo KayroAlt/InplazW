@@ -1,24 +1,61 @@
-/* Panel aeropuerto: siempre oscuro, para leerse de lejos. Colores del prototipo INCORE V0.52. */
+/* Panel aeropuerto: siempre oscuro, para leerse de lejos.
+   Todo se mide en em sobre el tamaño del tablero: 1em = 20px en un monitor de 1920x1080.
+   Ningún texto se corta: baja de línea, la letra se ajusta (useAjuste) y, si hace falta, el tablero crece. */
 
 .aero {
-  padding: 20px;
+  --verde: #10b981;
+  --ambar: #f59e0b;
+  --rojo: #ef4444;
+  --azul: #38bdf8;
+  --gris: #64748b;
+  position: relative;
+  --alto: max(540px, calc(100dvh - 230px));
+  container-type: inline-size;
+  overflow: hidden;
   border-radius: 0 0 12px 12px;
-  background: #142130;
-  color: #e9f2fb;
-  font-size: 16px;
+  background: #090d16;
+  color: #f1f5f9;
 }
 
 .aero:fullscreen {
-  overflow: auto;
-  padding: 2vw;
+  --alto: 100dvh;
+  overflow-y: auto;
   border-radius: 0;
-  font-size: max(16px, 1.25vw);
 }
 
-.aero small {
-  display: block;
-  font-size: 0.8em;
-  color: #adc1d5;
+.aero-lienzo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  min-height: var(--alto);
+  padding: 1.2em 1.6em;
+  font-size: max(13px, min(calc(100cqw / 96), calc(var(--alto) / 54)));
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.aero p,
+.aero ul,
+.aero h2,
+.aero h3 {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aero-rotacion {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  width: 100%;
+  height: 5px;
+  background: var(--verde);
+  transform-origin: left;
+  animation: aero-rotacion linear both;
+}
+
+@keyframes aero-rotacion {
+  from { transform: scaleX(0); }
 }
 
 .aero-head {
@@ -26,103 +63,309 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 15px;
-  padding-bottom: 15px;
-  border-bottom: 1px solid #516376;
+  gap: 0.5em 2em;
 }
 
 .aero-head h2 {
-  margin: 4px 0;
-  font-size: 2em;
+  font-size: 2.9em;
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.05;
   text-transform: uppercase;
   color: #fff;
 }
 
-.aero-resumen {
+.aero-head p,
+.aero-reloj span {
+  font-size: 1.15em;
+  color: #94a3b8;
+}
+
+.aero-head p b {
+  color: #fff;
+}
+
+.aero-reloj {
   display: grid;
   text-align: right;
 }
 
-.aero-resumen strong {
-  font-size: 1.3em;
-}
-
-.aero h3 {
-  margin: 22px 0 6px;
-  font-size: 1em;
-  font-weight: 700;
-  color: #d1e1f1;
-}
-
-.aero-tabla {
-  width: 100%;
-  min-width: 720px;
-  border-collapse: collapse;
-  background: #1a2c3e;
-}
-
-.aero-tabla th {
-  padding: 0.5em 0.7em;
-  background: #263c51;
-  color: #c1d3e5;
-  font-size: 0.8em;
-  text-align: left;
-}
-
-.aero-tabla td {
-  padding: 0.55em 0.7em;
-  border-bottom: 1px solid #3a4e62;
-}
-
-.aero-tabla .num {
-  text-align: right;
+.aero-reloj strong {
+  font-size: 3.4em;
+  font-weight: 800;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
-.aero-grande {
-  font-size: 1.25em;
-  font-weight: 700;
+.aero-contadores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7em;
+}
+
+.aero-contadores li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.3em 0.7em;
+  border-radius: 0.5em;
+  background: #111827;
+  font-size: 1.15em;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #cbd5e1;
+}
+
+.aero-contadores strong {
+  font-size: 1.9em;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--tono);
+}
+
+.aero-cero { --tono: #475569; }
+.aero-trabajando { --tono: var(--verde); }
+.aero-detenida { --tono: var(--rojo); }
+.aero-espera_material { --tono: var(--ambar); }
+.aero-por_empezar { --tono: var(--azul); }
+.aero-libre,
+.aero-fuera_servicio { --tono: var(--gris); }
+
+/* Las filas se reparten el alto que sobra. */
+.aero-maquinas {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6em;
+}
+
+.aero-maquinas.pocas {
+  grid-auto-rows: minmax(9em, auto);
+  align-content: start;
+}
+
+@container (min-width: 1000px) {
+  .aero-maquinas.columnas-2,
+  .aero-maquinas.columnas-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1500px) {
+  .aero-maquinas.columnas-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.aero-fila {
+  container-type: inline-size;
+  display: grid;
+  border: 1px solid #1f2937;
+  border-left: 0.6em solid var(--tono);
+  border-radius: 0.5em;
+  background: #111827;
+}
+
+.aero-fila.aero-detenida {
+  border-color: var(--rojo);
+  background: #2a1219;
+}
+
+.aero-fila-in {
+  display: grid;
+  grid-template-columns: calc(var(--letras) * 1.55em) minmax(0, 1fr) 17em;
+  align-content: center;
+  align-items: center;
+  gap: 1.2em;
+  padding: 0.5em 1.2em;
+  font-size: calc(max(1em, min(1.95cqw, 1.45em)) * var(--escala, 1));
+}
+
+/* Fila angosta: el código y los kg arriba, y el detalle usa todo el ancho. */
+@container (max-width: 760px) {
+  .aero-fila-in {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 17em);
+    gap: 0.4em 1em;
+  }
+
+  .aero-detalle {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+.aero-codigo {
+  font-size: 2.1em;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+}
+
+.aero-detalle,
+.aero-avance {
+  min-width: 0;
+  display: grid;
+  gap: 0.25em;
+}
+
+.aero-linea,
+.aero-contexto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15em 0.8em;
 }
 
 .aero-estado {
+  padding: 0.1em 0.6em;
+  border-radius: 0.3em;
+  background: var(--tono);
   font-weight: 800;
   text-transform: uppercase;
-  color: #adc1d5;
+  color: #06090f;
 }
 
-.aero-estado.listo {
-  color: #72e0a8;
+.aero-libre .aero-estado,
+.aero-fuera_servicio .aero-estado {
+  background: #334155;
+  color: #e2e8f0;
 }
 
-.aero-estado.parcial,
-.aero-estado.en_transito {
-  color: #f0c76b;
+.aero-id {
+  font-size: 1.35em;
 }
 
-.aero-estado.sin_material {
-  color: #ff9d94;
-}
-
-.aero-alerta {
-  margin: 0 0 14px;
-  padding: 0.6em 0.8em;
-  border-radius: 8px;
-  background: #7a2320;
+.aero-id b {
+  margin-right: 0.4em;
+  font-weight: 800;
   color: #fff;
+}
+
+.aero-contexto {
+  color: #94a3b8;
+}
+
+.aero-contexto b {
+  color: #fbbf24;
+}
+
+.aero-detenida .aero-contexto b,
+.aero-tarde {
   font-weight: 700;
+  color: #fca5a5;
+}
+
+.aero .aero-tenue {
+  color: #94a3b8;
+}
+
+.aero-faltan {
+  font-weight: 600;
+  text-align: right;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.aero-faltan strong {
+  font-size: 1.9em;
+  font-weight: 800;
+  line-height: 1;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.aero-barra {
+  height: 0.7em;
+  overflow: hidden;
+  border-radius: 1em;
+  background: #263244;
+}
+
+.aero-barra i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tono);
+}
+
+.aero-hecho {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+}
+
+.aero-hecho b {
+  white-space: nowrap;
+  color: #fff;
+}
+
+.aero-sigue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.2em;
+  padding-top: 0.8em;
+  border-top: 1px solid #1f2937;
+  color: #94a3b8;
+}
+
+.aero-sigue h3 {
+  font-size: 1.15em;
+  font-weight: 800;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+}
+
+.aero-sigue ul {
+  flex: 1 1 30em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7em;
+}
+
+.aero-sigue ul:empty {
+  display: none;
+}
+
+.aero-sigue li {
+  flex: 1 1 15em;
+  max-width: 28em;
+  display: grid;
+  align-content: start;
+  padding: 0.4em 0.8em;
+  border-radius: 0.5em;
+  background: #111827;
+}
+
+.aero-sigue li > * {
+  font-size: 1em;
+}
+
+.aero-sigue li b {
+  font-size: 1.15em;
+  color: #fff;
+}
+
+.aero-sigue li b span {
+  margin-left: 0.6em;
+  color: var(--azul);
+}
+
+.aero .aero-alerta {
+  padding: 0.5em 0.8em;
+  border-radius: 0.4em;
+  background: #b91c1c;
+  font-size: 1.2em;
+  font-weight: 700;
+  color: #fff;
 }
 
 .aero .aero-vacio {
-  padding: 28px;
+  padding: 2em;
   text-align: center;
-  color: #adc1d5;
-}
-
-.aero-nota {
-  margin: 10px 0 0;
-  font-size: 0.8em;
-  color: #adc1d5;
+  color: #94a3b8;
 }

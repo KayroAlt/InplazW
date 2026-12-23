@@ -1,4 +1,4 @@
-"""Pruebas del Panel aeropuerto: cola de la jornada, material de cada ID y permisos."""
+"""Pruebas del Panel aeropuerto: estado y trabajo de cada máquina, material y permisos."""
 from datetime import timedelta
 
 from django.contrib.auth.models import Group
@@ -11,8 +11,22 @@ from apps.produccion.services import programacion_service as prog
 from apps.produccion.test_cola_trabajo import ColaBase, LUNES, MIERCOLES
 from apps.produccion.test_ejecucion import API, EjecucionBase
 from apps.produccion.test_programacion import URL, momento, reloj
+from apps.productos.models import Producto, ProductoVersion
+from apps.recursos.models import Equipo
 
 PANEL = f"{URL}panel/"
+
+
+def maquinas(datos):
+    return {m["equipo"]["codigo"]: m for m in datos["maquinas"]}
+
+
+def resumen(datos):
+    """Código → (estado, ID que muestra)."""
+    return {
+        codigo: (m["estado"], m["trabajo"] and m["trabajo"]["orden_produccion"]["numero"])
+        for codigo, m in maquinas(datos).items()
+    }
 
 
 class PanelColaTests(ColaBase):
@@ -22,30 +36,33 @@ class PanelColaTests(ColaBase):
         self.assertEqual(r.status_code, 200, r.data)
         return r.data
 
-    def test_activos_siguientes_y_completados(self):
+    def test_maquinas_con_trabajo_y_libres(self):
         with reloj(momento(MARTES, 10)):
             self.habilitar(MARTES, (self.o1, 40), (self.o2, 20))
         self.resultado(self.o1, self.ext1, 15, MARTES, 11)
         self.resultado(self.o2, self.ext2, 20, MARTES, 11)
         datos = self.panel()
-        trabajo, = datos["trabajos"]
-        self.assertEqual((trabajo["equipo"]["codigo"], trabajo["orden_produccion"]["numero"]), ("EXT-01", "OT-00001"))
-        self.assertEqual((trabajo["kg_habilitados"], trabajo["kg_hechos"], trabajo["kg_saldo"]), ("40.00", "15.00", "25.00"))
+        self.assertEqual(resumen(datos), {"EXT-01": ("espera_material", "OT-00001"), "EXT-02": ("libre", None)})
+        trabajo = maquinas(datos)["EXT-01"]["trabajo"]
+        self.assertEqual((trabajo["kg_meta"], trabajo["kg_hechos"], trabajo["kg_faltan"]), ("40.00", "15.00", "25.00"))
         self.assertEqual((trabajo["destino"], trabajo["arrastre"]), ("Flexografía", False))
-        self.assertEqual(trabajo["material"]["estado"], "sin_material")
-        self.assertEqual([m["codigo"] for m in datos["maquinas_libres"]], ["EXT-02"])
-        self.assertEqual([(c["orden_produccion"]["numero"], c["kg_hechos"]) for c in datos["completados"]], [("OT-00002", "20.00")])
-        self.assertEqual({c["orden_produccion"]["numero"] for c in datos["siguientes"]}, {"OT-00001", "OT-00002"})
+        self.assertEqual(trabajo["entrega"], {"fecha": "2026-12-26", "dias": 4})
+        self.assertEqual((datos["kg_meta"], datos["kg_hechos"]), ("60.00", "35.00"))
+        # El ID que ya está en una máquina no se repite en lo que sigue.
+        self.assertEqual([(x["orden_produccion"]["numero"], x["habilitado"]) for x in datos["siguientes"]],
+                         [("OT-00002", False)])
 
-    def test_arrastre_y_jornada_futura(self):
+    def test_arrastre_se_suma_y_la_jornada_futura_espera(self):
         with reloj(momento(MARTES, 10)):
             self.habilitar(MARTES, (self.o1, 30))
-            self.habilitar(MIERCOLES, (self.o2, 10))
-        self.assertEqual([t["orden_produccion"]["numero"] for t in self.panel()["trabajos"]], ["OT-00001"])
+            self.habilitar(MIERCOLES, (self.o1, 10), (self.o2, 10))
+        self.assertEqual(resumen(self.panel())["EXT-02"], ("libre", None))
         # Antes de las 07:00 sigue la jornada del martes; después, lo pendiente es arrastre.
         self.assertEqual(self.panel(MIERCOLES, 6)["jornada"], MARTES.isoformat())
-        self.assertEqual([(t["orden_produccion"]["numero"], t["arrastre"], t["destino"]) for t in self.panel(MIERCOLES, 7)["trabajos"]],
-                         [("OT-00001", True, "Flexografía"), ("OT-00002", False, "Producto terminado")])
+        datos = self.panel(MIERCOLES, 7)
+        trabajo = maquinas(datos)["EXT-01"]["trabajo"]
+        self.assertEqual((trabajo["kg_meta"], trabajo["arrastre"]), ("40.00", True))
+        self.assertEqual(maquinas(datos)["EXT-02"]["trabajo"]["destino"], "Producto terminado")
 
     def test_id_cerrado_y_retirado_no_aparecen(self):
         with reloj(momento(MARTES, 10)):
@@ -53,11 +70,15 @@ class PanelColaTests(ColaBase):
             h = HabilitacionJornada.objects.get(orden_produccion=self.o2)
             self.api.post(f"{URL}{self.plan_id}/retirar-habilitacion/", {"habilitacion": h.id, "motivo": "x"}, format="json")
         self.cartera["results"][0]["productos"][0]["ids"][0]["estado"] = "completada"
-        self.assertEqual(self.panel()["trabajos"], [])
+        self.assertEqual(set(resumen(self.panel()).values()), {("libre", None)})
+
+    def test_maquina_en_mantenimiento(self):
+        Equipo.objects.filter(id=self.ext2.id).update(estado="mantenimiento")
+        self.assertEqual(resumen(self.panel())["EXT-02"], ("fuera_servicio", None))
 
     def test_sin_cronograma_area_invalida_y_lectura(self):
         datos = self.panel(area=self.flex)
-        self.assertEqual((datos["cronograma"], datos["trabajos"]), (None, []))
+        self.assertEqual((datos["cronograma"], resumen(datos), datos["siguientes"]), (None, {"FLEX-01": ("libre", None)}, []))
         self.assertIsNone(self.panel(LUNES + timedelta(days=7))["cronograma"])
         self.assertEqual(self.api.get(PANEL).status_code, 400)
         self.assertEqual(self.api.get(PANEL, {"area": "x"}).status_code, 400)
@@ -68,57 +89,110 @@ class PanelColaTests(ColaBase):
 
 
 class PanelMezclaTests(MezcladoBase):
-    def test_extrusion_usa_la_mezcla_recibida(self):
-        def material():
-            with reloj(momento(MARTES, 12)):
-                return self.api.get(PANEL, {"area": self.ext.id}).data["trabajos"][0]["material"]
+    def maquina(self):
+        with reloj(momento(MARTES, 12)):
+            m = maquinas(self.api.get(PANEL, {"area": self.ext.id}).data)["EXT-01"]
+        return m["estado"], m["trabajo"]["material"]["estado"], m["trabajo"]["material"]["kg_disponibles"]
 
+    def recibir(self, kg):
+        entrega = MovimientoMezcla.objects.filter(tipo="salida").latest("id")
+        r = self.lectura.post(f"{MEZCLADO}distribucion/{entrega.id}/recibir/", {"kg_recibidos": str(kg)}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def test_extrusion_usa_la_mezcla_recibida(self):
+        self.operador.groups.add(Group.objects.get_or_create(name="Operador de Producción")[0])
         self.habilitar(self.o1, 150)
-        self.assertEqual(material()["estado"], "sin_material")
+        self.assertEqual(self.maquina(), ("espera_material", "sin_material", "0.00"))
         self.asignar(self.o1)
         orden = self.programar(150).data["ordenes"][0]
         self.ejecutar(orden, orden["preparadas"][0], 150)
         self.assertEqual(self.salida(self.o1, 100).status_code, 201)
-        self.assertEqual((material()["estado"], material()["kg_en_transito"]), ("en_transito", "100.00"))
-        entrega = MovimientoMezcla.objects.get(tipo="salida")
-        self.operador.groups.add(Group.objects.get_or_create(name="Operador de Producción")[0])
-        r = self.lectura.post(f"{MEZCLADO}distribucion/{entrega.id}/recibir/", {"kg_recibidos": "100"}, format="json")
-        self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual((material()["estado"], material()["kg_disponibles"]), ("parcial", "100.00"))
-        # Lo producido consume mezcla y baja lo pendiente: con 50 kg más entregados alcanza.
+        self.assertEqual(self.maquina(), ("espera_material", "en_transito", "0.00"))
+        self.recibir(100)
+        self.assertEqual(self.maquina(), ("por_empezar", "parcial", "100.00"))
         self.assertEqual(self.salida(self.o1, 50).status_code, 201)
-        entrega = MovimientoMezcla.objects.filter(tipo="salida").latest("id")
-        self.lectura.post(f"{MEZCLADO}distribucion/{entrega.id}/recibir/", {"kg_recibidos": "50"}, format="json")
-        self.assertEqual((material()["estado"], material()["kg_disponibles"]), ("listo", "150.00"))
+        self.recibir(50)
+        self.assertEqual(self.maquina(), ("por_empezar", "listo", "150.00"))
 
 
-class PanelOtraMaquinaTests(EjecucionBase):
-    def test_id_trabajado_en_una_maquina_distinta_de_la_programada(self):
-        """Programado en EXT-01; la ruta lo ejecuta en EXT-02."""
+class PanelEnMarchaTests(EjecucionBase):
+    """Programado en EXT-01; la ruta lo ejecuta en EXT-02."""
+
+    def setUp(self):
+        super().setUp()
         self.crear_ruta()
         self.programar(self.orden, self.ext1)
-        plan = PlanProduccion.objects.latest("id")
-        HabilitacionJornada.objects.create(
-            plan_produccion=plan, version=plan.version, referencia="COLA-1", jornada=prog.jornada_operativa(),
-            orden_produccion=self.orden, equipo=self.ext1, kg_habilitados=60,
-        )
-        self.dar_mezcla(60)
+        self.plan = PlanProduccion.objects.latest("id")
+        self.dar_mezcla(200)
         self.api.post(f"{API}ordenes-produccion/{self.orden.id}/aprobar_jefe/")
+        self.extrusion = self.operaciones()[0]
 
-        def panel():
-            return self.api.get(PANEL, {"area": self.areas["Extrusión"].id}).data
+    def habilitar(self, orden, equipo, kg):
+        HabilitacionJornada.objects.create(
+            plan_produccion=self.plan, version=self.plan.version, referencia="COLA-1", jornada=prog.jornada_operativa(),
+            orden_produccion=orden, equipo=equipo, kg_habilitados=kg,
+        )
 
-        self.assertIsNone(panel()["trabajos"][0]["equipo_real"])
-        self.assertEqual([m["codigo"] for m in panel()["maquinas_libres"]], ["EXT-02", "EXT-03"])
-        extrusion = self.operaciones()[0]
-        self.assertEqual(self.accion(extrusion, "iniciar").status_code, 200)
-        self.extruir(extrusion, 40)
-        trabajo = panel()["trabajos"][0]
-        self.assertEqual((trabajo["equipo"]["codigo"], trabajo["equipo_real"]["codigo"]), ("EXT-01", "EXT-02"))
-        self.assertEqual((trabajo["kg_hechos"], trabajo["kg_saldo"], trabajo["material"]["kg_disponibles"]), ("40.00", "20.00", "20.00"))
-        self.assertEqual([m["codigo"] for m in panel()["maquinas_libres"]], ["EXT-03"])
-        self.extruir(extrusion, 20)
-        self.assertEqual((panel()["trabajos"], panel()["completados"][0]["equipo_real"]["codigo"]), ([], "EXT-02"))
+    def panel(self):
+        r = self.api.get(PANEL, {"area": self.areas["Extrusión"].id})
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.data
+
+    def iniciar(self):
+        self.assertEqual(self.accion(self.extrusion, "iniciar").status_code, 200)
+
+    def test_el_id_aparece_en_la_maquina_que_lo_trabaja(self):
+        self.habilitar(self.orden, self.ext1, 60)
+        self.assertEqual(resumen(self.panel()),
+                         {"EXT-01": ("por_empezar", "OT-1"), "EXT-02": ("libre", None), "EXT-03": ("libre", None)})
+        self.iniciar()
+        self.extruir(self.extrusion, 40)
+        datos = self.panel()
+        self.assertEqual(resumen(datos),
+                         {"EXT-01": ("libre", None), "EXT-02": ("trabajando", "OT-1"), "EXT-03": ("libre", None)})
+        maquina = maquinas(datos)["EXT-02"]
+        self.assertEqual((maquina["trabajo"]["kg_hechos"], maquina["trabajo"]["kg_faltan"]), ("40.00", "20.00"))
+        self.assertIsNotNone(maquina["ultimo_registro_en"])
+        # Cumplida la meta, sigue en marcha hasta que se finaliza.
+        self.extruir(self.extrusion, 20)
+        maquina = maquinas(self.panel())["EXT-02"]
+        self.assertEqual((maquina["estado"], maquina["trabajo"]["kg_faltan"]), ("trabajando", "0.00"))
+
+    def test_la_medida_sale_una_sola_vez(self):
+        self.iniciar()
+        ProductoVersion.objects.update(micraje="35.50")
+        producto = lambda: maquinas(self.panel())["EXT-02"]["trabajo"]["producto"]
+        self.assertEqual((producto()["nombre"], producto()["medida"]), ("Bolsa", "40 × 60 cm · 35,5 µ"))
+        Producto.objects.update(nombre="Bolsa negra 40X35X60")
+        self.assertEqual((producto()["nombre"], producto()["medida"]), ("Bolsa negra 40X35X60", ""))
+
+    def test_detenida_muestra_la_parada_abierta(self):
+        self.iniciar()
+        ruta = f"{API}registro/{self.extrusion.id}/"
+        self.assertEqual(self.op.post(f"{ruta}detener/", {"motivo": "Falla mecánica"}, format="json").status_code, 201)
+        maquina = maquinas(self.panel())["EXT-02"]
+        self.assertEqual((maquina["estado"], maquina["parada"]["motivo"]), ("detenida", "Falla mecánica"))
+        self.op.post(f"{ruta}reanudar/")
+        maquina = maquinas(self.panel())["EXT-02"]
+        self.assertEqual((maquina["estado"], maquina["parada"]), ("trabajando", None))
+
+    def test_en_marcha_sin_kg_habilitados_usa_los_de_la_etapa(self):
+        self.iniciar()
+        self.extruir(self.extrusion, 50)
+        PlanProduccion.objects.filter(id=self.plan.id).update(estado="cerrado")
+        datos = self.panel()
+        trabajo = maquinas(datos)["EXT-02"]["trabajo"]
+        self.assertIsNone(datos["cronograma"])
+        self.assertEqual((trabajo["kg_meta"], trabajo["kg_hechos"], trabajo["kg_faltan"]), ("200.00", "50.00", "150.00"))
+
+    def test_lo_habilitado_detras_va_primero_en_lo_que_sigue(self):
+        otra = self.crear_orden("OT-2", 5000, "bolsa", 100)
+        self.habilitar(self.orden, self.ext2, 60)
+        self.habilitar(otra, self.ext2, 30)
+        siguiente, = self.panel()["siguientes"]
+        self.assertEqual((siguiente["orden_produccion"]["numero"], siguiente["equipo"]["codigo"], siguiente["kg"]),
+                         ("OT-2", "EXT-02", "30.00"))
+        self.assertEqual((siguiente["habilitado"], siguiente["material"]["estado"]), (True, "sin_material"))
 
 
 class PanelWipTests(EjecucionBase):
@@ -137,7 +211,7 @@ class PanelWipTests(EjecucionBase):
     def trabajo(self):
         r = self.api.get(PANEL, {"area": self.areas["Confección"].id})
         self.assertEqual(r.status_code, 200, r.data)
-        return r.data["trabajos"][0]
+        return maquinas(r.data)["CONF-01"]["trabajo"]
 
     def test_confeccion_usa_las_entregas_wip(self):
         self.assertEqual((self.trabajo()["material"]["estado"], self.trabajo()["destino"]), ("sin_material", "Producto terminado"))
@@ -152,4 +226,4 @@ class PanelWipTests(EjecucionBase):
         r = self.accion(self.confeccion, "registrar-produccion", {"cantidad": "1500", "unidad_medida": "unidad", "peso_kg": "30"})
         self.assertEqual(r.status_code, 200, r.data)
         trabajo = self.trabajo()
-        self.assertEqual((trabajo["kg_hechos"], trabajo["kg_saldo"], trabajo["material"]["kg_disponibles"]), ("30.00", "30.00", "50.00"))
+        self.assertEqual((trabajo["kg_hechos"], trabajo["kg_faltan"], trabajo["material"]["kg_disponibles"]), ("30.00", "30.00", "50.00"))
