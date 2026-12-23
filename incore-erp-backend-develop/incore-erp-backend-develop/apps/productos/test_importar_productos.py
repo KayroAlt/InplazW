@@ -116,7 +116,7 @@ class ImportarProductosTests(Base):
         self.assertEqual(self.importar(BOLSA).data["actualizado"], 1)
         producto = Producto.objects.get()
         self.assertEqual((producto.numero_homologacion, producto.versiones.count()), ("1234", 1))
-        self.assertEqual(self.importar(BOLSA).data["omitido"], 1)
+        self.assertEqual(self.importar(BOLSA).data["sin_cambios"], 1)
 
     def test_no_confunde_el_codigo_interno_de_un_producto_creado_a_mano(self):
         categoria = ProductoCategoria.objects.create(nombre="Bolsas")
@@ -127,7 +127,7 @@ class ImportarProductosTests(Base):
         self.assertEqual((a_mano.estado_homologacion, a_mano.numero_homologacion), ("pendiente", None))
         # Homologado con el número del Excel sí es el mismo, aunque su código interno sea otro.
         Producto.objects.update(codigo="000009", estado_homologacion="homologado", numero_homologacion="1234")
-        self.assertEqual(self.importar(BOLSA).data["omitido"], 1)
+        self.assertEqual(self.importar(BOLSA).data["actualizado"], 1)
 
     def test_no_homologa_un_producto_rechazado(self):
         self.importar(BOLSA)
@@ -164,14 +164,33 @@ class ImportarProductosTests(Base):
         version = self.version("1234")
         self.assertEqual((version.colores_cara_a, version.color_bolsa, version.color_impresion), (2, "Blanco", ["ROJO"]))
 
-    def test_homologado_no_se_modifica(self):
+    def test_el_excel_completa_y_corrige_un_homologado(self):
+        incompleta = {**BOLSA, "TIPO IMPRESION": "Dimensionada", "DISEÑO DE IMPRESION": "LOGO; ROJO", "DISEÑO POSTERIOR": "LOGO",
+                      "DESCRIPCION DE TROQUEL": None, "DESCRIPCION FUELLE": None, "ANCHO (DOBLADO)": None}
+        self.importar(incompleta)
+        antes = Producto.objects.get()
+        self.assertEqual(self.importar(incompleta).data["sin_cambios"], 1)
+        completa = {**incompleta, "COLORES DE IMPRESIÓN": 2, "COLORES CARA POSTERIOR": 1, "ESPESOR": "25 Micras",
+                    "DESCRIPCION DE TROQUEL": "Tipo camiseta", "DESCRIPCION FUELLE": "5 cm a cada lado"}
+        self.assertEqual(self.importar(completa).data["actualizado"], 1)
+        version, producto = self.version("1234"), Producto.objects.get()
+        bolsa = version.especificacion_bolsa
+        self.assertEqual((version.numero_version, version.colores_cara_a, version.colores_cara_b, version.micraje), (2, 2, 1, 25))
+        self.assertEqual((bolsa.tipo_troquel, bolsa.fuelle_izquierdo, bolsa.ancho_doblado), ("camiseta", 5, 20))
+        self.assertEqual((producto.numero_homologacion, producto.estado_homologacion, producto.fecha_homologacion),
+                         ("1234", "homologado", antes.fecha_homologacion))
+        self.assertEqual(self.importar(completa).data["sin_cambios"], 1)
+
+    def test_conserva_el_numero_puesto_en_aceptar_y_homologar(self):
         self.importar(BOLSA)
-        self.assertEqual(self.importar({**BOLSA, "COLOR": "NEGRO"}).data["omitido"], 1)
-        self.assertEqual(self.version("1234").color_bolsa, "Blanco")
+        Producto.objects.update(codigo="000009")
+        self.assertEqual(self.importar({**BOLSA, "COLOR": "NEGRO"}).data["actualizado"], 1)
+        producto = Producto.objects.get()
+        self.assertEqual((producto.codigo, producto.numero_homologacion), ("000009", "1234"))
 
     def test_codigo_con_ceros_es_el_mismo(self):
         self.importar({**BOLSA, "CODIGO": "001234"})
-        self.assertEqual(self.importar(BOLSA).data["omitido"], 1)
+        self.assertEqual(self.importar(BOLSA).data["sin_cambios"], 1)
 
     def test_filas_con_error_se_informan_y_no_se_importan(self):
         r = self.importar(

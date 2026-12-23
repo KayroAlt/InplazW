@@ -7,7 +7,7 @@ import { useImportarProductos } from "./productos.hooks";
 import type { ResultadoImportacionProductos } from "./productos.types";
 
 const ESTADOS: Record<ResultadoImportacionProductos["detalle"][number]["estado"], string> = {
-  error: "No se importa", nuevo: "Nuevo", actualizado: "Se actualiza", omitido: "Sin cambios",
+  error: "No se importa", nuevo: "Nuevo", actualizado: "Se actualiza", sin_cambios: "Sin cambios",
 };
 
 export default function ImportarProductosModal({ onClose }: { onClose: () => void }) {
@@ -36,7 +36,7 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
   const porGuardar = resultado ? resultado.nuevo + resultado.actualizado : 0;
   const cifras = resultado ? [
     ["Nuevos", resultado.nuevo], ["Se actualizan", resultado.actualizado],
-    ["Ya homologados", resultado.omitido], ["Con error", resultado.error],
+    ["Sin cambios", resultado.sin_cambios], ["Con error", resultado.error],
   ] as const : [];
 
   return (
@@ -45,7 +45,7 @@ export default function ImportarProductosModal({ onClose }: { onClose: () => voi
         <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
           <div>
             <h2 id="importar-productos-title" className="text-lg font-bold text-foreground">Importar productos desde Excel</h2>
-            <p className="mt-1 text-sm text-muted-foreground">CODIGO es el número de homologación: los productos quedan homologados y después ya no se pueden editar. Los que estaban pendientes se actualizan, sin cambiar fuelle, troquel ni pestaña. La columna PRECIO no se usa: el precio sale del color.</p>
+            <p className="mt-1 text-sm text-muted-foreground">CODIGO es el número de homologación: los productos quedan homologados y no se editan a mano. Para completar o corregir uno, cambia el Excel y vuelve a importarlo: se actualiza solo lo que cambió. Una celda vacía no borra nada, y el fuelle, el troquel y la pestaña ya registrados no cambian. El precio sale del color, no de la columna PRECIO.</p>
           </div>
           <button type="button" aria-label="Cerrar" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary"><X className="h-5 w-5" /></button>
         </header>

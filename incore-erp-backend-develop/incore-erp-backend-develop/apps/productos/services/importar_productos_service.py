@@ -1,8 +1,9 @@
 """Importación de productos desde Excel (.xlsx).
 
 CODIGO es el número de homologación: lo importado queda homologado con ese número. Un producto
-que estaba pendiente se actualiza y se homologa; en él se conservan fuelle, troquel y pestaña,
-y si algo cambió se registra una versión técnica nueva. Los ya homologados no se modifican. La columna PRECIO se ignora: el precio sale del color (ver precio_service).
+que ya existe recibe lo que cambió en el Excel, como versión técnica nueva, y conserva su número
+de homologación. Una celda vacía no borra nada, y el fuelle, el troquel y la pestaña ya registrados
+no cambian: solo se completan si faltaban. La columna PRECIO se ignora: el precio sale del color (ver precio_service).
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ COLUMNAS = {
     "DESCRIPCION FUELLE": "fuelle", "DESCRIPCION DE TROQUEL": "troquel", "TIPO SELLO": "sello",
     "CONTENIDO": "contenido", "PRESENTACION": "presentacion", "APTO PARA ALIMENTOS": "alimentos",
     "TIPO IMPRESION": "tipo_impresion", "DISEÑO DE IMPRESION": "diseno_colores",
-    "COLORES DE IMPRESIÓN": "num_colores", "DISEÑO FRONTAL": "arte_a", "DISEÑO POSTERIOR": "arte_b",
+    "COLORES DE IMPRESIÓN": "num_colores", "COLORES CARA POSTERIOR": "num_colores_b", "DISEÑO FRONTAL": "arte_a", "DISEÑO POSTERIOR": "arte_b",
     "DESCRIPCION": "descripcion", "PAIS DE ORIGEN": "pais", "ESTADO": "estado",
     "MARCA": "marca", "AREA DE COBERTURA": "area_cobertura", "CONTENIDO BASE": "contenido_base",
     "DISEÑO IMPRESION": "diseno_impresion", "DIMENSIONES AREA DE IMPRESION": "area_impresion",
@@ -261,9 +262,12 @@ def _impresion(celdas: dict, avisos: list[str]) -> dict:
         "denominacion_arte_cara_a": (celdas["arte_a"] or diseno)[:150],
         "color_impresion": [t.strip()[:50] for t in re.split(r",|\s+[yY]\s+", tintas) if t.strip()],
     }
-    if arte_b:
-        datos |= {"cara_impresion": "dos_caras", "tipo_impresion_cara_b": tipo, "denominacion_arte_cara_b": arte_b[:150]}
-        avisos.append("Impreso por dos caras: falta la cantidad de colores de la cara B.")
+    colores_b = int(celdas["num_colores_b"]) if celdas["num_colores_b"].isdigit() else 0
+    if arte_b or colores_b:
+        datos |= {"cara_impresion": "dos_caras", "tipo_impresion_cara_b": tipo, "denominacion_arte_cara_b": arte_b[:150],
+                  "colores_cara_b": colores_b or None}
+        if not colores_b:
+            avisos.append("Impreso por dos caras: falta la columna COLORES CARA POSTERIOR.")
     if not colores:
         avisos.append("Impreso sin cantidad de colores.")
     return datos
@@ -491,9 +495,6 @@ def _crear(fila: dict, catalogo: _Catalogo, usuario) -> str:
 
 
 def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Precios, usuario) -> str:
-    if producto.estado_homologacion == Producto.EstadoHomologacion.HOMOLOGADO:
-        fila["avisos"] = []
-        return "omitido"
     if producto.estado_homologacion == Producto.EstadoHomologacion.RECHAZADO:
         raise FilaInvalida("su homologación fue rechazada en el sistema; resuélvela en Aceptar y homologar")
     modelo = EspecificacionBolsa if fila["tipo"] == "bolsa" else EspecificacionBobina
@@ -512,11 +513,16 @@ def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Pr
     costo = precios.fila_costo(fila["version"]["material"], color)
     fila["version"]["material_cotizador_id"] = costo.id if costo else None
     if fila["tipo"] == "bolsa" and spec_anterior:
-        distintos = [c for c in PROTEGIDOS if c in fila["spec"] and fila["spec"][c] != getattr(spec_anterior, c)]
-        if distintos:
+        registrados = {
+            c for c in PROTEGIDOS
+            if (spec_anterior.fuelle if c.startswith("fuelle") else getattr(spec_anterior, c))
+        }
+        if any(fila["spec"].get(c, getattr(spec_anterior, c)) != getattr(spec_anterior, c) for c in registrados):
             fila["avisos"].append("Fuelle, troquel o pestaña distintos en el Excel: se conservan los del sistema.")
-        fila["spec"] = {c: v for c, v in fila["spec"].items() if c not in PROTEGIDOS}
+        fila["spec"] = {c: v for c, v in fila["spec"].items() if c not in registrados}
 
+    if fila["version"].get("impresion") and not (anterior and anterior.cara_impresion):
+        fila["version"].setdefault("cara_impresion", "una_cara")
     version = {c: getattr(anterior, c) for c in _campos(ProductoVersion, {"producto", "numero_version", "estado"})} if anterior else {}
     spec = {c: getattr(spec_anterior, c) for c in _campos(modelo, {"producto_version"})} if spec_anterior else {}
     spec |= fila["spec"]
@@ -530,18 +536,22 @@ def _actualizar(producto: Producto, fila: dict, catalogo: _Catalogo, precios: Pr
     elif categoria.id != producto.categoria_id:
         ficha["subcategoria_id"] = None
 
-    ficha |= _homologacion(producto.codigo, usuario)
-    for campo, valor in ficha.items():
-        setattr(producto, campo, valor)
-    producto.save(update_fields=[*ficha, "updated_at"])
+    if not producto.numero_homologacion:
+        ficha |= _homologacion(producto.codigo, usuario)
+    cambio = _cambios(producto, ficha)
+    if cambio:
+        for campo, valor in ficha.items():
+            setattr(producto, campo, valor)
+        producto.save(update_fields=[*ficha, "updated_at"])
     if spec_anterior is None or _cambios(anterior, fila["version"]) or _cambios(spec_anterior, fila["spec"]):
         producto.versiones.filter(estado=ProductoVersion.Estado.ACTIVA).update(estado=ProductoVersion.Estado.INACTIVA)
         nueva = ProductoVersion.objects.create(
             producto=producto, numero_version=anterior.numero_version + 1 if anterior else 1, **version | fila["version"])
         modelo.objects.create(producto_version=nueva, **spec)
-    _fajo(producto, fila["unidades_por_fajo"])
-    _guardar_ficha(producto, fila["ficha"])
-    return "actualizado"
+        cambio = True
+    cambio = _fajo(producto, fila["unidades_por_fajo"]) or cambio
+    cambio = _guardar_ficha(producto, fila["ficha"]) or cambio
+    return "actualizado" if cambio else "sin_cambios"
 
 
 @transaction.atomic
@@ -575,7 +585,7 @@ def importar(archivo, simular: bool, usuario) -> dict:
     detalle.sort(key=lambda d: d["estado"] != "error")
     return {
         "simulado": simular, "total": len(filas),
-        **{e: totales[e] for e in ("nuevo", "actualizado", "omitido", "error")},
+        **{e: totales[e] for e in ("nuevo", "actualizado", "sin_cambios", "error")},
         "detalle": detalle,
     }
 

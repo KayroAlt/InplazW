@@ -206,12 +206,12 @@ export interface ResultadoImportacionProductos {
   total: number;
   nuevo: number;
   actualizado: number;
-  omitido: number;
+  sin_cambios: number;
   error: number;
   detalle: Array<{
     codigo: string;
     nombre: string;
-    estado: "nuevo" | "actualizado" | "omitido" | "error";
+    estado: "nuevo" | "actualizado" | "sin_cambios" | "error";
     mensajes: string[];
   }>;
 }
