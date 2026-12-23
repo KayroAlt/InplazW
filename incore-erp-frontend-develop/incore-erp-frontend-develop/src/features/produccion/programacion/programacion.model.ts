@@ -176,6 +176,8 @@ export interface LineaBorrador {
   info: Pick<LineaTablero, "pedido" | "producto" | "importe_bs" | "avance_id" | "kg_objetivo">;
   /** Kg procesados ya registrados para esta línea (0 si es nueva). */
   procesado: number;
+  /** El área ya terminó con el ID: se conserva o se quita, sin cambiar kg ni máquina. */
+  terminado: boolean;
   /** Kg libres del ID al momento de añadirlo (referencia). */
   libre: number | null;
 }
@@ -194,6 +196,7 @@ export function borradorDesdeTablero(tablero: Tablero): LineaBorrador[] {
       fecha: l.fecha_programada,
       info: { pedido: l.pedido, producto: l.producto, importe_bs: l.importe_bs, avance_id: l.avance_id, kg_objetivo: l.kg_objetivo },
       procesado: num(l.kg_procesados),
+      terminado: l.terminado,
       libre: null,
     }));
 }
@@ -211,6 +214,7 @@ export function lineaDesdePendiente(p: IdPendiente, equipo: number): LineaBorrad
     fecha: null,
     info: { pedido: p.pedido, producto: p.producto, importe_bs: p.importe_bs, avance_id: p.avance_id, kg_objetivo: p.kg_objetivo },
     procesado: 0,
+    terminado: false,
     libre,
   };
 }

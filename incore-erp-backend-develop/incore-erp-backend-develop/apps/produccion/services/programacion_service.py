@@ -42,6 +42,7 @@ from apps.produccion.models import (
     PlanDetalle,
     PlanProduccion,
     PlanVersion,
+    ProduccionOperacion,
     ResultadoProduccion,
     SecuenciaOrdenProduccion,
 )
@@ -249,6 +250,8 @@ class ContextoId:
     # "orden": ruta asignada al ID (OrdenRuta). "comercial": ruta prevista según el
     # tipo de producto, para IDs que aún no tienen ruta de producción creada.
     ruta_origen: str = "orden"
+    # Etapas que producción ya finalizó, aunque quedaran por debajo del objetivo.
+    etapas_terminadas: set[str] = field(default_factory=set)
 
     @property
     def objetivo(self) -> Decimal:
@@ -269,6 +272,10 @@ class ContextoId:
     def cerrado(self) -> bool:
         return self.estado in ESTADOS_ID_CERRADOS or self.avance >= 100
 
+    def termino_en(self, area: str) -> bool:
+        """El área ya cerró su etapa, aunque produjera menos del objetivo. Reabrirla la vuelve a abrir."""
+        return self.cerrado or any(coincide_area(area, paso) for paso in self.etapas_terminadas)
+
     def en_ruta(self, area: str) -> bool:
         return any(coincide_area(area, paso) for paso in self.ruta)
 
@@ -282,6 +289,8 @@ class ContextoId:
         return CERO
 
     def saldo_area(self, area: str) -> Decimal | None:
+        if self.termino_en(area):
+            return CERO
         if self.kg_objetivo is None:
             return None
         hechos = self.kg_hechos_area(area) or CERO
@@ -394,6 +403,25 @@ def _rutas_comerciales(detalle_ids: Iterable[int]) -> dict[int, list[str]]:
     return rutas
 
 
+def etapas_terminadas(orden_ids: Iterable[int]) -> dict[int, set[str]]:
+    """Etapas de cada ID con todas sus operaciones completadas (orden → nombres de paso)."""
+    estados: dict[tuple[int, str], bool] = {}
+    operaciones = (
+        ProduccionOperacion.objects.filter(orden_ruta__orden_produccion_id__in=list(orden_ids))
+        .exclude(estado=ProduccionOperacion.Estado.CANCELADA)
+        .exclude(orden_ruta__estado="cancelada")
+        .values_list("orden_ruta__orden_produccion_id", "ruta_operacion__ruta_paso__nombre", "estado")
+    )
+    for orden_id, paso, estado in operaciones:
+        completada = estado == ProduccionOperacion.Estado.COMPLETADA
+        estados[orden_id, paso] = estados.get((orden_id, paso), True) and completada
+    terminadas: dict[int, set[str]] = {}
+    for (orden_id, paso), completa in estados.items():
+        if completa:
+            terminadas.setdefault(orden_id, set()).add(paso)
+    return terminadas
+
+
 def indice_cartera() -> dict[int, ContextoId]:
     """IDs de pedidos en seguimiento productivo, indexados por id de OrdenProduccion."""
     cartera = obtener_cartera_pedidos_ids({})
@@ -428,6 +456,8 @@ def indice_cartera() -> dict[int, ContextoId]:
         for ctx in sin_ruta:
             ctx.ruta = rutas.get(ctx.producto.get("id"), [])
             ctx.ruta_origen = "comercial"
+    for orden_id, etapas in etapas_terminadas(indice).items():
+        indice[orden_id].etapas_terminadas = etapas
     return indice
 
 
@@ -548,7 +578,13 @@ def validar_lineas(
     lineas: list[dict],
     excluir_plan_id: int | None = None,
     indice: dict[int, ContextoId] | None = None,
+    plan_vigente: PlanProduccion | None = None,
 ) -> list[LineaValidada]:
+    """Valida las líneas de un cronograma.
+
+    `plan_vigente` es el cronograma que se reprograma: sus ID ya terminados se conservan tal
+    como estaban y lo producido en la semana no reduce los kg que cada línea puede tener.
+    """
     indice = indice if indice is not None else indice_cartera()
     domingo = lunes + timedelta(days=6)
     maquinas = {e.id: e for e in maquinas_del_area(area)}
@@ -563,6 +599,8 @@ def validar_lineas(
             raise ProgramacionError(f"Línea {i + 1}: indica el ID (orden de producción).", "lineas")
     ordenes = {o.id: o for o in OrdenProduccion.objects.filter(id__in=orden_ids)}
     reservado = reservado_en_otros(area, orden_ids, indice, excluir_plan_id)
+    previas = {d.orden_produccion_id: d for d in plan_vigente.detalles.select_related("equipo")} if plan_vigente else {}
+    procesado = _procesado_por_linea(plan_vigente, previas.values(), indice) if plan_vigente else {}
 
     for i, linea in enumerate(lineas):
         n = i + 1
@@ -574,16 +612,21 @@ def validar_lineas(
         ctx = indice.get(orden_id)
         if orden is None or ctx is None:
             raise ProgramacionError(f"Línea {n}: el ID {orden_id} no está en la cartera de pedidos confirmados.", "lineas")
-        if ctx.cerrado:
+        previa = previas.get(orden_id)
+        conservada = previa is not None and ctx.termino_en(area.nombre)
+        if ctx.cerrado and not conservada:
             raise ProgramacionError(f"Línea {n}: el ID {ctx.numero} ya está finalizado o cancelado.", "lineas")
-        if not ctx.en_ruta(area.nombre):
+        if ctx.termino_en(area.nombre) and not conservada:
+            raise ProgramacionError(f"Línea {n}: el ID {ctx.numero} ya terminó en {area.nombre}.", "lineas")
+        if not conservada and not ctx.en_ruta(area.nombre):
             raise ProgramacionError(f"Línea {n}: la ruta del ID {ctx.numero} no incluye {area.nombre}.", "lineas")
 
         try:
             equipo_id = int(linea.get("equipo"))
         except (TypeError, ValueError):
             raise ProgramacionError(f"Línea {n}: selecciona una máquina para el ID {ctx.numero}.", "lineas")
-        equipo = maquinas.get(equipo_id)
+        # La máquina de un ID terminado se conserva aunque ya no esté disponible en el área.
+        equipo = previa.equipo if conservada and previa.equipo_id == equipo_id else maquinas.get(equipo_id)
         if equipo is None:
             raise ProgramacionError(f"Línea {n}: la máquina no pertenece al área {area.nombre}.", "lineas")
 
@@ -591,6 +634,12 @@ def validar_lineas(
         if cantidad is None or cantidad <= 0:
             raise ProgramacionError(f"Línea {n}: la cantidad de kg del ID {ctx.numero} debe ser mayor que 0.", "lineas")
         cantidad = cantidad.quantize(Decimal("0.01"))
+        if conservada and (previa.equipo_id != equipo_id or previa.cantidad_programada != cantidad):
+            raise ProgramacionError(
+                f"Línea {n}: el ID {ctx.numero} ya terminó en {area.nombre}. Déjalo con su máquina y sus "
+                f"{_q(previa.cantidad_programada)} kg, o quítalo del programa.",
+                "lineas",
+            )
 
         fecha = linea.get("fecha_programada") or None
         if fecha:
@@ -603,8 +652,9 @@ def validar_lineas(
                 raise ProgramacionError(f"Línea {n}: el día debe estar entre {lunes} y {domingo}.", "lineas")
 
         saldo = ctx.saldo_area(area.nombre)
-        if saldo is not None:
-            libre = max(saldo - reservado.get(orden_id, CERO), CERO)
+        if saldo is not None and not conservada:
+            # Los kg de la línea incluyen lo que ya se produjo en esta semana.
+            libre = max(saldo - reservado.get(orden_id, CERO), CERO) + procesado.get(orden_id, CERO)
             if cantidad > libre + TOLERANCIA:
                 raise ProgramacionError(
                     f"Línea {n}: {cantidad} kg excede el saldo libre del ID {ctx.numero} en "
@@ -794,7 +844,8 @@ def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
         raise ProgramacionError("Indica el motivo de la reprogramación.", "motivo")
     if not lineas:
         raise ProgramacionError("El cronograma reprogramado debe tener al menos un ID.", "lineas")
-    validadas = validar_lineas(plan.area_produccion, plan.fecha_inicio, lineas, excluir_plan_id=plan.pk)
+    validadas = validar_lineas(plan.area_produccion, plan.fecha_inicio, lineas, excluir_plan_id=plan.pk,
+                               plan_vigente=plan)
     PlanVersion.objects.create(
         plan_produccion=plan,
         version=plan.version,
@@ -1054,7 +1105,8 @@ def _totales(lineas: list[dict]) -> dict:
 def resumen_area(area: AreaProduccion, indice: dict[int, ContextoId]) -> dict:
     """Indicadores de cartera del área: IDs pendientes, kg pendientes y kg libres por asignar."""
     candidatos = [c for c in indice.values() if not c.cerrado and c.en_ruta(area.nombre)]
-    con_saldo = [c for c in candidatos if (c.saldo_area(area.nombre) or CERO) > TOLERANCIA or c.kg_objetivo is None]
+    saldos = {c.orden_id: c.saldo_area(area.nombre) for c in candidatos}
+    con_saldo = [c for c in candidatos if saldos[c.orden_id] is None or saldos[c.orden_id] > TOLERANCIA]
     reservado = reservado_en_otros(area, [c.orden_id for c in con_saldo], indice)
     kg_objetivo = sum((c.kg_objetivo or CERO for c in con_saldo), CERO)
     kg_pendiente = sum((c.saldo_area(area.nombre) or CERO for c in con_saldo), CERO)
@@ -1099,6 +1151,8 @@ def tablero(plan: PlanProduccion, ahora: datetime | None = None, indice: dict[in
             "avance_plan": _pct(min(kg_hecho, kg_plan), kg_plan),
             "observaciones": linea.observaciones,
             "fuera_de_cartera": ctx is None,
+            # El área ya terminó con este ID: al reprogramar no se cambian sus kg ni su máquina.
+            "terminado": bool(ctx and plan.area_produccion_id and ctx.termino_en(plan.area_produccion.nombre)),
         })
 
     maquinas_area = list(maquinas_del_area(plan.area_produccion)) if plan.area_produccion_id else []

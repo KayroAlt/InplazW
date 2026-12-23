@@ -97,7 +97,7 @@ describe("consolidado y formato", () => {
       ...pendiente(id, "0"),
       producto: { detalle_id: 1, nombre: "Bolsa", medida: "", material, unidad: "kg" },
       linea_id: id, posicion: id, fecha_programada: null, equipo: null, kg_plan: plan, kg_procesados: "10",
-      kg_saldo: "0", avance_plan: null, observaciones: "", fuera_de_cartera: false, avance_id: 50,
+      kg_saldo: "0", avance_plan: null, observaciones: "", fuera_de_cartera: false, terminado: false, avance_id: 50,
     });
     const filas = consolidadoMateriales([linea(1, "bd negro", "100"), linea(2, "BD NEGRO", "50"), linea(3, "AD", "300")]);
     expect(filas.map(f => [f.material, f.ids, f.kgPlan])).toEqual([["AD", 1, 300], ["BD NEGRO", 2, 150]]);

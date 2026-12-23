@@ -110,6 +110,8 @@ export interface LineaTablero extends IdBasico {
   avance_plan: number | null;
   observaciones: string;
   fuera_de_cartera: boolean;
+  /** El área ya terminó con el ID: al reprogramar no cambian sus kg ni su máquina. */
+  terminado: boolean;
 }
 
 export interface Totales {
@@ -273,7 +275,7 @@ export interface EvaluacionCronograma {
 /* ------------------------------------------------------------ Cola de trabajo */
 
 export type EstadoHabilitacion =
-  | "habilitado" | "futuro" | "parcial" | "completado" | "retirado" | "sustituido" | "liberado_cierre";
+  | "habilitado" | "futuro" | "parcial" | "completado" | "terminado" | "retirado" | "sustituido" | "liberado_cierre";
 
 export interface JornadaCola {
   fecha: string;

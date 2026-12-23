@@ -38,6 +38,7 @@ interface Fila {
 /** Datos que viajan al arrastrar: IDs pendientes o una línea del borrador. */
 export const ARRASTRE_IDS = "ids:";
 const ARRASTRE_LINEA = "linea:";
+const TERMINADO = "El área ya terminó con este ID: puedes conservarlo o quitarlo.";
 
 function filaDeTablero(l: LineaTablero): Fila {
   return {
@@ -262,7 +263,7 @@ export function ProgramaTrabajo({
                         {...soltarEn(bloque)}
                       >
                         <td className="prg-idcell">
-                          {editando && (
+                          {editando && !linea!.terminado && (
                             <span
                               className="prg-grip"
                               draggable
@@ -283,6 +284,7 @@ export function ProgramaTrabajo({
                           <b>{f.producto}</b>
                           {f.cliente && <>{f.cliente}<br /></>}
                           {[f.medida, f.material.toUpperCase()].filter(Boolean).join(" · ") || "—"}
+                          {linea?.terminado && <><br />Área terminada</>}
                           {!editando && f.fecha && <><br />Día: {diaCorto(f.fecha)}</>}
                         </td>
                         <td>
@@ -292,6 +294,8 @@ export function ProgramaTrabajo({
                               inputMode="decimal"
                               aria-label={`Kg plan del ID ${f.numero}`}
                               value={linea!.cantidad}
+                              disabled={linea!.terminado}
+                              title={linea!.terminado ? TERMINADO : undefined}
                               onChange={e => editar(f.key, { cantidad: e.target.value })}
                             />
                           ) : fmt(f.plan)}
@@ -326,6 +330,8 @@ export function ProgramaTrabajo({
                                 className="pid-select prg-input-sm"
                                 aria-label={`Máquina del ID ${f.numero}`}
                                 value={linea!.equipo}
+                                disabled={linea!.terminado}
+                                title={linea!.terminado ? TERMINADO : undefined}
                                 onChange={e => editar(f.key, { equipo: Number(e.target.value) })}
                               >
                                 {maquinas.map(m => <option key={m.id} value={m.id}>{m.codigo}</option>)}

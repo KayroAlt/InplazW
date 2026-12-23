@@ -48,7 +48,7 @@ const tablero = (c: CronogramaListado): Tablero => ({
   maquinas: [{
     equipo: maquinas[0],
     lineas: [{ ...pendiente(7, "OT-7", "100"), linea_id: 1, posicion: 1, fecha_programada: null, equipo: maquinas[0],
-      kg_plan: "100", kg_procesados: "40", kg_saldo: "60", avance_plan: 40, observaciones: "", fuera_de_cartera: false }],
+      kg_plan: "100", kg_procesados: "40", kg_saldo: "60", avance_plan: 40, observaciones: "", fuera_de_cartera: false, terminado: false }],
     totales: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false },
   }, { equipo: maquinas[1], lineas: [], totales: { ids: 0, kg_plan: "0", kg_procesados: "0", kg_saldo: "0", cumplimiento: null, monto_bs: "0", monto_parcial: false } }],
   totales: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false },
@@ -114,6 +114,23 @@ describe("ProgramacionPage", () => {
     const tabs = await screen.findAllByRole("button", { name: /Integral|Extrusión|Flexografía|Confección/ });
     expect(tabs.slice(0, 4).map(t => t.textContent?.trim())).toEqual(["Integral", "Extrusión", "Flexografía", "Confección"]);
     expect(await screen.findByText("Sin cronograma registrado")).toBeInTheDocument();
+  });
+
+  it("al reprogramar, un ID terminado se conserva sin poder cambiarlo", async () => {
+    const user = userEvent.setup();
+    const c = cronograma("publicado", "vigente");
+    const t = tablero(c);
+    t.maquinas[0].lineas[0].terminado = true;
+    api.listar.mockResolvedValue([c]);
+    api.tablero.mockResolvedValue(t);
+    renderPage();
+    const boton = await screen.findByRole("button", { name: "Reprogramar" });
+    await waitFor(() => expect(boton).toBeEnabled());
+    await user.click(boton);
+    expect(screen.getByLabelText("Kg plan del ID OT-7")).toBeDisabled();
+    expect(screen.getByLabelText("Máquina del ID OT-7")).toBeDisabled();
+    expect(screen.getByLabelText("Quitar OT-7")).toBeEnabled();
+    expect(screen.getByText(/Área terminada/)).toBeInTheDocument();
   });
 
   it("asigna IDs pendientes a una máquina y publica (crear + publicar)", async () => {
