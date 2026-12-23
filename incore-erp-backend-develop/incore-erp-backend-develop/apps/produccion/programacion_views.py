@@ -71,6 +71,11 @@ class CronogramaViewSet(viewsets.GenericViewSet):
     )
     permission_classes = [IsAuthenticated, ProgramacionPermission]
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        # Corte del lunes 07:00: lo cierra la primera consulta posterior, sin tareas programadas.
+        svc.cerrar_vencidos()
+
     # ------------------------------------------------------------------ CRUD
 
     def list(self, request):

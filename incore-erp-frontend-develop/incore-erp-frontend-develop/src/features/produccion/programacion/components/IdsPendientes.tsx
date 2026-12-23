@@ -45,7 +45,7 @@ export function IdsPendientes({
   }, [pendientes, busqueda]);
 
   const elegidos = pendientes.filter(p => seleccion.has(p.orden_produccion.id));
-  const kgElegidos = elegidos.reduce((s, p) => s + num(p.kg_libre ?? p.kg_saldo_area), 0);
+  const kgElegidos = elegidos.reduce((s, p) => s + num(p.arrastre?.kg_saldo ?? p.kg_libre ?? p.kg_saldo_area), 0);
   const toggle = (id: number) => {
     const n = new Set(seleccion);
     if (n.has(id)) n.delete(id);
@@ -124,6 +124,14 @@ export function IdsPendientes({
                   <td className="prg-prod">
                     <b>{p.producto?.nombre ?? "Producto"}</b>
                     {p.pedido?.cliente}<br />
+                    {p.arrastre && (
+                      <span
+                        className="prg-chip prg-chip-saldo"
+                        title={`Semana ${p.arrastre.semana_iso}: se programaron ${fmt(p.arrastre.kg_plan)} kg y se hicieron ${fmt(p.arrastre.kg_procesados)} kg`}
+                      >
+                        Ya estaba en el N° {p.arrastre.cronograma.numero} · {num(p.arrastre.kg_procesados) > 0 ? "faltan" : "sin empezar,"} {fmt(p.arrastre.kg_saldo)} kg
+                      </span>
+                    )}
                     {[p.producto?.medida, p.producto?.material?.toUpperCase()].filter(Boolean).join(" · ") || "—"}
                   </td>
                   <td className="saldo">

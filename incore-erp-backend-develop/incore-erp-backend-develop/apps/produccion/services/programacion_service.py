@@ -13,13 +13,18 @@ Reglas (acordadas a partir del prototipo INCORE V0.52):
 - Estados guardados: borrador, publicado, cerrado, cancelado. «Vigente»,
   «Publicado · futuro» y «Pendiente de cierre» se calculan con las fechas.
 - Reprogramar crea una versión nueva y guarda la anterior en PlanVersion.
-- El cierre es manual y solo después de terminar la semana.
+- La semana se cierra sola el lunes 07:00. No depende de un proceso programado:
+  la primera consulta a Programación después del corte cierra lo vencido con los
+  datos exactos del corte (`cerrar_vencidos`). Cerrar libera lo no producido y ese
+  saldo se sugiere en el cronograma siguiente (`saldos_por_arrastrar`).
+- Un borrador de una semana terminada ya no reserva kg.
 
 Los datos de pedidos, IDs, rutas, fases y kg vienen del read model de
 Pedidos e IDs (`obtener_cartera_pedidos_ids`) para no duplicar cálculos.
 """
 from __future__ import annotations
 
+import logging
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -50,6 +55,8 @@ from apps.produccion.services.pedidos_ids_service import (
     obtener_cartera_pedidos_ids,
 )
 from apps.recursos.models import AreaProduccion, Equipo
+
+logger = logging.getLogger(__name__)
 
 ZONA_OPERATIVA = ZoneInfo("America/La_Paz")
 HORA_CORTE = time(7, 0)
@@ -506,6 +513,8 @@ def reservado_en_otros(
             orden_produccion_id__in=ids,
         )
         .exclude(plan_produccion_id=excluir_plan_id)
+        # Vencida la semana, lo no producido vuelve a estar disponible.
+        .exclude(plan_produccion__fecha_fin__lt=jornada_operativa())
         .select_related("plan_produccion", "plan_produccion__area_produccion")
     )
     por_plan: dict[int, list[PlanDetalle]] = {}
@@ -672,13 +681,13 @@ def _cronograma_activo(area: AreaProduccion, lunes: date, excluir_id: int | None
 
 
 def liberar_habilitaciones(plan: PlanProduccion, causa: str, usuario=None, motivo: str = "",
-                           version: int | None = None) -> int:
+                           version: int | None = None, momento: datetime | None = None) -> int:
     """Libera las habilitaciones de jornada abiertas del cronograma (no borra historia)."""
     qs = HabilitacionJornada.objects.filter(plan_produccion=plan, liberado_en__isnull=True)
     if version is not None:
         qs = qs.filter(version=version)
     return qs.update(
-        liberado_en=timezone.now(),
+        liberado_en=momento or timezone.now(),
         liberado_por=usuario if getattr(usuario, "is_authenticated", False) else None,
         causa_liberacion=causa,
         motivo_liberacion=motivo[:255],
@@ -779,7 +788,7 @@ def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
     if plan.estado != PlanProduccion.Estado.PUBLICADO:
         raise ProgramacionError("Solo se reprograma un cronograma publicado y abierto.")
     if jornada_operativa(ahora) > plan.fecha_fin:
-        raise ProgramacionError("La semana ya terminó: cierra el cronograma y usa Siguiente ciclo.")
+        raise ProgramacionError("La semana ya terminó. Programa sus saldos en la semana siguiente.")
     motivo = (motivo or "").strip()
     if not motivo:
         raise ProgramacionError("Indica el motivo de la reprogramación.", "motivo")
@@ -810,19 +819,14 @@ def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
     return plan
 
 
-@transaction.atomic
-def cerrar(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> PlanProduccion:
-    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
-    if plan.estado != PlanProduccion.Estado.PUBLICADO:
-        raise ProgramacionError("Solo se cierra un cronograma publicado.")
-    hoy = jornada_operativa(ahora)
-    if hoy <= plan.fecha_fin:
-        raise ProgramacionError(
-            f"El cierre se habilita al terminar la semana: desde el {plan.fecha_fin + timedelta(days=1)} a las 07:00."
-        )
-    evaluacion = tablero(plan, ahora=ahora)
+def _cerrar(plan: PlanProduccion, usuario, cerrado_en: datetime, ahora: datetime | None,
+            indice: dict[int, ContextoId] | None = None) -> PlanProduccion:
+    """Congela la evaluación y libera los saldos. El plan ya debe estar bloqueado y vencido."""
+    autor = usuario if getattr(usuario, "is_authenticated", False) else None
+    evaluacion = tablero(plan, ahora=ahora, indice=indice)
     plan.evaluacion_cierre = {
         "cerrado_en": timezone.now().isoformat(),
+        "automatico": autor is None,
         "resumen": evaluacion["resumen"],
         "lineas": [
             {
@@ -837,12 +841,115 @@ def cerrar(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> Plan
             for l in maquina["lineas"]
         ],
     }
-    liberar_habilitaciones(plan, HabilitacionJornada.Causa.CIERRE, usuario, "Cierre semanal · saldo liberado")
+    liberar_habilitaciones(plan, HabilitacionJornada.Causa.CIERRE, autor, "Cierre semanal · saldo liberado",
+                           momento=cerrado_en)
     plan.estado = PlanProduccion.Estado.CERRADO
-    plan.cerrado_por = usuario if getattr(usuario, "is_authenticated", False) else None
-    plan.cerrado_en = timezone.now()
+    plan.cerrado_por = autor
+    plan.cerrado_en = cerrado_en
     plan.save(update_fields=["estado", "evaluacion_cierre", "cerrado_por", "cerrado_en", "updated_at"])
     return plan
+
+
+@transaction.atomic
+def cerrar(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> PlanProduccion:
+    """Cierre pedido por un usuario. Si el corte del lunes ya lo cerró, no hace nada."""
+    plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
+    if plan.estado == PlanProduccion.Estado.CERRADO:
+        return plan
+    if plan.estado != PlanProduccion.Estado.PUBLICADO:
+        raise ProgramacionError("Solo se cierra un cronograma publicado.")
+    if jornada_operativa(ahora) <= plan.fecha_fin:
+        raise ProgramacionError(
+            f"El cronograma se cierra solo al terminar la semana: el {plan.fecha_fin + timedelta(days=1)} a las 07:00."
+        )
+    return _cerrar(plan, usuario, timezone.now(), ahora)
+
+
+def cerrar_vencidos(ahora: datetime | None = None) -> list[int]:
+    """Cierra los cronogramas publicados cuya semana ya terminó (corte: lunes 07:00).
+
+    Lo procesado se cuenta hasta el corte, así que el resultado es el mismo aunque se
+    ejecute horas o días después. Devuelve los ids cerrados en esta llamada.
+    """
+    vencidos = list(
+        PlanProduccion.objects.filter(
+            estado=PlanProduccion.Estado.PUBLICADO, area_produccion__isnull=False,
+            fecha_inicio__isnull=False, fecha_fin__lt=jornada_operativa(ahora),
+        ).order_by("fecha_inicio", "id").values_list("id", flat=True)
+    )
+    cerrados: list[int] = []
+    indice = None
+    for plan_id in vencidos:
+        try:
+            with transaction.atomic():
+                plan = PlanProduccion.objects.select_for_update().get(pk=plan_id)
+                # Otra petición simultánea pudo cerrarlo mientras se esperaba el bloqueo.
+                if plan.estado != PlanProduccion.Estado.PUBLICADO:
+                    continue
+                if indice is None:
+                    indice = indice_cartera()
+                _, corte = ventana_semana(plan.fecha_inicio)
+                _cerrar(plan, None, corte, ahora, indice)
+            cerrados.append(plan_id)
+        except Exception:
+            # Un cronograma con datos dañados no debe dejar sin pantalla a los demás; se reintenta luego.
+            logger.exception("No se pudo cerrar el cronograma %s al terminar su semana.", plan_id)
+    return cerrados
+
+
+def saldos_por_arrastrar(
+    area: AreaProduccion,
+    orden_ids: Iterable[int],
+    indice: dict[int, ContextoId],
+    reservado: dict[int, Decimal],
+    antes_de: date | None = None,
+) -> dict[int, dict]:
+    """Lo que cada ID dejó sin terminar en su último cronograma cerrado del área.
+
+    Descuenta lo producido después del cierre y lo ya comprometido en otros cronogramas
+    abiertos, y nunca supera el saldo libre del ID.
+    """
+    ids = set(orden_ids)
+    planes = PlanProduccion.objects.filter(
+        area_produccion=area, estado=PlanProduccion.Estado.CERRADO, fecha_inicio__isnull=False,
+    )
+    if antes_de:
+        planes = planes.filter(fecha_inicio__lt=antes_de)
+    ultimo: dict[int, tuple[PlanProduccion, dict]] = {}
+    for plan in planes.order_by("-fecha_inicio", "-id"):
+        for l in (plan.evaluacion_cierre or {}).get("lineas", []):
+            if l["orden_produccion"] in ids:
+                ultimo.setdefault(l["orden_produccion"], (plan, l))
+        if len(ultimo) == len(ids):
+            break
+
+    por_plan: dict[int, tuple[PlanProduccion, list[dict]]] = {}
+    for plan, l in ultimo.values():
+        if (_dec(l.get("kg_saldo")) or CERO) > TOLERANCIA:
+            por_plan.setdefault(plan.id, (plan, []))[1].append(l)
+    saldos: dict[int, dict] = {}
+    for plan, lineas in por_plan.values():
+        _, corte = ventana_semana(plan.fecha_inicio)
+        ordenes = [l["orden_produccion"] for l in lineas]
+        ratios = {i: indice[i].ratio_kg if i in indice else None for i in ordenes}
+        despues = kg_procesados(ordenes, area.nombre, corte, timezone.now(), ratios)
+        for l in lineas:
+            orden_id = l["orden_produccion"]
+            comprometido = reservado.get(orden_id, CERO)
+            kg = _dec(l["kg_saldo"]) - despues.get(orden_id, CERO) - comprometido
+            saldo = indice[orden_id].saldo_area(area.nombre) if orden_id in indice else None
+            if saldo is not None:
+                kg = min(kg, saldo - comprometido)
+            if kg > TOLERANCIA:
+                saldos[orden_id] = {
+                    "cronograma": {"id": plan.id, "numero": plan.numero},
+                    "semana_iso": plan.fecha_inicio.isocalendar()[1],
+                    "equipo": l.get("equipo"),
+                    "kg_plan": l.get("kg_plan"),
+                    "kg_procesados": l.get("kg_procesados"),
+                    "kg_saldo": _q(kg),
+                }
+    return saldos
 
 
 @transaction.atomic
@@ -858,26 +965,29 @@ def siguiente_ciclo(plan: PlanProduccion, usuario, ahora: datetime | None = None
     lunes = plan.fecha_inicio + timedelta(days=7)
     if lunes + timedelta(days=6) < hoy:
         lunes, _ = semana_de(hoy)
+    existente = _cronograma_activo(plan.area_produccion, lunes)
+    if existente:
+        raise ProgramacionError(
+            f"Esa semana ya tiene el cronograma N° {existente.numero}: ábrelo y usa «Añadir saldos al programa»."
+        )
     indice = indice_cartera()
-    pendientes = [
-        l for l in (plan.evaluacion_cierre or {}).get("lineas", [])
-        if (_dec(l.get("kg_saldo")) or CERO) > 0
+    ids = [
+        l["orden_produccion"] for l in (plan.evaluacion_cierre or {}).get("lineas", [])
+        if l["orden_produccion"] in indice
+        and not indice[l["orden_produccion"]].cerrado
+        and indice[l["orden_produccion"]].en_ruta(plan.area_produccion.nombre)
     ]
-    reservado = reservado_en_otros(plan.area_produccion, [l["orden_produccion"] for l in pendientes], indice)
+    reservado = reservado_en_otros(plan.area_produccion, ids, indice)
+    saldos = saldos_por_arrastrar(plan.area_produccion, ids, indice, reservado, antes_de=lunes)
+    maquinas = set(maquinas_del_area(plan.area_produccion).values_list("id", flat=True))
     lineas = []
-    for l in pendientes:
-        ctx = indice.get(l["orden_produccion"])
-        if ctx is None or ctx.cerrado or not ctx.en_ruta(plan.area_produccion.nombre) or not l.get("equipo"):
-            continue
-        saldo = ctx.saldo_area(plan.area_produccion.nombre)
-        cantidad = _dec(l["kg_saldo"]) or CERO
-        if saldo is not None:
-            cantidad = min(cantidad, max(saldo - reservado.get(ctx.orden_id, CERO), CERO))
-        if cantidad > 0:
+    for orden_id in ids:
+        saldo = saldos.get(orden_id)
+        if saldo and saldo["equipo"] in maquinas:
             lineas.append({
-                "orden_produccion": ctx.orden_id,
-                "equipo": l["equipo"],
-                "cantidad_programada": cantidad,
+                "orden_produccion": orden_id,
+                "equipo": saldo["equipo"],
+                "cantidad_programada": saldo["kg_saldo"],
                 "posicion": len(lineas) + 1,
             })
     return crear_borrador(
@@ -917,6 +1027,7 @@ def cronograma_json(plan: PlanProduccion, ahora: datetime | None = None) -> dict
         "publicado_en": plan.publicado_en.isoformat() if plan.publicado_en else None,
         "cerrado_por": usuario(plan.cerrado_por),
         "cerrado_en": plan.cerrado_en.isoformat() if plan.cerrado_en else None,
+        "cierre_automatico": bool((plan.evaluacion_cierre or {}).get("automatico")),
         "puede_cerrar": visual == "pendiente_cierre",
         "puede_reprogramar": visual in {"vigente", "publicado_futuro"},
         "puede_editar": plan.estado == PlanProduccion.Estado.BORRADOR,
@@ -1036,12 +1147,15 @@ def tablero_integral(fecha: date, ahora: datetime | None = None, incluir_borrado
 
 
 def pendientes(area: AreaProduccion, plan: PlanProduccion | None = None, busqueda: str = "") -> list[dict]:
-    """Cola de IDs del área con saldo, ordenados por fecha de entrega."""
+    """IDs del área con saldo: primero los que quedaron sin terminar en un cronograma anterior,
+    y dentro de cada grupo por fecha de entrega."""
     indice = indice_cartera()
     en_plan = set(plan.detalles.values_list("orden_produccion_id", flat=True)) if plan else set()
     candidatos = [c for c in indice.values() if not c.cerrado and c.en_ruta(area.nombre)]
     reservado = reservado_en_otros(area, [c.orden_id for c in candidatos], indice,
                                    excluir_plan_id=plan.pk if plan else None)
+    arrastre = saldos_por_arrastrar(area, [c.orden_id for c in candidatos], indice, reservado,
+                                    antes_de=plan.fecha_inicio if plan else None)
     q = normalizar(busqueda)
     filas = []
     for c in candidatos:
@@ -1062,8 +1176,9 @@ def pendientes(area: AreaProduccion, plan: PlanProduccion | None = None, busqued
             "kg_reservado_otros": _q(reservado.get(c.orden_id, CERO)),
             "kg_libre": _q(libre),
             "en_cronograma": c.orden_id in en_plan,
+            "arrastre": arrastre.get(c.orden_id),
         })
-    filas.sort(key=lambda f: (f["pedido"]["fecha_entrega"] or "9999", f["orden_produccion"]["numero"]))
+    filas.sort(key=lambda f: (f["arrastre"] is None, f["pedido"]["fecha_entrega"] or "9999", f["orden_produccion"]["numero"]))
     return filas
 
 
@@ -1279,6 +1394,11 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
         })
     salida.sort(key=lambda x: ((x["equipo"] or {}).get("codigo") or "zz", x["orden_produccion"]["numero"] or ""))
 
+    siguiente = plan.siguientes.exclude(estado=PlanProduccion.Estado.CANCELADO).first()
+    if siguiente is None and plan.area_produccion_id and plan.fecha_inicio:
+        # La semana siguiente pudo crearse desde el calendario, sin «Siguiente ciclo».
+        siguiente = _cronograma_activo(plan.area_produccion, plan.fecha_inicio + timedelta(days=7))
+
     inicial = sum((_dec(x["kg_inicial"]) for x in salida), CERO)
     final = sum((_dec(x["kg_final"]) for x in salida), CERO)
     hecho_total = sum((_dec(x["kg_procesados"]) for x in salida), CERO)
@@ -1298,7 +1418,6 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
         "cierre": {
             "cerrado_en": plan.cerrado_en.isoformat() if plan.cerrado_en else None,
             "cerrado_por": (plan.cerrado_por.get_full_name() or plan.cerrado_por.username) if plan.cerrado_por else None,
-            "siguiente": next(({"id": p.id, "numero": p.numero} for p in
-                               plan.siguientes.exclude(estado=PlanProduccion.Estado.CANCELADO)), None),
+            "siguiente": {"id": siguiente.id, "numero": siguiente.numero} if siguiente else None,
         },
     }

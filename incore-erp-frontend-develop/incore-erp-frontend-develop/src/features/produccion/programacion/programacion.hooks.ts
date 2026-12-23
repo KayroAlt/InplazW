@@ -137,7 +137,6 @@ export function useAccionesProgramacion() {
       ...opciones,
     }),
     eliminar: useMutation({ mutationFn: (id: number) => programacionApi.eliminar(id), ...opciones }),
-    cerrar: useMutation({ mutationFn: (id: number) => programacionApi.cerrar(id), ...opciones }),
     siguienteCiclo: useMutation({ mutationFn: (id: number) => programacionApi.siguienteCiclo(id), ...opciones }),
   };
 }

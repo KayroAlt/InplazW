@@ -766,6 +766,22 @@
   color: var(--pid-badge-pend);
 }
 
+.prg-banner-saldos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.prg-chip-saldo {
+  display: inline-block;
+  margin-top: 2px;
+  background: var(--pid-badge-open-bg);
+  color: var(--pid-badge-open);
+  white-space: normal;
+}
+
 /* ------------------------------------------------------ Responsive */
 
 @media (max-width: 1200px) {
