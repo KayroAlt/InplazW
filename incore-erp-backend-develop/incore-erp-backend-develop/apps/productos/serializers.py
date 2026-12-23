@@ -46,11 +46,17 @@ class PresentacionProductoSerializer(serializers.ModelSerializer):
         ]
 
 
+class ImportarProductosSerializer(serializers.Serializer):
+    archivo = serializers.FileField()
+    simular = serializers.BooleanField(default=False)
+
+
 class ProductoSerializer(serializers.ModelSerializer):
+    subcategoria_nombre = serializers.CharField(source="subcategoria.nombre", read_only=True, default=None)
     versiones = serializers.SerializerMethodField()
 
     def get_versiones(self, obj):
-        versiones = obj.versiones.all().order_by("-numero_version")
+        versiones = sorted(obj.versiones.all(), key=lambda v: -v.numero_version)
         resultado = []
         for version in versiones:
             data = dict(ProductoVersionSerializer(version, context=self.context).data)
@@ -130,6 +136,7 @@ class ProductoSerializer(serializers.ModelSerializer):
             "id",
             "categoria",
             "subcategoria",
+            "subcategoria_nombre",
             "codigo",
             "nombre",
             "descripcion",

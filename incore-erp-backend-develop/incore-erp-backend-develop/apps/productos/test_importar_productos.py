@@ -1,0 +1,195 @@
+from decimal import Decimal
+from io import BytesIO
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from openpyxl import Workbook, load_workbook
+from rest_framework.test import APITestCase
+
+from apps.cotizador.models import MaterialCotizador, TarifaImpresion
+from apps.productos.models import Producto, ProductoCategoria
+from apps.productos.services.precio_service import Precios
+
+URL = "/api/v1/productos/productos/"
+BOLSA = {
+    "CODIGO": 1234, "DETALLE": "BLS. PEAD 30x40x20 - BLANCO (Fajo de 50 unidades)", "CATEGORIA": "BOLSAS ALTA",
+    "SUBCATEGORIA": "TIPO CAMISETA", "UNIDAD MEDIDA": "BOLSA", "COLOR": "BLANCO", "MATERIAL": "PEAD",
+    "ANCHO (DOBLADO)": "20 cm", "ANCHO (DESDOBLADO)": "30 cm", "LARGO (DESDOBLADO)": "40 cm", "ESPESOR": "20 Micras",
+    "TIPO SELLO": "Fondo con pestaña", "DESCRIPCION FUELLE": "5 cm a cada lado", "DESCRIPCION DE TROQUEL": "Tipo camiseta.",
+    "PRECIO": 999,
+}
+BOBINA = {
+    "CODIGO": 654321, "DETALLE": "BOB. PEBD 100x70x50 - NEGRO", "CATEGORIA": "ROLLOS BAJA", "UNIDAD MEDIDA": "ROLLO",
+    "COLOR": "NEGRO", "MATERIAL": "PEBD", "ANCHO (DESDOBLADO)": "100 cm", "LARGO (DESDOBLADO)": "50 Metros", "ESPESOR": "70 Micras",
+}
+
+
+def excel(*filas):
+    libro = Workbook()
+    columnas = list(dict.fromkeys(c for f in filas for c in f))
+    libro.active.append(columnas)
+    for fila in filas:
+        libro.active.append([fila.get(c) for c in columnas])
+    salida = BytesIO()
+    libro.save(salida)
+    return SimpleUploadedFile("productos.xlsx", salida.getvalue())
+
+
+class Base(APITestCase):
+    def setUp(self):
+        self.client.force_authenticate(get_user_model().objects.create_superuser(username="admin", password="x", email="a@a.bo"))
+
+    def importar(self, *filas, simular=False):
+        return self.client.post(f"{URL}importar/", {"archivo": excel(*filas), "simular": simular}, format="multipart")
+
+    def version(self, codigo):
+        return Producto.objects.get(codigo=codigo).versiones.order_by("-numero_version").first()
+
+
+class CostoPorColorTests(APITestCase):
+    def nombre(self, material, color):
+        fila = Precios().fila_costo(material, color)
+        return fila.nombre if fila else None
+
+    def test_regla_de_baja_y_alta(self):
+        casos = {
+            ("PEBD", "BLANCO"): "Blanco", ("PEAD", "Blanco"): "Alta", ("PEAD", "NEGRO"): "Negro alta",
+            ("PP", "Cristal"): "PP", ("BOPP", "Blanco"): "BOPP", ("PEBD", "verde lechuga"): "Verde lechuga",
+            ("PEBD", "Fuxia"): None, ("PEBD", "Cristal repro"): None, ("PEBD", ""): None, ("OTRO", "Cristal"): None,
+            ("PEBD", "Alta"): None,
+        }
+        for (material, color), esperado in casos.items():
+            with self.subTest(material=material, color=color):
+                self.assertEqual(self.nombre(material, color), esperado)
+
+    def test_una_fila_nueva_de_alta_gana_a_la_general(self):
+        MaterialCotizador.objects.create(nombre="Blanco alta", categoria="COLOR", tipo_material="PEAD", costo_por_kg=30)
+        self.assertEqual(self.nombre("PEAD", "Blanco"), "Blanco alta")
+
+
+class ImportarProductosTests(Base):
+    def test_simular_no_guarda(self):
+        r = self.importar(BOLSA, BOBINA, simular=True)
+        self.assertEqual((r.status_code, r.data["nuevo"], r.data["simulado"]), (200, 2, True))
+        self.assertFalse(Producto.objects.exists())
+        self.assertFalse(ProductoCategoria.objects.exists())
+
+    def test_crea_bolsa_y_bobina(self):
+        r = self.importar(BOLSA, BOBINA)
+        self.assertEqual((r.data["nuevo"], r.data["error"], r.data["detalle"]), (2, 0, []))
+        version = self.version("1234")
+        bolsa = version.especificacion_bolsa
+        self.assertEqual((version.color_bolsa, version.material_cotizador.nombre, version.micraje), ("Blanco", "Alta", 20))
+        self.assertEqual((bolsa.fuelle_izquierdo, bolsa.fuelle_derecho, bolsa.ancho_doblado), (5, 5, 20))
+        self.assertEqual((bolsa.tipo_troquel, bolsa.tipo_sello, bolsa.pestana), ("camiseta", "fondo", "inferior"))
+        self.assertEqual(version.producto.presentacion.unidades_por_fajo, 50)
+        self.assertEqual(self.version("654321").especificacion_bobina.longitud, 50)
+
+    def test_reimportar_no_repite_versiones_ni_cambia_fuelle_troquel_y_pestana(self):
+        self.importar(BOLSA)
+        self.assertEqual(self.importar(BOLSA).data["sin_cambios"], 1)
+        r = self.importar({**BOLSA, "COLOR": "NEGRO", "DESCRIPCION FUELLE": "3 cm a cada lado", "DESCRIPCION DE TROQUEL": "Tipo boutique",
+                           "TIPO SELLO": "Lateral"})
+        self.assertEqual(r.data["actualizado"], 1)
+        version = self.version("1234")
+        bolsa = version.especificacion_bolsa
+        self.assertEqual((version.numero_version, version.material_cotizador.nombre), (2, "Negro alta"))
+        self.assertEqual((bolsa.fuelle_izquierdo, bolsa.tipo_troquel, bolsa.pestana, bolsa.tipo_sello), (5, "camiseta", "inferior", "lateral"))
+        self.assertEqual(version.producto.versiones.filter(estado="activa").count(), 1)
+
+    def test_celda_vacia_no_borra_lo_completado(self):
+        impresa = {**BOLSA, "TIPO IMPRESION": "Dimensionada", "DISEÑO DE IMPRESION": "LOGO; ROJO"}
+        self.importar(impresa)
+        version = self.version("1234")
+        version.colores_cara_a = 2
+        version.save()
+        r = self.importar({**impresa, "COLOR": None})
+        self.assertEqual(r.data["sin_cambios"], 1)
+        version = self.version("1234")
+        self.assertEqual((version.colores_cara_a, version.color_bolsa, version.color_impresion), (2, "Blanco", ["ROJO"]))
+
+    def test_homologado_no_se_modifica(self):
+        self.importar(BOLSA)
+        Producto.objects.update(estado_homologacion=Producto.EstadoHomologacion.HOMOLOGADO)
+        self.assertEqual(self.importar({**BOLSA, "COLOR": "NEGRO"}).data["omitido"], 1)
+        self.assertEqual(self.version("1234").color_bolsa, "Blanco")
+
+    def test_codigo_con_ceros_es_el_mismo(self):
+        self.importar({**BOLSA, "CODIGO": "001234"})
+        self.assertEqual(self.importar(BOLSA).data["sin_cambios"], 1)
+
+    def test_filas_con_error_se_informan_y_no_se_importan(self):
+        r = self.importar(
+            BOLSA, BOLSA,
+            {**BOLSA, "CODIGO": 1, "DETALLE": 'BOLSA 18"X21"X1.4MM'},
+            {**BOLSA, "CODIGO": 2, "DETALLE": "BOLSA SIN MEDIDAS", "ANCHO (DESDOBLADO)": None},
+            {**BOLSA, "CODIGO": 3, "ESPESOR": "35 cm"},
+            {**BOLSA, "CODIGO": 4, "DESCRIPCION FUELLE": "20 cm a cada lado"},
+        )
+        self.assertEqual((r.data["nuevo"], r.data["error"]), (1, 5))
+        self.assertEqual({d["codigo"] for d in r.data["detalle"]}, {"1234", "1", "2", "3", "4"})
+
+    def test_completa_desde_el_nombre_y_avisa(self):
+        self.importar({**BOLSA, "ANCHO (DESDOBLADO)": None, "LARGO (DESDOBLADO)": None, "ESPESOR": "20 cm", "MATERIAL": None,
+                       "ANCHO (DOBLADO)": None, "DESCRIPCION FUELLE": None})
+        version = self.version("1234")
+        bolsa = version.especificacion_bolsa
+        self.assertEqual((version.material, bolsa.ancho_desdoblado, bolsa.largo_desdoblado, version.micraje), ("PEAD", 30, 40, 20))
+
+    def test_archivo_que_no_es_excel(self):
+        r = self.client.post(f"{URL}importar/", {"archivo": SimpleUploadedFile("a.xlsx", b"no")}, format="multipart")
+        self.assertEqual(r.status_code, 400)
+
+    def test_los_ejemplos_de_la_plantilla_se_importan(self):
+        r = self.client.get(f"{URL}plantilla/")
+        libro = load_workbook(BytesIO(r.content))
+        libro.remove(libro["Productos"])
+        salida = BytesIO()
+        libro.save(salida)
+        r = self.client.post(f"{URL}importar/", {"archivo": SimpleUploadedFile("p.xlsx", salida.getvalue())}, format="multipart")
+        self.assertEqual((r.data["nuevo"], r.data["detalle"]), (2, []))
+
+
+class PrecioTests(Base):
+    def precio(self, codigo):
+        producto = Producto.objects.get(codigo=codigo)
+        return self.client.get(f"{URL}precios/", {"ids": producto.id}).data[str(producto.id)]
+
+    def test_precio_sale_del_color(self):
+        self.importar({**BOLSA, "MATERIAL": "PEBD", "CATEGORIA": "BOLSAS BAJA"})
+        precio = self.precio("1234")
+        final = next(p for p in precio["precios"] if p["margen"] == "Cliente final")
+        # (26,49 + 6,15 + 1,39) × 1,25 = 42,54 Bs/kg; 30 × 40 × 20 × 1,84 / 10⁷ = 0,004416 kg.
+        self.assertEqual((precio["estado"], precio["costo_nombre"], final["por_kg"]), ("calculado", "Blanco", "42.54"))
+        self.assertEqual((final["por_unidad"], final["por_fajo"]), ("0.1878", "9.39"))
+
+    def test_impresion_suma_la_tarifa_o_queda_pendiente(self):
+        self.importar({**BOLSA, "COLORES DE IMPRESIÓN": 1, "TIPO IMPRESION": "Corrido"})
+        self.assertEqual(self.precio("1234")["estado"], "pendiente")
+        TarifaImpresion.objects.filter(nombre="1 a 2 colores").update(categoria_colores="1")
+        # (24,43 + 2,15 + 6,15 + 1,39) × 1,25
+        self.assertEqual(self.precio("1234")["precios"][-1]["por_kg"], "42.65")
+
+    def test_color_sin_costo_queda_pendiente_hasta_agregarlo(self):
+        self.importar({**BOBINA, "COLOR": "FUXIA"})
+        self.assertEqual(self.precio("654321")["estado"], "pendiente")
+        MaterialCotizador.objects.create(nombre="Fuxia", categoria="COLOR", tipo_material="PEBD", costo_por_kg=Decimal("30"))
+        self.assertEqual(self.precio("654321")["costo_nombre"], "Fuxia")
+
+    def test_crear_desde_productos_enlaza_el_color(self):
+        categoria = ProductoCategoria.objects.create(nombre="Bolsas")
+        r = self.client.post(f"{URL}crear-comercial/", {
+            "producto": {"categoria": categoria.id, "nombre": "BLS", "unidad_medida": "unidad"},
+            "version": {"material": "PEAD", "capas": "monocapa", "color_bolsa": "Blanco", "micraje": "20", "impresion": False},
+            "especificacion_bolsa": {"ancho_doblado": 30, "ancho_desdoblado": 30, "largo_doblado": 40, "largo_desdoblado": 40, "fuelle": False},
+        }, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Precios()._por_id[r.data["versiones"][0]["material_cotizador"]].nombre, "Alta")
+
+    def test_listado_no_consulta_por_producto(self):
+        self.importar(BOLSA)
+        with self.assertNumQueries(2):
+            self.client.get(URL)
+        self.importar(*({**BOLSA, "CODIGO": 2000 + i} for i in range(5)))
+        with self.assertNumQueries(2):
+            self.assertEqual(len(self.client.get(URL).data), 6)

@@ -138,6 +138,7 @@ export interface Producto {
   id: number;
   categoria: number;
   subcategoria: number | null;
+  subcategoria_nombre: string | null;
   codigo: string;
   nombre: string;
   descripcion: string;
@@ -157,6 +158,44 @@ export interface Producto {
 /** Respuesta real de crear-comercial: ficha de producto con sus versiones técnicas. */
 export interface ProductoComercialCreado extends Producto {
   versiones: Array<{ id: number; numero_version: number }>;
+}
+
+export interface PrecioProducto {
+  estado: "calculado" | "pendiente";
+  /** Por qué está pendiente o por qué no hay precio por unidad. */
+  motivo: string;
+  costo_nombre: string | null;
+  costo_kg: string | null;
+  unidad: "bolsa" | "rollo" | "kg" | null;
+  unidades_por_fajo: number;
+  precios: Array<{
+    margen: string;
+    porcentaje: string;
+    por_kg: string;
+    por_unidad: string | null;
+    por_fajo: string | null;
+  }>;
+}
+
+export interface CostoColor {
+  nombre: string | null;
+  costo_kg: string | null;
+}
+
+export interface ResultadoImportacionProductos {
+  simulado: boolean;
+  total: number;
+  nuevo: number;
+  actualizado: number;
+  sin_cambios: number;
+  omitido: number;
+  error: number;
+  detalle: Array<{
+    codigo: string;
+    nombre: string;
+    estado: "nuevo" | "actualizado" | "sin_cambios" | "omitido" | "error";
+    mensajes: string[];
+  }>;
 }
 
 export interface ProductoCatalogo {

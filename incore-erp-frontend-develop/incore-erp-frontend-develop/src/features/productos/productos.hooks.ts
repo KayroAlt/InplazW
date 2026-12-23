@@ -39,6 +39,11 @@ export const productosQueryKeys = {
     [...productosQueryKeys.all, "version", id] as const,
 
   lista: () => [...productosQueryKeys.all, "lista"] as const,
+
+  precios: (ids: number[]) => [...productosQueryKeys.all, "precios", ids] as const,
+
+  costoColor: (material: string, color: string) =>
+    [...productosQueryKeys.all, "costo-color", material, color] as const,
 };
 
 // ============================================================
@@ -87,6 +92,39 @@ export function useProductos() {
   return useQuery({
     queryKey: productosQueryKeys.lista(),
     queryFn: () => productosApi.list(),
+  });
+}
+
+// ============================================================
+// PRECIO CALCULADO E IMPORTACIÓN
+// ============================================================
+
+// El precio sale del Cotizador, que se edita en otra pantalla: se consulta siempre de nuevo.
+export function usePrecios(ids: number[]) {
+  return useQuery({
+    queryKey: productosQueryKeys.precios(ids),
+    queryFn: () => productosApi.precios(ids),
+    enabled: ids.length > 0,
+    staleTime: 0,
+  });
+}
+
+export function useCostoColor(material: string, color: string) {
+  return useQuery({
+    queryKey: productosQueryKeys.costoColor(material, color),
+    queryFn: () => productosApi.costoColor(material, color),
+    enabled: Boolean(material && color),
+    staleTime: 0,
+  });
+}
+
+export function useImportarProductos() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ archivo, simular }: { archivo: File; simular: boolean }) => productosApi.importar(archivo, simular),
+    onSuccess: resultado => {
+      if (!resultado.simulado) void queryClient.invalidateQueries({ queryKey: productosQueryKeys.all });
+    },
   });
 }
 

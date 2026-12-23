@@ -9,6 +9,7 @@ import type { ProductoComercialCreate } from "./productos.types";
 import { api } from "@/api/api.config";
 import { useMaterialesCotizador } from "@/features/cotizador/cotizador.hooks";
 import type { MaterialCotizador } from "@/features/cotizador/cotizador.types";
+import ColorProductoField from "./ColorProductoField";
 import MaterialCotizadorModal from "@/features/cotizador/components/MaterialCotizadorModal";
 const steps = [
   "Aplicación",
@@ -141,6 +142,8 @@ const troqueles = [
   { value: "adhesiva", label: "Cinta adhesiva" },
   { value: "cierre_facil", label: "Cinta cierre fácil" },
   { value: "sello_doble_fondo", label: "Sello doble fondo" },
+  { value: "sobre", label: "Sobre" },
+  { value: "manga", label: "Manga" },
 ];
 const opcionesModalidadFuelle = [
   { value: "ninguno", label: "Sin fuelle", description: "No aplica" },
@@ -1439,6 +1442,9 @@ export default function ProductoComercialWizardModal({
       if (modo === "solicitud_comercial" && !materialCotizadorSeleccionado) {
         return "Selecciona un color o material activo del catálogo del Cotizador.";
       }
+      if (modo === "catalogo" && !form.color.trim()) {
+        return "Selecciona el color del producto: de él sale el precio.";
+      }
       if (!form.material || !form.layers) {
         return "Selecciona el material y el número de capas.";
       }
@@ -1708,7 +1714,7 @@ export default function ProductoComercialWizardModal({
               required: true,
             })}
 
-            {field("Color", "color")}
+            <ColorProductoField material={form.material} color={form.color} onChange={color => set("color", color)} />
           </>
         )}
 
