@@ -512,7 +512,6 @@ export default function ProductosPage() {
                   <th className="px-3 py-3">Precio</th>
                   <th className="px-3 py-3">Unidad única</th>
                   <th className="px-3 py-3">Estado</th>
-                  <th className="px-3 py-3">Mercado</th>
                   <th className="px-3 py-3 text-right">Acción</th>
                 </tr>
               </thead>
@@ -568,10 +567,6 @@ export default function ProductosPage() {
                         <Badge variant={p.estado ? "success" : "destructive"}>
                           {p.estado ? "Activo" : "Inactivo"}
                         </Badge>
-                      </td>
-
-                      <td className="px-3 py-4 text-xs text-slate-600">
-                        <span className="text-slate-400">No definido</span>
                       </td>
 
                       <td className="px-3 py-4">
