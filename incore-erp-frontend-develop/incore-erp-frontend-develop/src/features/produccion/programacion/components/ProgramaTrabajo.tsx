@@ -13,6 +13,7 @@ import {
   type LineaBorrador,
 } from "../programacion.model";
 import type { GrupoMaquina, LineaTablero, Maquina } from "../programacion.types";
+import { Rechazado } from "./Rechazado";
 
 /** Fila normalizada para mostrar (sale del tablero o del borrador en edición). */
 interface Fila {
@@ -27,6 +28,7 @@ interface Fila {
   fecha: string | null;
   plan: number;
   proc: number;
+  conforme: number;
   saldo: number;
   avancePlan: number | null;
   avanceId: number | null;
@@ -54,6 +56,7 @@ function filaDeTablero(l: LineaTablero): Fila {
     fecha: l.fecha_programada,
     plan: num(l.kg_plan),
     proc: num(l.kg_procesados),
+    conforme: num(l.kg_conformes),
     saldo: num(l.kg_saldo),
     avancePlan: l.avance_plan,
     avanceId: l.avance_id,
@@ -75,8 +78,9 @@ function filaDeBorrador(l: LineaBorrador): Fila {
     fecha: l.fecha,
     plan,
     proc: l.procesado,
-    saldo: Math.max(plan - l.procesado, 0),
-    avancePlan: plan > 0 ? Math.min(100, (Math.min(l.procesado, plan) / plan) * 100) : null,
+    conforme: l.conforme,
+    saldo: Math.max(plan - l.conforme, 0),
+    avancePlan: plan > 0 ? Math.min(100, (Math.min(l.conforme, plan) / plan) * 100) : null,
     avanceId: l.info.avance_id,
     importe: l.info.importe_bs === null ? null : num(l.info.importe_bs),
   };
@@ -84,13 +88,13 @@ function filaDeBorrador(l: LineaBorrador): Fila {
 
 function totales(filas: Fila[]) {
   const plan = filas.reduce((s, f) => s + f.plan, 0);
-  const procPlan = filas.reduce((s, f) => s + Math.min(f.proc, f.plan), 0);
+  const conformePlan = filas.reduce((s, f) => s + Math.min(f.conforme, f.plan), 0);
   return {
     ids: new Set(filas.map(f => f.numero)).size,
     plan,
     proc: filas.reduce((s, f) => s + f.proc, 0),
     saldo: filas.reduce((s, f) => s + f.saldo, 0),
-    cumplimiento: plan > 0 ? (procPlan / plan) * 100 : null,
+    cumplimiento: plan > 0 ? (conformePlan / plan) * 100 : null,
     monto: filas.reduce((s, f) => s + (f.importe ?? 0), 0),
   };
 }
@@ -300,7 +304,7 @@ export function ProgramaTrabajo({
                             />
                           ) : fmt(f.plan)}
                         </td>
-                        <td className={f.plan > 0 && f.proc >= f.plan ? "prg-good" : ""}>{fmt(f.proc)}</td>
+                        <td className={f.plan > 0 && f.conforme >= f.plan ? "prg-good" : ""}>{fmt(f.proc)}<Rechazado kg={f.proc - f.conforme} /></td>
                         <td>{fmt(f.saldo)}</td>
                         <td className="prg-av">
                           {conAvance && f.origen ? (

@@ -7,8 +7,9 @@ Reglas (tomadas del prototipo INCORE V0.52, «Cola de trabajo»):
   habilita kg de los IDs del cronograma en su máquina.
 - Solo se habilita en un cronograma publicado y abierto, en jornadas de su
   semana y desde la jornada actual (no se habilita hacia atrás).
-- Lo habilitable de un ID = kg del plan − kg procesados en la semana − saldo
-  abierto ya habilitado en la versión vigente.
+- Lo habilitable de un ID = kg del plan − kg conformes en la semana − saldo
+  abierto ya habilitado en la versión vigente. Lo que Calidad rechaza se puede
+  volver a habilitar.
 - Lo hecho de cada habilitación se calcula con los resultados de producción del
   ID en el área, desde el inicio de su jornada (y no antes de que se creara),
   asignándolos a la habilitación más antigua con saldo (así funciona el arrastre).
@@ -47,10 +48,10 @@ from apps.produccion.services.programacion_service import (
     ZONA_OPERATIVA,
     ContextoId,
     ProgramacionError,
+    _avance_por_linea,
     _dec,
     _equipo_json,
     _kg_resultado,
-    _procesado_por_linea,
     _q,
     coincide_area,
     cronograma_json,
@@ -237,16 +238,17 @@ class Candidato:
     ctx: ContextoId | None
     kg_plan: Decimal
     kg_procesados: Decimal
+    kg_conformes: Decimal
     kg_en_cola: Decimal
 
     @property
     def saldo(self) -> Decimal:
-        return max(self.kg_plan - self.kg_procesados - self.kg_en_cola, CERO)
+        return max(self.kg_plan - self.kg_conformes - self.kg_en_cola, CERO)
 
 
 def _candidatos(plan: PlanProduccion, indice, habilitaciones, hechos) -> list[Candidato]:
     lineas = list(plan.detalles.select_related("orden_produccion", "equipo").order_by("posicion", "id"))
-    procesado = _procesado_por_linea(plan, lineas, indice)
+    procesado, conforme = _avance_por_linea(plan, lineas, indice)
     terminados = ids_terminados(plan, {l.orden_produccion_id for l in lineas}, indice)
     en_cola: dict[int, Decimal] = {}
     for h in habilitaciones:
@@ -260,6 +262,7 @@ def _candidatos(plan: PlanProduccion, indice, habilitaciones, hechos) -> list[Ca
             ctx=indice.get(l.orden_produccion_id),
             kg_plan=l.cantidad_programada,
             kg_procesados=procesado.get(l.orden_produccion_id, CERO),
+            kg_conformes=conforme.get(l.orden_produccion_id, CERO),
             kg_en_cola=en_cola.get(l.orden_produccion_id, CERO),
         )
         for l in lineas
@@ -401,6 +404,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
                 **_info_id(c.ctx, linea=c.linea),
                 "kg_plan": _q(c.kg_plan),
                 "kg_procesados": _q(c.kg_procesados),
+                "kg_no_conformes": _q(c.kg_procesados - c.kg_conformes),
                 "kg_en_cola": _q(c.kg_en_cola),
                 "kg_habilitable": _q(c.saldo),
             })

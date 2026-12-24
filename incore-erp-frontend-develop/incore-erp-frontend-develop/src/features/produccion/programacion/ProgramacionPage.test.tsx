@@ -43,15 +43,15 @@ const cronograma = (estado: CronogramaListado["estado"], visual: CronogramaLista
 });
 const tablero = (c: CronogramaListado): Tablero => ({
   cronograma: c,
-  resumen: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false,
+  resumen: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_conformes: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false,
     ids_pendientes_area: 2, kg_objetivo_cartera: "300", kg_pendientes_area: "260", kg_libres: "160" },
   maquinas: [{
     equipo: maquinas[0],
     lineas: [{ ...pendiente(7, "OT-7", "100"), linea_id: 1, posicion: 1, fecha_programada: null, equipo: maquinas[0],
-      kg_plan: "100", kg_procesados: "40", kg_saldo: "60", avance_plan: 40, observaciones: "", fuera_de_cartera: false, terminado: false }],
-    totales: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false },
-  }, { equipo: maquinas[1], lineas: [], totales: { ids: 0, kg_plan: "0", kg_procesados: "0", kg_saldo: "0", cumplimiento: null, monto_bs: "0", monto_parcial: false } }],
-  totales: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false },
+      kg_plan: "100", kg_procesados: "40", kg_conformes: "40", kg_saldo: "60", avance_plan: 40, observaciones: "", fuera_de_cartera: false, terminado: false }],
+    totales: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_conformes: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false },
+  }, { equipo: maquinas[1], lineas: [], totales: { ids: 0, kg_plan: "0", kg_procesados: "0", kg_conformes: "0", kg_saldo: "0", cumplimiento: null, monto_bs: "0", monto_parcial: false } }],
+  totales: { ids: 1, kg_plan: "100", kg_procesados: "40", kg_conformes: "40", kg_saldo: "60", cumplimiento: 40, monto_bs: "1000", monto_parcial: false },
 });
 
 const fases = [
@@ -69,7 +69,7 @@ const documentoDe = (c: CronogramaListado): DocumentoCronograma => ({
     lineas: [{ posicion: 1, fecha_programada: null, orden_produccion: { id: 7, numero: "OT-7", estado: "aprobada_jefe" },
       pedido: { id: 1, numero: "PED-1", cliente: "Cliente Andino", fecha_entrega: null },
       producto: { detalle_id: 1, nombre: "Producto OT-7", medida: "40×60", material: "BD", unidad: "kg" },
-      kg_plan: "100.00", kg_procesados: "40.00", kg_saldo: "60.00" }],
+      kg_plan: "100.00", kg_procesados: "40.00", kg_no_conformes: "0.00", kg_saldo: "60.00" }],
     totales: { kg_plan: "100.00", kg_procesados: "40.00", kg_saldo: "60.00" },
   }],
   totales: { kg_plan: "100.00", kg_procesados: "40.00", kg_saldo: "60.00" },
@@ -81,7 +81,7 @@ const colaDe = (c: CronogramaListado, extra: Partial<ColaTrabajo> = {}): ColaTra
   equipo_filtrado: null, puede_habilitar: true, motivo_bloqueo: null,
   candidatos: [{ linea_id: 1, equipo: maquinas[0], orden_produccion: { id: 7, numero: "OT-7", estado: "aprobada_jefe" }, pedido: null,
     producto: { detalle_id: 1, nombre: "Producto OT-7", medida: "", material: "", unidad: "kg" },
-    kg_plan: "100.00", kg_procesados: "40.00", kg_en_cola: "0.00", kg_habilitable: "60.00" }],
+    kg_plan: "100.00", kg_procesados: "40.00", kg_no_conformes: "0.00", kg_en_cola: "0.00", kg_habilitable: "60.00" }],
   trabajos: [],
   resumen: { kg_habilitados: "0", kg_hechos: "0", kg_saldo: "0", kg_arrastre: "0", kg_habilitable: "60" },
   ...extra,
@@ -158,7 +158,7 @@ describe("ProgramacionPage", () => {
   it("sugiere los saldos del cronograma anterior y los añade a la máquina que tenían", async () => {
     const user = userEvent.setup();
     const saldo = (equipo: number, hecho: string, kg: string) => ({
-      cronograma: { id: 49, numero: 99 }, semana_iso: 51, equipo, kg_plan: "100", kg_procesados: hecho, kg_saldo: kg,
+      cronograma: { id: 49, numero: 99 }, semana_iso: 51, equipo, kg_plan: "100", kg_procesados: hecho, kg_no_conformes: "0", kg_saldo: kg,
     });
     api.pendientes.mockResolvedValue([
       { ...pendiente(1, "OT-1", "120"), arrastre: saldo(12, "60", "40") },
@@ -310,9 +310,11 @@ describe("ProgramacionPage", () => {
     api.tablero.mockResolvedValue(tablero(vigente));
     const evaluacion: EvaluacionCronograma = {
       cronograma: vigente, versiones: 2,
-      resumen: { kg_plan_inicial: "160.00", kg_plan_final: "120.00", kg_procesados: "100.00", kg_saldo: "30.00", kg_habilitados: "30.00", cumplimiento: 75 },
+      resumen: { kg_plan_inicial: "160.00", kg_plan_final: "120.00", kg_procesados: "100", kg_conformes: "90", kg_no_conformes: "10", kg_recibidos: "80",
+        cumplimiento_recibido: 100, kg_falta_material: "40", kg_saldo: "30", kg_habilitados: "30.00", cumplimiento: 75 },
       filas: [{ equipo: maquinas[0], orden_produccion: { id: 7, numero: "OT-7", estado: "aprobada_jefe" }, pedido: null, producto: null,
-        kg_inicial: "100.00", kg_final: "120.00", kg_procesados: "90.00", kg_pendiente: "30.00", kg_habilitados: "30.00", kg_saldo_area: "150.00", retirado_del_plan: false }],
+        kg_inicial: "100.00", kg_final: "120.00", kg_procesados: "90", kg_conformes: "80", kg_no_conformes: "10",
+        cumplimiento: 66.67, kg_recibidos: "80", cumplimiento_recibido: 100, kg_falta_material: "40", origen_material: "Extrusión", kg_pendiente: "30.00", kg_habilitados: "30.00", kg_saldo_area: "150.00", retirado_del_plan: false }],
       cierre: { cerrado_en: null, cerrado_por: null, siguiente: null },
     };
     api.evaluacion.mockResolvedValue(evaluacion);
@@ -321,6 +323,8 @@ describe("ProgramacionPage", () => {
     const doc = await screen.findByRole("document", { name: /Evaluación · Cronograma N° 100/ });
     expect(within(doc).getByText("160,0 kg")).toBeInTheDocument();
     expect(within(doc).getByText("75,0%")).toBeInTheDocument();
+    expect(within(doc).getByText("10,0 rechazado")).toBeInTheDocument();
+    expect(within(doc).getByText("Falta recibir 40,0 kg de Extrusión")).toBeInTheDocument();
     expect(within(doc).getByText(/2 versiones/)).toBeInTheDocument();
   });
 

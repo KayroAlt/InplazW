@@ -3,6 +3,7 @@ import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { ProgramaTrabajo } from "./ProgramaTrabajo";
+import { Rechazado } from "./Rechazado";
 import {
   addDays,
   consolidadoMateriales,
@@ -161,7 +162,7 @@ export function ConsolidadoMateriales({ lineas, onAvance }: { lineas: LineaTable
                     <td className="left">{l.producto?.nombre ?? "—"}</td>
                     <td className="left">{l.producto?.medida || "—"}</td>
                     <td>{fmt(l.kg_plan)}</td>
-                    <td>{fmt(l.kg_procesados)}</td>
+                    <td>{fmt(l.kg_procesados)}<Rechazado kg={num(l.kg_procesados) - num(l.kg_conformes)} /></td>
                     <td>{fmt(l.kg_saldo)}</td>
                     <td>{l.importe_bs ? fmtBs(l.importe_bs) : "—"}</td>
                     <td>{fmtPct(l.avance_id)}</td>

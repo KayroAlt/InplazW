@@ -127,7 +127,7 @@ export function IdsPendientes({
                     {p.arrastre && (
                       <span
                         className="prg-chip prg-chip-saldo"
-                        title={`Semana ${p.arrastre.semana_iso}: se programaron ${fmt(p.arrastre.kg_plan)} kg y se hicieron ${fmt(p.arrastre.kg_procesados)} kg`}
+                        title={`Semana ${p.arrastre.semana_iso}: se programaron ${fmt(p.arrastre.kg_plan)} kg y se hicieron ${fmt(p.arrastre.kg_procesados)} kg${num(p.arrastre.kg_no_conformes) > 0 ? `, ${fmt(p.arrastre.kg_no_conformes)} kg rechazados por Calidad` : ""}`}
                       >
                         Ya estaba en el N° {p.arrastre.cronograma.numero} · {num(p.arrastre.kg_procesados) > 0 ? "faltan" : "sin empezar,"} {fmt(p.arrastre.kg_saldo)} kg
                       </span>
@@ -188,7 +188,7 @@ export function IdsPendientes({
       ) : null}
       <p className="prg-note">
         {editando ? "Arrastra un ID (o los marcados) a una máquina, márcalos y pulsa ←, o usa + para añadir uno. " : ""}
-        Saldo = objetivo − producido en el área. Libre = saldo aún no comprometido en otros cronogramas.
+        Saldo = objetivo − conforme en el área. Libre = saldo aún no comprometido en otros cronogramas.
         «Ruta prevista»: el ID aún no tiene ruta de producción creada; se usa la del tipo de producto.
       </p>
     </section>

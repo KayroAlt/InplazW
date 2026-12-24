@@ -1,7 +1,9 @@
 /** PDFs de Programación: cronograma semanal, avance productivo, cola de trabajo y evaluación. */
 import { jsPDF } from "jspdf";
 
-import { avanceDeId, etapaActual, etiquetaJornada, etiquetaVersion } from "./programacion.reportes";
+import {
+  avanceDeId, etapaActual, etiquetaJornada, etiquetaVersion, faltaMaterial, notaEvaluacion, resumenEvaluacion,
+} from "./programacion.reportes";
 import { addDays, fmt, fmtBs, fmtPct } from "./programacion.model";
 import type { ColaTrabajo, DocumentoCronograma, EvaluacionCronograma, IdBasico } from "./programacion.types";
 
@@ -327,30 +329,31 @@ export function construirPdfEvaluacion(e: EvaluacionCronograma): DocumentoPdf {
     `N° ${c.numero ?? "—"} / ${etiquetaVersion(c.version)} · ${c.estado_visual_label}`,
     c.fecha_inicio && c.fecha_fin ? `${c.fecha_inicio} → ${c.fecha_fin}` : "",
   ]);
-  pdf.kpis([
-    ["Plan inicial", `${fmt(e.resumen.kg_plan_inicial)} kg`],
-    ["Plan final", `${fmt(e.resumen.kg_plan_final)} kg`],
-    ["Procesado semana", `${fmt(e.resumen.kg_procesados)} kg`],
-    ["Saldo carga", `${fmt(e.resumen.kg_saldo)} kg`],
-    ["Cumplimiento", fmtPct(e.resumen.cumplimiento)],
-  ]);
+  pdf.kpis(resumenEvaluacion(e).map(k => [k.titulo, k.valor]));
   pdf.tabla(
     [
-      { titulo: "Máquina", ancho: 18 },
-      { titulo: "ID / producto", ancho: 70 },
-      { titulo: "Inicial kg", ancho: 20, alinear: "right" },
-      { titulo: "Final kg", ancho: 20, alinear: "right" },
-      { titulo: "Procesado", ancho: 20, alinear: "right" },
+      { titulo: "Máquina", ancho: 16 },
+      { titulo: "ID / producto", ancho: 60 },
+      { titulo: "Programado", ancho: 20, alinear: "right" },
+      { titulo: "Producido", ancho: 20, alinear: "right" },
+      { titulo: "Rechazado", ancho: 18, alinear: "right" },
+      { titulo: "Conforme", ancho: 20, alinear: "right" },
       { titulo: "Pendiente", ancho: 20, alinear: "right" },
-      { titulo: "Habilitado cola", ancho: 22, alinear: "right" },
-      { titulo: "Saldo real área", ancho: 22, alinear: "right" },
+      { titulo: "Programa", ancho: 18, alinear: "right" },
+      { titulo: "Recibido", ancho: 20, alinear: "right" },
+      { titulo: "Entr. / rec.", ancho: 20, alinear: "right" },
     ],
-    e.filas.map(f => ({
-      celdas: [f.equipo?.codigo ?? "—", `${idTexto(f)}${f.retirado_del_plan ? " (retirado del plan)" : ""}\n${productoTexto(f.producto, f.pedido?.cliente)}`,
-        fmt(f.kg_inicial, 2), fmt(f.kg_final, 2), fmt(f.kg_procesados, 2), fmt(f.kg_pendiente, 2), fmt(f.kg_habilitados, 2), fmt(f.kg_saldo_area, 2)],
-    })),
+    e.filas.map(f => {
+      const falta = faltaMaterial(f, e.cierre.cerrado_en !== null);
+      return {
+        celdas: [f.equipo?.codigo ?? "—",
+          `${idTexto(f)}${f.retirado_del_plan ? " (retirado del plan)" : ""}\n${productoTexto(f.producto, f.pedido?.cliente)}${falta ? `\n${falta}` : ""}`,
+          fmt(f.kg_final, 2), fmt(f.kg_procesados, 2), fmt(f.kg_no_conformes, 2), fmt(f.kg_conformes, 2), fmt(f.kg_pendiente, 2),
+          fmtPct(f.cumplimiento), fmt(f.kg_recibidos, 2), fmtPct(f.cumplimiento_recibido)],
+      };
+    }),
   );
-  pdf.nota(`Plan inicial: primera versión publicada. Plan final: versión vigente (${e.versiones} versión/es). Cumplimiento = procesado dentro del plan final ÷ plan final. Saldo real área: pendiente del ID en el área al momento de la consulta.`);
+  pdf.nota(notaEvaluacion(e));
   if (e.cierre.cerrado_en) pdf.nota(`Cerrado ${e.cronograma.cierre_automatico ? "automáticamente " : ""}el ${new Date(e.cierre.cerrado_en).toLocaleString("es-BO", { timeZone: "America/La_Paz" })}${e.cierre.cerrado_por ? ` por ${e.cierre.cerrado_por}` : ""}${e.cierre.siguiente ? ` · siguiente ciclo N° ${e.cierre.siguiente.numero}` : ""}.`);
   pdf.pie(`Generado ${ahora()}`);
   return pdf;
