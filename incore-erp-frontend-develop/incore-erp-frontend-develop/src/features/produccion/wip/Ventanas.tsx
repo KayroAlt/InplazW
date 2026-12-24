@@ -10,7 +10,7 @@ import { fmt, num } from "../programacion/programacion.model";
 import "../materiales/materiales.css";
 import "./wip.css";
 import { wipApi } from "./wip.api";
-import type { Entrega, Listo } from "./wip.types";
+import type { Entrega, Listo, ListoArea } from "./wip.types";
 
 const kg = (n: number | string) => `${fmt(n, 2)} kg`;
 const editable = (n: string) => String(num(n)).replace(".", ",");
@@ -27,37 +27,118 @@ function useEnvio({ onCerrar, onHecho }: Cierre) {
   return { accion, enviar };
 }
 
-export function VentanaEntregar({ listo, ...cierre }: { listo: Listo } & Cierre) {
+const claveDe = (l: Listo) => `${l.operacion}-${l.area_origen ?? ""}-${l.sin_procesar ? "s" : ""}`;
+
+function FormEntregar({ listo, ...cierre }: { listo: Listo } & Cierre) {
   const { accion, enviar } = useEnvio(cierre);
   const maximo = listo.kg === null ? null : num(listo.kg);
   const [cantidad, setCantidad] = useState(listo.kg === null ? "" : editable(listo.kg));
+  const [merma, setMerma] = useState("");
   const [calidad, setCalidad] = useState("");
   const [observaciones, setObservaciones] = useState("");
+  const [motivo, setMotivo] = useState("");
+  /** Vacío: lo que sigue en la ruta. */
+  const [area, setArea] = useState("");
+  const destinos = listo.destinos ?? [];
+  const otra = destinos.find(d => String(d.id) === area);
+  const destino = otra?.nombre ?? listo.destino;
+  const dePaso = listo.area_origen != null;
   const valor = leerCantidad(cantidad);
-  const excede = valor !== null && maximo !== null && valor > maximo;
-  const falta = valor === null || excede || (listo.requiere_visto_bueno && !calidad.trim());
+  const kgMerma = merma.trim() ? leerCantidad(merma) : 0;
+  const total = valor === null || kgMerma === null ? null : Math.round((valor + kgMerma) * 100) / 100;
+  const excede = total !== null && maximo !== null && total > maximo;
+  // Calidad libera lo que avanza en la ruta; moverlo a otra área solo pide el motivo.
+  const pideCalidad = !otra && listo.requiere_visto_bueno;
+  const falta = total === null || excede || !destino || (pideCalidad && !calidad.trim()) || (otra && !motivo.trim());
 
   const alEnviar = (e: FormEvent) => {
     e.preventDefault();
     enviar(() => wipApi.entregar({
-      operacion: listo.operacion, kg: valor!.toFixed(2), calidad_por: calidad.trim(), observaciones: observaciones.trim(),
+      operacion: listo.operacion, kg: valor!.toFixed(2), calidad_por: pideCalidad ? calidad.trim() : "", observaciones: observaciones.trim(),
+      ...(otra && { destino: otra.id, motivo: motivo.trim() }),
+      ...(listo.area_origen != null && { area_origen: listo.area_origen }),
+      ...(listo.sin_procesar && { sin_procesar: true }),
+      ...(kgMerma && { kg_merma: kgMerma.toFixed(2) }),
     }));
   };
 
   return (
-    <Ventana abierta onCerrar={cierre.onCerrar} titulo={`Entregar ${listo.orden_produccion.numero}`} subtitulo={`${listo.origen} → ${listo.destino} · ${listo.kg === null ? "se pesa al entregar" : `${kg(listo.kg)} listos`}`}>
+    <form className="mat-form" onSubmit={alEnviar}>
+      <Aviso error={accion.error} />
+      {destinos.length > 0 && (
+        <Campo label="Área de destino">
+          <select className="pid-select" value={area} onChange={e => setArea(e.target.value)}>
+            <option value="" disabled={!listo.destino}>{listo.destino ? `${listo.destino} (sigue en la ruta)` : "Elegir área…"}</option>
+            {destinos.map(d => <option key={d.id} value={d.id}>{d.nombre} (fuera de la ruta)</option>)}
+          </select>
+        </Campo>
+      )}
+      {otra && <Campo label={`Por qué va a ${otra.nombre}`}><input className="pid-input" maxLength={255} placeholder="Ej.: bobina mal enrollada" value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>}
+      <Campo label="Kg por entregar"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
+      {dePaso && <Campo label={`Merma en ${listo.origen}, en kg (opcional)`}><input className="pid-input" inputMode="decimal" value={merma} onChange={e => setMerma(e.target.value)} /></Campo>}
+      {listo.kg === null && <p>El producto no tiene peso por unidad: escribe los kg que marque la balanza.</p>}
+      {excede && <p className="eje-error" role="alert">Máximo: {kg(maximo)}{kgMerma ? ", contando la merma" : ""}.</p>}
+      {!excede && total !== null && maximo !== null && total < maximo && <p>Quedan {kg(maximo - total)} para otra entrega.</p>}
+      {pideCalidad && <Campo label="Visto bueno de Calidad (nombre)"><input className="pid-input" maxLength={150} value={calidad} onChange={e => setCalidad(e.target.value)} /></Campo>}
+      {!otra && !listo.requiere_visto_bueno && !listo.sin_procesar && destino && !dePaso && <p>La calidad final de {listo.origen} ya está aprobada.</p>}
+      <Campo label="Observaciones (opcional)"><input className="pid-input" maxLength={255} value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
+      {destino && <p>Quedan en tránsito hasta que {destino} los confirme.</p>}
+      <button type="submit" className="pid-btn blue" disabled={Boolean(falta) || accion.isPending}>Confirmar entrega</button>
+    </form>
+  );
+}
+
+export function VentanaEntregar({ listo, ...cierre }: { listo: Listo } & Cierre) {
+  const ruta = listo.destino ? `${listo.origen} → ${listo.destino}` : listo.origen;
+  return (
+    <Ventana abierta onCerrar={cierre.onCerrar} titulo={`Entregar ${listo.orden_produccion.numero}`} subtitulo={`${ruta} · ${listo.kg === null ? "se pesa al entregar" : `${kg(listo.kg)} listos`}`}>
+      <FormEntregar listo={listo} {...cierre} />
+    </Ventana>
+  );
+}
+
+/** Mueve a otra área lo que la ruta no pide mover: producto terminado o material sin trabajar. */
+export function VentanaMover({ otros, ...cierre }: { otros: ListoArea[] } & Cierre) {
+  const [clave, setClave] = useState("");
+  const elegido = otros.find(l => claveDe(l) === clave);
+  return (
+    <Ventana abierta onCerrar={cierre.onCerrar} titulo="Mover material a otra área" subtitulo="Para un caso fuera de la ruta, como refilar una bobina mal enrollada">
+      <div className="mat-form">
+        <Campo label="Material">
+          <select className="pid-select" value={clave} onChange={e => setClave(e.target.value)}>
+            <option value="" disabled>Elegir material…</option>
+            {otros.map(l => <option key={claveDe(l)} value={claveDe(l)}>{l.orden_produccion.numero} · {l.origen} · {l.sin_procesar ? "sin trabajar" : "terminado"} · {kg(l.kg ?? 0)}</option>)}
+          </select>
+        </Campo>
+      </div>
+      {elegido && <div className="mat-bloque"><FormEntregar key={clave} listo={elegido} {...cierre} /></div>}
+    </Ventana>
+  );
+}
+
+export function VentanaMerma({ listo, ...cierre }: { listo: Listo } & Cierre) {
+  const { accion, enviar } = useEnvio(cierre);
+  const [cantidad, setCantidad] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const valor = leerCantidad(cantidad);
+  const excede = valor !== null && valor > num(listo.kg);
+
+  const alEnviar = (e: FormEvent) => {
+    e.preventDefault();
+    enviar(() => wipApi.mermaDePaso({
+      operacion: listo.operacion, area_origen: listo.area_origen!, sin_procesar: Boolean(listo.sin_procesar), kg: valor!.toFixed(2), motivo: motivo.trim(),
+    }));
+  };
+
+  return (
+    <Ventana abierta onCerrar={cierre.onCerrar} titulo={`Merma de ${listo.orden_produccion.numero} en ${listo.origen}`} subtitulo={`${kg(listo.kg ?? 0)} en el área`}>
       <form className="mat-form" onSubmit={alEnviar}>
         <Aviso error={accion.error} />
-        <Campo label="Kg por entregar"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
-        {listo.kg === null && <p>El producto no tiene peso por unidad: escribe los kg que marque la balanza.</p>}
-        {excede && <p className="eje-error" role="alert">Máximo: {kg(maximo)}.</p>}
-        {!excede && valor !== null && maximo !== null && valor < maximo && <p>Quedan {kg(maximo - valor)} para otra entrega.</p>}
-        {listo.requiere_visto_bueno
-          ? <Campo label="Visto bueno de Calidad (nombre)"><input className="pid-input" maxLength={150} value={calidad} onChange={e => setCalidad(e.target.value)} /></Campo>
-          : <p>La calidad final de {listo.origen} ya está aprobada.</p>}
-        <Campo label="Observaciones (opcional)"><input className="pid-input" maxLength={255} value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
-        <p>Quedan en tránsito hasta que {listo.destino} los confirme.</p>
-        <button type="submit" className="pid-btn blue" disabled={falta || accion.isPending}>Confirmar entrega</button>
+        <Campo label="Kg de merma"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
+        {excede && <p className="eje-error" role="alert">Máximo: {kg(listo.kg ?? 0)}.</p>}
+        <Campo label="Motivo"><input className="pid-input" maxLength={255} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>
+        <p>Se dan de baja y no se pueden recuperar.</p>
+        <button type="submit" className="pid-btn danger" disabled={valor === null || excede || !motivo.trim() || accion.isPending}>Registrar merma</button>
       </form>
     </Ventana>
   );

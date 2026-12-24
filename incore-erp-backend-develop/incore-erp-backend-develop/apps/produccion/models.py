@@ -1093,12 +1093,18 @@ class EntregaProduccion(models.Model):
     parcial: quien recibe trabaja con lo confirmado sin esperar a que se termine el ID.
 
     en_transito → recibida, con los kg reales, o devuelta, y los kg vuelven al origen.
+
+    Fuera de la ruta: el material puede pasar por cualquier otra área (`area_destino`) y salir de
+    ella (`area_origen`), por ejemplo a Refilado por una bobina mal enrollada. Mientras tanto sigue
+    a cargo de `operacion_origen`, la etapa que lo produjo o, si es `sin_procesar`, la que lo
+    recibió y todavía no lo trabajó. Lo que se pierde en el paso es una entrega «baja».
     """
 
     class Estado(models.TextChoices):
         EN_TRANSITO = "en_transito", "En tránsito"
         RECIBIDA = "recibida", "Recibida"
         DEVUELTA = "devuelta", "Devuelta"
+        BAJA = "baja", "Merma"
 
     class Diferencia(models.TextChoices):
         PENDIENTE = "pendiente", "Por aclarar"
@@ -1107,7 +1113,11 @@ class EntregaProduccion(models.Model):
 
     numero = models.CharField(max_length=20,unique=True,)
     operacion_origen = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="entregas_emitidas",)
-    operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,null=True,blank=True,related_name="entregas_recibidas",help_text="Vacío: entrega de producto terminado a Almacenes (NEPA)")
+    operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,null=True,blank=True,related_name="entregas_recibidas",help_text="Vacío, y sin área de destino: entrega de producto terminado a Almacenes (NEPA)")
+    area_origen = models.ForeignKey("recursos.AreaProduccion",on_delete=models.PROTECT,null=True,blank=True,related_name="salidas_fuera_de_ruta",help_text="Área de paso de la que sale. Vacío: sale de la propia etapa")
+    area_destino = models.ForeignKey("recursos.AreaProduccion",on_delete=models.PROTECT,null=True,blank=True,related_name="entradas_fuera_de_ruta",help_text="Área de paso, fuera de la ruta, que recibe el material")
+    sin_procesar = models.BooleanField(default=False,help_text="Material que la etapa recibió y todavía no trabajó")
+    motivo_desvio = models.CharField(max_length=255,blank=True,default="",help_text="Por qué el material se mueve fuera de la ruta")
     kg = models.DecimalField(max_digits=12,decimal_places=2,)
     estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.EN_TRANSITO,)
     calidad_por = models.CharField(max_length=150,blank=True,help_text="Quién dio el visto bueno de Calidad a esta entrega")
@@ -1140,10 +1150,29 @@ class EntregaProduccion(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(diferencia_estado="")
-                | Q(operacion_destino__isnull=True,estado="recibida",kg_recibidos__lt=models.F("kg")),
+                | Q(operacion_destino__isnull=True,area_destino__isnull=True,estado="recibida",kg_recibidos__lt=models.F("kg")),
                 name="entrega_produccion_diferencia",
             ),
+            models.CheckConstraint(
+                condition=Q(operacion_destino__isnull=True) | Q(area_destino__isnull=True),
+                name="entrega_produccion_un_destino",
+            ),
+            models.CheckConstraint(
+                condition=~Q(estado="baja")
+                | Q(area_origen__isnull=False,operacion_destino__isnull=True,area_destino__isnull=True),
+                name="entrega_produccion_baja",
+            ),
         ]
+
+    @property
+    def es_nepa(self) -> bool:
+        """Entrega de producto terminado a Almacenes."""
+        return self.operacion_destino_id is None and self.area_destino_id is None and self.estado != self.Estado.BAJA
+
+    @property
+    def es_reingreso(self) -> bool:
+        """Vuelve a la misma etapa que lo tenía a cargo: no es material nuevo."""
+        return self.operacion_destino_id == self.operacion_origen_id
 
     def __str__(self):
         return f"{self.numero} - {self.kg} kg"

@@ -57,6 +57,8 @@ export interface Operacion {
     por_entregar: string | null;
     puede_entregar: boolean;
     requiere_visto_bueno: boolean;
+    /** Material de la etapa que está en otra área, fuera de la ruta. */
+    de_paso: Array<{ area: { id: number; nombre: string }; sin_procesar: boolean; kg: string; motivo: string }>;
   };
   /** Última inspección vigente; null si aún no hay o si ese rechazo ya se reabrió. */
   calidad_final: { resultado: ResultadoCalidad; observaciones: string; usuario: string; fecha: string } | null;

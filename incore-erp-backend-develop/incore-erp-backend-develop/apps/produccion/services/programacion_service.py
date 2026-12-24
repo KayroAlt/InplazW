@@ -35,7 +35,7 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.produccion.models import (
@@ -707,6 +707,9 @@ def material_en_area(
     entregas = EntregaProduccion.objects.filter(
         operacion_destino__orden_ruta__orden_produccion_id__in=ids,
         estado=EntregaProduccion.Estado.RECIBIDA, cerrada_en__lt=fin,
+    ).exclude(
+        # Volvió de un área fuera de la ruta: ya había entrado antes.
+        operacion_destino=F("operacion_origen"),
     ).order_by().values_list(
         "operacion_destino__orden_ruta__orden_produccion_id",
         "operacion_destino__ruta_operacion__ruta_paso__nombre", "cerrada_en", "kg_recibidos",
@@ -735,6 +738,17 @@ def material_en_area(
         for orden_id, paso, cantidad, unidad in _mermas(con_saldo, no_conforme=False).filter(created_at__lt=inicio):
             if coincide_area(area, paso):
                 usado[orden_id] += _kg_resultado(cantidad, unidad, None, ratios.get(orden_id))
+        # Lo que se perdió sin procesar en un área fuera de la ruta ya no está pendiente.
+        perdido = EntregaProduccion.objects.filter(
+            operacion_origen__orden_ruta__orden_produccion_id__in=con_saldo, sin_procesar=True,
+            estado=EntregaProduccion.Estado.BAJA, entregada_en__lt=inicio,
+        ).order_by().values_list(
+            "operacion_origen__orden_ruta__orden_produccion_id",
+            "operacion_origen__ruta_operacion__ruta_paso__nombre", "kg",
+        )
+        for orden_id, paso, kg in perdido:
+            if coincide_area(area, paso):
+                usado[orden_id] += kg
         for i in con_saldo:
             material[i].inicial = max(material[i].inicial - usado[i], CERO)
     return material
@@ -748,14 +762,20 @@ def kg_salidos(orden_ids: Iterable[int], area: str, fin: datetime) -> dict[int, 
     entregas = (
         EntregaProduccion.objects.filter(
             operacion_origen__orden_ruta__orden_produccion_id__in=list(salido), entregada_en__lt=fin,
+            sin_procesar=False,
         )
         .exclude(estado=EntregaProduccion.Estado.DEVUELTA)
         .select_related("operacion_origen__orden_ruta", "operacion_origen__ruta_operacion__ruta_paso")
     )
     for entrega in entregas:
         origen = entrega.operacion_origen
-        if coincide_area(area, origen.ruta_operacion.ruta_paso.nombre):
-            salido[origen.orden_ruta.orden_produccion_id] += wip.kg_entregados(entrega)
+        if not coincide_area(area, origen.ruta_operacion.ruta_paso.nombre):
+            continue
+        orden_id = origen.orden_ruta.orden_produccion_id
+        if entrega.area_origen_id is None:
+            salido[orden_id] += wip.kg_entregados(entrega)
+        elif entrega.es_reingreso and entrega.estado == EntregaProduccion.Estado.RECIBIDA and entrega.cerrada_en < fin:
+            salido[orden_id] -= entrega.kg_recibidos
     return salido
 
 

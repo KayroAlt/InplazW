@@ -1,12 +1,13 @@
-"""Lectura para la pantalla WIP: entregas pendientes, NEPA, movimientos y kardex por ID."""
+"""Lectura para las pantallas WIP y NEPA: entregas pendientes, movimientos y kardex por ID y por área."""
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.produccion.models import EntregaProduccion, MermaProduccion
+from apps.produccion.models import EntregaProduccion, MermaProduccion, OrdenProduccion, OrdenRuta, ProduccionOperacion
 from apps.produccion.permisos import puede_ejecutar
 from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import programacion_service as prog
@@ -14,6 +15,8 @@ from apps.produccion.services import wip_service as wip
 
 POR_PAGINA = 50
 TIPOS = ("areas", "nepa")
+DIAS_KARDEX = 366
+ES_NEPA = Q(operacion_destino__isnull=True, area_destino__isnull=True) & ~Q(estado=EntregaProduccion.Estado.BAJA)
 Estado = EntregaProduccion.Estado
 Diferencia = EntregaProduccion.Diferencia
 
@@ -23,7 +26,7 @@ def _entregas():
         "operacion_origen__orden_ruta__orden_produccion__pedido_detalle__pedido__cuenta_comercial",
         "operacion_origen__ruta_operacion__ruta_paso",
         "operacion_destino__ruta_operacion__ruta_paso",
-        "entregada_por", "cerrada_por", "diferencia_por",
+        "area_origen", "area_destino", "entregada_por", "cerrada_por", "diferencia_por",
     )
 
 
@@ -36,9 +39,11 @@ def entrega_json(e: EntregaProduccion) -> dict:
         "numero": e.numero,
         "orden_produccion": {"id": orden.id, "numero": orden.numero},
         "cliente": pedido.cuenta_comercial.razon_social if pedido and pedido.cuenta_comercial_id else "",
-        "origen": wip.nombre_etapa(e.operacion_origen),
+        "origen": wip.nombre_origen(e),
         "destino": wip.nombre_destino(e),
-        "es_nepa": e.operacion_destino_id is None,
+        "es_nepa": e.es_nepa,
+        "sin_procesar": e.sin_procesar,
+        "motivo_desvio": e.motivo_desvio,
         "kg": prog._q(e.kg),
         "kg_recibidos": prog._q(e.kg_recibidos),
         "kg_diferencia": prog._q(diferencia) if diferencia else None,
@@ -69,24 +74,74 @@ def _listo_json(fila: dict, operacion: dict) -> dict:
         "destino": operacion["wip"]["destino"],
         "kg": operacion["wip"]["por_entregar"],
         "requiere_visto_bueno": operacion["wip"]["requiere_visto_bueno"],
+        "area_origen": None,
+        "sin_procesar": False,
+        "motivo": "",
+    }
+
+
+def _paso_json(fila: dict, operacion: dict, paso: dict) -> dict:
+    """Material de una etapa que está de paso en otra área."""
+    return {
+        **_listo_json(fila, operacion),
+        "origen": paso["area"]["nombre"],
+        # Sin procesar, lo previsto es que vuelva a la etapa que lo tiene a cargo.
+        "destino": operacion["etapa"] if paso["sin_procesar"] else operacion["wip"]["destino"],
+        "kg": paso["kg"],
+        "requiere_visto_bueno": operacion["wip"]["requiere_visto_bueno"] and not paso["sin_procesar"],
+        "area_origen": paso["area"]["id"],
+        "sin_procesar": paso["sin_procesar"],
+        "motivo": paso["motivo"],
+    }
+
+
+def _con_destinos(listo: dict, areas) -> dict:
+    """Agrega las demás áreas adonde se puede mover, además de lo previsto en `destino`."""
+    return {
+        **listo,
+        "destinos": [
+            {"id": a.id, "nombre": a.nombre} for a in areas
+            if not prog.coincide_area(a.nombre, listo["origen"]) and not prog.coincide_area(a.nombre, listo["destino"])
+        ],
     }
 
 
 def _en_transito(es_nepa: bool) -> list[dict]:
-    qs = _entregas().filter(estado=Estado.EN_TRANSITO, operacion_destino__isnull=es_nepa)
+    qs = _entregas().filter(ES_NEPA if es_nepa else ~ES_NEPA, estado=Estado.EN_TRANSITO)
     return [entrega_json(e) for e in qs.order_by("entregada_en", "id")]
 
 
 def entregas(usuario) -> dict:
-    """Lo que cada etapa tiene listo para entregar y lo que está por recibir."""
+    """Lo que cada área tiene listo para entregar, lo que está fuera de la ruta y lo que está por recibir."""
+    areas = wip.areas_de_planta()
+    listos, de_paso, otros = [], [], []
+    for fila in ejecucion.listar(usuario)["ids"]:
+        for operacion in fila["operaciones"]:
+            datos = operacion["wip"]
+            if datos["puede_entregar"] and not datos["a_almacenes"]:
+                listos.append(_con_destinos(_listo_json(fila, operacion), areas))
+            for paso in datos["de_paso"]:
+                listo = _paso_json(fila, operacion, paso)
+                if datos["a_almacenes"] and not paso["sin_procesar"]:
+                    listo["destino"] = ""  # Lo que sigue es Almacenes, que recibe por NEPA.
+                de_paso.append(_con_destinos(listo, areas))
+            # Lo que también se puede mover, aunque la ruta no lo pida: producto terminado y material sin trabajar.
+            if datos["puede_entregar"] and datos["a_almacenes"] and datos["por_entregar"] is not None:
+                otros.append(_con_destinos({**_listo_json(fila, operacion), "destino": ""}, areas))
+            if (
+                fila["orden_produccion"]["estado"] == OrdenProduccion.Estado.EN_PROCESO
+                and operacion["estado"] != ProduccionOperacion.Estado.COMPLETADA
+                and Decimal(datos["por_procesar"] or 0) > 0
+            ):
+                otros.append(_con_destinos({
+                    **_listo_json(fila, operacion), "destino": "", "kg": datos["por_procesar"],
+                    "requiere_visto_bueno": False, "sin_procesar": True,
+                }, areas))
     return {
         "puede_ejecutar": puede_ejecutar(usuario),
-        "listos": [
-            _listo_json(fila, operacion)
-            for fila in ejecucion.listar(usuario)["ids"]
-            for operacion in fila["operaciones"]
-            if operacion["wip"]["puede_entregar"] and not operacion["wip"]["a_almacenes"]
-        ],
+        "listos": listos,
+        "de_paso": de_paso,
+        "otros": otros,
         "en_transito": _en_transito(es_nepa=False),
     }
 
@@ -96,9 +151,14 @@ def nepa(usuario) -> dict:
     listos = []
     for fila in ejecucion.listar(usuario)["ids"]:
         ultima = fila["operaciones"][-1] if fila["operaciones"] else None
-        if ultima and ultima["wip"]["puede_entregar"] and ultima["wip"]["falta_entregar"]:
+        if ultima is None:
+            continue
+        por_entregar = [_paso_json(fila, ultima, p) for p in ultima["wip"]["de_paso"] if not p["sin_procesar"]]
+        if ultima["wip"]["puede_entregar"] and ultima["wip"]["falta_entregar"]:
+            por_entregar.insert(0, _listo_json(fila, ultima))
+        for listo in por_entregar:
             listos.append({
-                **_listo_json(fila, ultima),
+                **listo,
                 "pedido": (fila["pedido"] or {}).get("numero", ""),
                 "fecha_entrega": (fila["pedido"] or {}).get("fecha_entrega"),
                 "kg_objetivo": fila["kg_objetivo"],
@@ -123,7 +183,7 @@ def _inicio(dia: date) -> datetime:
 def movimientos(estado="", desde: date | None = None, hasta: date | None = None, busqueda="", pagina=1, tipo="") -> dict:
     qs = _entregas()
     if tipo:
-        qs = qs.filter(operacion_destino__isnull=tipo == "nepa")
+        qs = qs.filter(ES_NEPA if tipo == "nepa" else ~ES_NEPA)
     if estado:
         qs = qs.filter(estado=estado)
     if desde:
@@ -144,39 +204,65 @@ def movimientos(estado="", desde: date | None = None, hasta: date | None = None,
     }
 
 
-def _lineas(operacion, saldo: wip.SaldoEtapa, ratio) -> list[dict]:
+def _tipo_salida(e: EntregaProduccion) -> str:
+    return "Merma" if e.estado == Estado.BAJA else "Entrega a Almacenes" if e.es_nepa else "Entrega"
+
+
+def _salida(e: EntregaProduccion) -> list[tuple]:
+    """Kg que salen de un área y los que volvieron a ella porque no se recibieron."""
+    nota = " · ".join(filter(None, [e.motivo_desvio, e.observaciones]))
+    filas = [(e.entregada_en, "Saldo de apertura" if e.es_apertura else _tipo_salida(e), e.numero, e.kg, -1, nota)]
+    if e.estado == Estado.DEVUELTA:
+        filas.append((e.cerrada_en, "Devolución", e.numero, e.kg, 1, e.motivo))
+    if e.diferencia_estado == Diferencia.RETORNADA:
+        filas.append((e.diferencia_en, "Diferencia devuelta", e.numero, e.kg - e.kg_recibidos, 1, e.diferencia_nota))
+    return filas
+
+
+def _entrada(e: EntregaProduccion) -> tuple:
+    tipo = "Saldo de apertura" if e.es_apertura else "Reingreso" if e.es_reingreso else "Recepción"
+    return (e.cerrada_en, tipo, e.numero, e.kg_recibidos, 1, " · ".join(filter(None, [e.motivo_desvio, e.motivo])))
+
+
+def _filas(operacion, es_primera: bool, ratio) -> list[tuple]:
     """
-    Entradas y salidas de una etapa con su saldo.
+    Entradas y salidas de una etapa: (fecha, tipo, referencia, kg, signo, nota).
 
     En la primera etapa entra lo que produce, porque su mezcla se controla en Materiales. En
     las demás entra lo recibido: producir lo transforma y no cambia los kg que hay en el área.
     """
     no_conforme = MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
     filas = []
-    if saldo.es_primera:
+    if es_primera:
         filas += [(r.created_at, "Producción", r.lote.codigo if r.lote else r.codigo, wip.kg_de(r, ratio), 1, r.observaciones)
                   for r in operacion.resultados_produccion.all()]
     for m in operacion.mermas.all():
         # La merma de la primera etapa es mezcla que no llegó a ser producto.
-        if m.clasificacion == no_conforme or not saldo.es_primera:
+        if m.clasificacion == no_conforme or not es_primera:
             filas.append((m.fecha_merma, m.get_clasificacion_display() or "Merma", "", wip.kg_de(m, ratio), -1, m.observaciones))
-    for e in operacion.entregas_recibidas.all():
-        if e.estado == Estado.RECIBIDA:
-            filas.append((e.cerrada_en, "Saldo de apertura" if e.es_apertura else "Recepción", e.numero, e.kg_recibidos, 1, e.motivo))
+    filas += [_entrada(e) for e in operacion.entregas_recibidas.all() if e.estado == Estado.RECIBIDA]
     for e in operacion.entregas_emitidas.all():
-        filas.append((e.entregada_en, "Saldo de apertura" if e.es_apertura else "Entrega", e.numero, e.kg, -1, e.observaciones))
-        if e.estado == Estado.DEVUELTA:
-            filas.append((e.cerrada_en, "Devolución", e.numero, e.kg, 1, e.motivo))
-        if e.diferencia_estado == Diferencia.RETORNADA:
-            filas.append((e.diferencia_en, "Diferencia devuelta", e.numero, e.kg - e.kg_recibidos, 1, e.diferencia_nota))
-    return _con_saldo(filas)
+        if e.area_origen_id is None:
+            filas += _salida(e)
+    return filas
+
+
+def _filas_de_paso(entregas, area_id: int) -> list[tuple]:
+    """Entradas y salidas de lo que pasó por un área fuera de la ruta."""
+    filas = []
+    for e in entregas:
+        if e.area_destino_id == area_id and e.estado == Estado.RECIBIDA:
+            filas.append(_entrada(e))
+        if e.area_origen_id == area_id:
+            filas += _salida(e)
+    return filas
 
 
 def _almacenes(operacion, saldo: wip.SaldoEtapa) -> dict:
     """Producto terminado que Almacenes aceptó del ID."""
     lineas = _con_saldo([
         (e.cerrada_en, "Saldo de apertura" if e.es_apertura else "Recepción", e.numero, e.kg_recibidos, 1, e.motivo)
-        for e in operacion.entregas_emitidas.all() if e.estado == Estado.RECIBIDA and e.operacion_destino_id is None
+        for e in operacion.entregas_emitidas.all() if e.estado == Estado.RECIBIDA and e.es_nepa
     ])
     return {
         "aceptado": prog._q(saldo.aceptado),
@@ -186,13 +272,16 @@ def _almacenes(operacion, saldo: wip.SaldoEtapa) -> dict:
     }
 
 
-def _con_saldo(filas) -> list[dict]:
+def _con_saldo(filas, inicial=wip.CERO, omitir_sin_peso=False) -> list[dict]:
     """Líneas de kardex en orden de fecha con su saldo acumulado."""
     filas.sort(key=lambda f: f[0])
-    acumulado, salida = wip.CERO, []
+    acumulado, salida = inicial, []
     for fecha, tipo, referencia, kg, signo, nota in filas:
-        # Desde un registro sin peso, el saldo deja de conocerse.
-        acumulado = None if kg is None or acumulado is None else acumulado + signo * kg
+        # Desde un registro sin peso, el saldo deja de conocerse, salvo que se pida omitirlo.
+        if kg is None:
+            acumulado = acumulado if omitir_sin_peso else None
+        elif acumulado is not None:
+            acumulado += signo * kg
         salida.append({
             "fecha": fecha, "tipo": tipo, "referencia": referencia, "nota": nota,
             "entrada": prog._q(kg) if signo > 0 else None,
@@ -209,10 +298,11 @@ def kardex(orden_id: int) -> dict | None:
     if orden is None:
         return None
     ruta = next(iter(orden.rutas.all()), None)
-    areas, almacenes = [], None
+    areas, almacenes, entregas = [], None, []
     for i, operacion in enumerate(ruta.operaciones.all() if ruta else []):
         saldo = wip.saldo_etapa(operacion, i == 0, ctx.ratio_kg)
-        lineas = _lineas(operacion, saldo, ctx.ratio_kg)
+        lineas = _con_saldo(_filas(operacion, i == 0, ctx.ratio_kg))
+        entregas += operacion.entregas_emitidas.all()
         areas.append({
             "operacion": operacion.id,
             "etapa": wip.nombre_etapa(operacion),
@@ -228,4 +318,111 @@ def kardex(orden_id: int) -> dict | None:
             "lineas": lineas,
         })
         almacenes = _almacenes(operacion, saldo)  # Queda el de la última etapa.
-    return {**ctx.json_basico(), "areas": areas, "almacenes": almacenes}
+    de_paso = []
+    for area in {e.area_destino_id: e.area_destino for e in entregas if e.area_destino_id}.values():
+        lineas = _con_saldo(_filas_de_paso(entregas, area.id))
+        if lineas:
+            de_paso.append({"area": area.nombre, "saldo": lineas[-1]["saldo"], "lineas": lineas})
+    return {**ctx.json_basico(), "areas": areas, "de_paso": de_paso, "almacenes": almacenes}
+
+
+def _operaciones_de(area) -> list[tuple[ProduccionOperacion, bool]]:
+    """Etapas que se hacen en el área y si son la primera de su ruta."""
+    vigentes = ProduccionOperacion.objects.exclude(estado=ProduccionOperacion.Estado.CANCELADA)
+    pasos = (
+        vigentes.exclude(orden_ruta__estado=OrdenRuta.Estado.CANCELADA)
+        .exclude(orden_ruta__orden_produccion__estado=OrdenProduccion.Estado.CANCELADA)
+        .order_by("orden_ruta_id", "numero_operacion")
+        .values_list("id", "orden_ruta_id", "ruta_operacion__ruta_paso__nombre")
+    )
+    primera, del_area = {}, []
+    for operacion_id, ruta_id, paso in pasos:
+        primera.setdefault(ruta_id, operacion_id)
+        if prog.coincide_area(area.nombre, paso):
+            del_area.append(operacion_id)
+    operaciones = vigentes.filter(id__in=del_area).select_related("orden_ruta").prefetch_related(
+        "resultados_produccion__lote", "mermas", "entregas_recibidas", "entregas_emitidas",
+    )
+    return [(o, primera[o.orden_ruta_id] == o.id) for o in operaciones]
+
+
+def kardex_area(area_id: int | None, desde: date, hasta: date) -> dict | None:
+    """Kg que entraron y salieron de un área entre dos fechas, con su saldo, por ID y en total."""
+    areas = wip.areas_de_planta()
+    area = next((a for a in areas if a.id == area_id), None) if area_id else next(iter(areas), None)
+    if area_id and area is None:
+        return None
+    respuesta = {
+        "areas": [{"id": a.id, "nombre": a.nombre} for a in areas],
+        "area": {"id": area.id, "nombre": area.nombre} if area else None,
+        "desde": desde, "hasta": hasta,
+        "inicial": "0.00", "entradas": "0.00", "salidas": "0.00", "saldo": "0.00",
+        "sin_peso": False, "ids": [], "lineas": [],
+    }
+    if area is None:
+        return respuesta
+
+    indice = prog.indice_cartera()
+    filas: dict[int, list[tuple]] = {}
+    for operacion, es_primera in _operaciones_de(area):
+        orden_id = operacion.orden_ruta.orden_produccion_id
+        ratio = indice[orden_id].ratio_kg if orden_id in indice else None
+        filas.setdefault(orden_id, []).extend(_filas(operacion, es_primera, ratio))
+    de_paso = EntregaProduccion.objects.filter(Q(area_origen=area) | Q(area_destino=area)).exclude(
+        operacion_origen__orden_ruta__orden_produccion__estado=OrdenProduccion.Estado.CANCELADA,
+    ).select_related("operacion_origen__orden_ruta")
+    for e in de_paso:
+        filas.setdefault(e.operacion_origen.orden_ruta.orden_produccion_id, []).extend(_filas_de_paso([e], area.id))
+
+    inicio, fin = _inicio(desde), _inicio(hasta + timedelta(days=1))
+    ordenes = OrdenProduccion.objects.select_related(
+        "pedido_detalle__pedido__cuenta_comercial",
+    ).in_bulk(list(filas))
+    total = {"inicial": wip.CERO, "entradas": wip.CERO, "salidas": wip.CERO}
+    ids, movimientos_area = [], []
+    for orden_id, del_id in filas.items():
+        orden = ordenes[orden_id]
+        ctx = indice.get(orden_id)
+        pedido = orden.pedido_detalle.pedido if orden.pedido_detalle_id else None
+        suma = {"inicial": wip.CERO, "entradas": wip.CERO, "salidas": wip.CERO}
+        sin_peso = hubo = False
+        for fila in del_id:
+            fecha, _, _, kg, signo, _ = fila
+            if fecha >= fin:
+                continue
+            # Un registro en unidades sin peso no suma: se avisa en lugar de inventar los kg.
+            sin_peso = sin_peso or kg is None
+            if fecha < inicio:
+                suma["inicial"] += signo * (kg or wip.CERO)
+                continue
+            hubo = True
+            suma["entradas" if signo > 0 else "salidas"] += kg or wip.CERO
+            movimientos_area.append((*fila, orden))
+        saldo = suma["inicial"] + suma["entradas"] - suma["salidas"]
+        if not hubo and (sin_peso or not saldo):
+            continue
+        for clave, kg in suma.items():
+            total[clave] += kg
+        respuesta["sin_peso"] = respuesta["sin_peso"] or sin_peso
+        ids.append({
+            "orden_produccion": {"id": orden.id, "numero": orden.numero},
+            "producto": (ctx.producto.get("nombre") if ctx else "") or "",
+            "cliente": pedido.cuenta_comercial.razon_social if pedido and pedido.cuenta_comercial_id else "",
+            **{clave: prog._q(kg) for clave, kg in suma.items()},
+            "saldo": prog._q(saldo),
+            "sin_peso": sin_peso,
+        })
+    ids.sort(key=lambda x: (-Decimal(x["saldo"]), x["orden_produccion"]["id"]))
+
+    movimientos_area.sort(key=lambda f: f[0])
+    lineas = _con_saldo([f[:6] for f in movimientos_area], total["inicial"], omitir_sin_peso=True)
+    return {
+        **respuesta,
+        **{clave: prog._q(kg) for clave, kg in total.items()},
+        "saldo": prog._q(total["inicial"] + total["entradas"] - total["salidas"]),
+        "ids": ids,
+        "lineas": [
+            {**linea, "orden_produccion": {"id": f[6].id, "numero": f[6].numero}}
+            for linea, f in zip(lineas, movimientos_area)
+        ],
+    }

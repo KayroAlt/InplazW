@@ -109,8 +109,13 @@ export function Etapa({ operacion: o, fase, actual, activa, orden, bloqueada, ge
         </p>
       )}
       {activa && o.wip.a_almacenes && num(o.wip.en_transito) > 0 && (
-        <p className="prg-note">{fmt(o.wip.en_transito, 2)} kg esperan a Almacenes. <Link className="pid-link" to="/produccion/wip?vista=nepa">Recibir</Link></p>
+        <p className="prg-note">{fmt(o.wip.en_transito, 2)} kg esperan a Almacenes. <Link className="pid-link" to="/produccion/nepa">Recibir</Link></p>
       )}
+      {o.wip.de_paso.map(p => (
+        <p key={`${p.area.id}-${p.sin_procesar}`} className="prg-note">
+          {fmt(p.kg, 2)} kg fuera de la ruta, en {p.area.nombre}: {p.motivo}. <Link className="pid-link" to="/produccion/wip">Ver en WIP</Link>
+        </p>
+      ))}
       {activa && ejecuta && o.wip.puede_entregar && (
         <div className="prg-row">
           <button type="button" className="pid-btn mini blue" disabled={ocupado} onClick={() => setEntregando(true)}>Entregar a {o.wip.destino}</button>

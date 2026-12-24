@@ -36,6 +36,7 @@ const ProductosPage = lazy(
 );
 
 const WipPage = lazy(() => import("../../features/produccion/WipPage"));
+const NepaPage = lazy(() => import("../../features/produccion/NepaPage"));
 const RevisionTecnicaPage = lazy(() => import("../../features/produccion/RevisionTecnicaPage"));
 const OrdenesTrabajoPage = lazy(() => import("@/features/produccion/OrdenesTrabajoPage"));
 const EjecucionPage = lazy(() => import("@/features/produccion/ejecucion/EjecucionPage"));
@@ -102,6 +103,10 @@ export const appRoutes: AppRoute[] = [
       {
         path: "/produccion/wip",
         element: <WipPage />,
+      },
+      {
+        path: "/produccion/nepa",
+        element: <NepaPage />,
       },
       {
         path: "/produccion/revisiones-tecnicas",

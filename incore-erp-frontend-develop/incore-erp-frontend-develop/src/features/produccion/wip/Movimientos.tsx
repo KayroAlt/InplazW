@@ -1,4 +1,4 @@
-/** Historial de entregas entre áreas y a Almacenes (NEPA). */
+/** Historial de entregas: entre áreas en WIP, o a Almacenes en NEPA. */
 import { useState } from "react";
 
 import { LoadingState } from "@/components/ui/States";
@@ -8,10 +8,10 @@ import { fmt } from "../programacion/programacion.model";
 import { useMovimientos } from "./wip.api";
 import type { EstadoEntrega, FiltroMovimientos } from "./wip.types";
 
-const TONO: Record<EstadoEntrega, string> = { en_transito: "en_curso", recibida: "finalizado", devuelta: "neutral" };
+const TONO: Record<EstadoEntrega, string> = { en_transito: "en_curso", recibida: "finalizado", devuelta: "neutral", baja: "neutral" };
 
-export function Movimientos({ onVerId }: { onVerId: (orden: number) => void }) {
-  const [filtro, setFiltro] = useState<FiltroMovimientos>({});
+export function Movimientos({ tipo, onVerId }: { tipo: "areas" | "nepa"; onVerId: (orden: number) => void }) {
+  const [filtro, setFiltro] = useState<FiltroMovimientos>({ tipo });
   const q = useMovimientos(filtro);
   if (q.isLoading) return <LoadingState message="Cargando movimientos…" />;
   const d = q.data;
@@ -24,19 +24,13 @@ export function Movimientos({ onVerId }: { onVerId: (orden: number) => void }) {
     <section className="pid-card prg-card" aria-label="Movimientos">
       <Aviso error={q.error} />
       <div className="eje-filtros">
-        <Campo label="Tipo">
-          <select className="pid-select" value={filtro.tipo ?? ""} onChange={e => filtrar({ tipo: e.target.value as FiltroMovimientos["tipo"] })}>
-            <option value="">Todos</option>
-            <option value="areas">Entre áreas</option>
-            <option value="nepa">A Almacenes (NEPA)</option>
-          </select>
-        </Campo>
         <Campo label="Estado">
           <select className="pid-select" value={filtro.estado ?? ""} onChange={e => filtrar({ estado: e.target.value as EstadoEntrega })}>
             <option value="">Todos</option>
             <option value="en_transito">En tránsito</option>
             <option value="recibida">Recibidas</option>
-            <option value="devuelta">Devueltas</option>
+            <option value="devuelta">{tipo === "nepa" ? "Rechazadas" : "Devueltas"}</option>
+            {tipo === "areas" && <option value="baja">Merma fuera de la ruta</option>}
           </select>
         </Campo>
         <Campo label="Desde"><input className="pid-input" type="date" value={filtro.desde ?? ""} onChange={e => filtrar({ desde: e.target.value })} /></Campo>
@@ -49,7 +43,7 @@ export function Movimientos({ onVerId }: { onVerId: (orden: number) => void }) {
           <tbody>
             {!d?.movimientos.length && <tr><td colSpan={8} className="pid-empty">No hay movimientos.</td></tr>}
             {d?.movimientos.map(e => {
-              const notas = [e.observaciones, e.motivo, e.diferencia_nota].filter(Boolean).join(" · ");
+              const notas = [e.motivo_desvio, e.observaciones, e.motivo, e.diferencia_nota].filter(Boolean).join(" · ");
               return (
                 <tr key={e.id} className="pid-row">
                   <td className="left">{fechaHora(e.entregada_en)}</td>
@@ -61,9 +55,9 @@ export function Movimientos({ onVerId }: { onVerId: (orden: number) => void }) {
                   <td className="left">
                     {e.es_apertura ? "—" : (
                       <>
-                        Entregó: {e.entregada_por}
+                        {e.estado === "baja" ? "Registró" : "Entregó"}: {e.entregada_por}
                         {e.calidad_por && <><br />Calidad: {e.calidad_por}</>}
-                        {e.cerrada_por && <><br />{e.estado === "devuelta" ? (e.es_nepa ? "Rechazó" : "Devolvió") : "Recibió"}: {e.cerrada_por}</>}
+                        {e.cerrada_por && e.estado !== "baja" && <><br />{e.estado === "devuelta" ? (e.es_nepa ? "Rechazó" : "Devolvió") : "Recibió"}: {e.cerrada_por}</>}
                         {e.diferencia_por && <><br />Aclaró: {e.diferencia_por}</>}
                       </>
                     )}

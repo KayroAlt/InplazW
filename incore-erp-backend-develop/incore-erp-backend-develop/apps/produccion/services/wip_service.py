@@ -5,6 +5,9 @@ Reglas aún por confirmar con la planta, reunidas aquí para cambiarlas en un so
 - `destino_de`: el material pasa directo a la etapa siguiente, sin custodia de Almacenes.
 - `EXIGE_VISTO_BUENO`: cada entrega lleva el nombre de quien la aprobó por Calidad, salvo
   que la etapa ya tenga la calidad final aprobada.
+- Fuera de la ruta: el material puede pasar por cualquier otra área, con motivo, y seguir desde ahí.
+  La etapa de origen lo conserva a su cargo, así que ni su producción ni el avance del ID cambian.
+  Saltarse una etapa no la reemplaza: el área solo lo tiene de paso.
 - NEPA: siempre en kg y por partes. Si Almacenes recibe menos, la diferencia queda por aclarar
   (`aclarar_diferencia`); si rechaza, los kg vuelven a la última etapa.
 """
@@ -26,6 +29,7 @@ from apps.produccion.models import (
 )
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
+from apps.recursos.models import AreaProduccion
 
 CERO = Decimal("0")
 CENTESIMA = Decimal("0.01")
@@ -50,8 +54,24 @@ def nombre_etapa(operacion) -> str:
     return prog.NOMBRES_FASE.get(_fase_key(paso), paso)
 
 
+def nombre_origen(entrega: EntregaProduccion) -> str:
+    return entrega.area_origen.nombre if entrega.area_origen_id else nombre_etapa(entrega.operacion_origen)
+
+
 def nombre_destino(entrega: EntregaProduccion) -> str:
-    return nombre_etapa(entrega.operacion_destino) if entrega.operacion_destino_id else ALMACENES
+    if entrega.operacion_destino_id:
+        return nombre_etapa(entrega.operacion_destino)
+    if entrega.area_destino_id:
+        return entrega.area_destino.nombre
+    return "Merma" if entrega.estado == Estado.BAJA else ALMACENES
+
+
+def areas_de_planta() -> list[AreaProduccion]:
+    """Áreas por las que se mueve el WIP, en el orden del proceso. Almacenes recibe por NEPA."""
+    orden = ("extrusion", "flexografia", "refilado", "confeccion")
+    areas = [a for a in AreaProduccion.objects.all() if "almacen" not in prog.normalizar(a.nombre)]
+    clave = {a.id: _fase_key(a.nombre) for a in areas}
+    return sorted(areas, key=lambda a: (orden.index(clave[a.id]) if clave[a.id] in orden else len(orden), a.nombre))
 
 
 def nombre_usuario(usuario) -> str:
@@ -88,8 +108,15 @@ class SaldoEtapa:
     merma: Decimal | None
     recibido: Decimal
     por_recibir: Decimal
+    apartado: Decimal
+    """Recibido y sin procesar que salió a otra área y no volvió."""
+    salido: Decimal
+    """Kg producidos que ya no están en la etapa, incluidos los que van en camino."""
     entregado: Decimal
     en_transito: Decimal
+    """Kg producidos en camino, también los que salen de un área de paso."""
+    de_paso: Decimal
+    """Kg producidos que están en otra área, fuera de la ruta."""
     aceptado: Decimal
     """Kg que recibió Almacenes; solo en la última etapa."""
     por_aclarar: Decimal
@@ -98,14 +125,19 @@ class SaldoEtapa:
     def por_entregar(self) -> Decimal | None:
         if self.producido is None or self.no_conforme is None:
             return None
-        return max(self.producido - self.no_conforme - self.entregado - self.en_transito, CERO)
+        return max(self.producido - self.no_conforme - self.salido, CERO)
+
+    @property
+    def material(self) -> Decimal:
+        """Material recibido que sigue a disposición de la etapa."""
+        return self.recibido - self.apartado
 
     @property
     def por_procesar(self) -> Decimal | None:
         """Material recibido sin usar; negativo si se registró más de lo recibido."""
         if self.es_primera or self.producido is None or self.merma is None:
             return None
-        return self.recibido - self.producido - self.merma
+        return self.material - self.producido - self.merma
 
 
 def kg_entregados(entrega: EntregaProduccion) -> Decimal:
@@ -113,22 +145,61 @@ def kg_entregados(entrega: EntregaProduccion) -> Decimal:
     return entrega.kg_recibidos if entrega.diferencia_estado == Diferencia.RETORNADA else entrega.kg
 
 
+@dataclass
+class Paso:
+    """Material de una etapa que está en otra área, fuera de la ruta."""
+
+    area: AreaProduccion
+    sin_procesar: bool
+    kg: Decimal = CERO
+    motivo: str = ""
+
+
+def pasos_de(operacion) -> list[Paso]:
+    """Lo que queda en cada área de paso a cargo de la etapa."""
+    pasos: dict[tuple[int, bool], Paso] = {}
+    # Por orden de creación: del área solo sale lo que antes entró.
+    for e in sorted(operacion.entregas_emitidas.all(), key=lambda e: e.id):
+        if e.area_destino_id and e.estado == Estado.RECIBIDA:
+            paso = pasos.setdefault((e.area_destino_id, e.sin_procesar), Paso(e.area_destino, e.sin_procesar))
+            paso.kg += e.kg_recibidos
+            paso.motivo = e.motivo_desvio
+    for e in operacion.entregas_emitidas.all():
+        if e.area_origen_id and e.estado != Estado.DEVUELTA:
+            pasos[(e.area_origen_id, e.sin_procesar)].kg -= kg_entregados(e)
+    return [p for p in pasos.values() if p.kg > 0]
+
+
 def saldo_etapa(operacion, es_primera: bool, ratio: Decimal | None) -> SaldoEtapa:
     no_conforme = MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
     mermas = list(operacion.mermas.all())
     emitidas = list(operacion.entregas_emitidas.all())
     recibidas = list(operacion.entregas_recibidas.all())
+    propias = [e for e in emitidas if e.area_origen_id is None and e.estado != Estado.DEVUELTA]
+    reingresos = [e for e in emitidas if e.es_reingreso and e.estado == Estado.RECIBIDA]
+
+    def fuera(sin_procesar: bool, estados=(Estado.RECIBIDA, Estado.EN_TRANSITO)) -> Decimal:
+        """Kg que salieron de la etapa y no volvieron a ella."""
+        salidas = sum(
+            (kg_entregados(e) for e in propias if e.sin_procesar == sin_procesar and e.estado in estados), CERO,
+        )
+        return salidas - sum((e.kg_recibidos for e in reingresos if e.sin_procesar == sin_procesar), CERO)
+
+    hay_pasos = any(e.area_destino_id for e in emitidas)
     return SaldoEtapa(
         es_primera=es_primera,
         producido=_sumar(operacion.resultados_produccion.all(), ratio),
         no_conforme=_sumar([m for m in mermas if m.clasificacion == no_conforme], ratio),
         merma=_sumar([m for m in mermas if m.clasificacion != no_conforme], ratio),
-        recibido=sum((e.kg_recibidos for e in recibidas if e.estado == Estado.RECIBIDA), CERO),
+        recibido=sum((e.kg_recibidos for e in recibidas if e.estado == Estado.RECIBIDA and not e.es_reingreso), CERO),
         por_recibir=sum((e.kg for e in recibidas if e.estado == Estado.EN_TRANSITO), CERO),
-        entregado=sum((kg_entregados(e) for e in emitidas if e.estado == Estado.RECIBIDA), CERO),
-        en_transito=sum((e.kg for e in emitidas if e.estado == Estado.EN_TRANSITO), CERO),
+        apartado=fuera(True),
+        salido=fuera(False),
+        entregado=fuera(False, (Estado.RECIBIDA,)),
+        en_transito=sum((e.kg for e in emitidas if e.estado == Estado.EN_TRANSITO and not e.sin_procesar), CERO),
+        de_paso=sum((p.kg for p in pasos_de(operacion) if not p.sin_procesar), CERO) if hay_pasos else CERO,
         aceptado=sum(
-            (e.kg_recibidos for e in emitidas if e.estado == Estado.RECIBIDA and e.operacion_destino_id is None), CERO,
+            (e.kg_recibidos for e in emitidas if e.estado == Estado.RECIBIDA and e.es_nepa), CERO,
         ),
         por_aclarar=sum((e.kg - e.kg_recibidos for e in emitidas if e.diferencia_estado == Diferencia.PENDIENTE), CERO),
     )
@@ -137,6 +208,8 @@ def saldo_etapa(operacion, es_primera: bool, ratio: Decimal | None) -> SaldoEtap
 def falta_entregar_a_almacenes(orden, saldo: SaldoEtapa) -> bool:
     """La última etapa todavía tiene, o puede llegar a tener, kg por entregar."""
     if orden.estado != OrdenProduccion.Estado.COMPLETADA:
+        return True
+    if saldo.de_paso > 0:
         return True
     if saldo.por_entregar is None:
         # Sin peso por unidad no se sabe cuánto queda: basta una entrega con el ID terminado.
@@ -179,7 +252,17 @@ def control_final(operacion) -> ControlCalidad | None:
 # ---------------------------------------------------------------------------
 
 def tiene_material(operacion) -> bool:
-    return operacion.entregas_recibidas.filter(estado=Estado.RECIBIDA).exists()
+    return saldo_etapa(operacion, False, None).material > 0
+
+
+def _fuera_de_ruta(operacion, sin_procesar: bool) -> str:
+    """Áreas donde hay, o adonde va, material de la etapa fuera de la ruta. Vacío si no hay."""
+    areas = {p.area.nombre for p in pasos_de(operacion) if p.sin_procesar == sin_procesar}
+    areas |= {
+        e.area_destino.nombre for e in operacion.entregas_emitidas.all()
+        if e.area_destino_id and e.estado == Estado.EN_TRANSITO and e.sin_procesar == sin_procesar
+    }
+    return ", ".join(sorted(areas))
 
 
 def impedimento_para_finalizar(operacion) -> str | None:
@@ -189,6 +272,9 @@ def impedimento_para_finalizar(operacion) -> str | None:
         return None
     if operacion.entregas_recibidas.filter(estado=Estado.EN_TRANSITO).exists():
         return "Hay material en tránsito hacia esta etapa: confírmelo o devuélvalo antes de finalizar."
+    areas = _fuera_de_ruta(anterior, False) or _fuera_de_ruta(operacion, True)
+    if areas:
+        return f"Hay material de este ID de paso en {areas}: recíbalo o regístrelo como merma antes de finalizar."
     control = control_final(anterior)
     if (
         anterior.estado != EstadoEtapa.COMPLETADA
@@ -225,44 +311,143 @@ def _siguiente_numero(es_nepa: bool) -> str:
     return f"{'NEPA' if es_nepa else 'WIP'}-{secuencia.ultimo_numero:05d}"
 
 
-@transaction.atomic
-def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", observaciones: str = "") -> EntregaProduccion:
+def _area(area_id: int) -> AreaProduccion:
+    area = next((a for a in areas_de_planta() if a.id == area_id), None)
+    if area is None:
+        raise WipError("El área no existe o no recibe material por WIP.")
+    return area
+
+
+@dataclass
+class _Destino:
+    etapa: ProduccionOperacion | None = None
+    area: AreaProduccion | None = None
+    por_ruta: bool = True
+
+    @property
+    def es_nepa(self) -> bool:
+        return self.etapa is None and self.area is None
+
+    @property
+    def nombre(self) -> str:
+        return nombre_etapa(self.etapa) if self.etapa else self.area.nombre if self.area else ALMACENES
+
+
+def _elegir_destino(operacion, area_origen, sin_procesar: bool, area_id: int | None) -> _Destino:
+    """A dónde va el material: sin área, a lo que sigue en la ruta."""
+    # Lo que está sin procesar sigue siendo de su etapa: lo previsto es que vuelva a ella.
+    previsto = operacion if sin_procesar else destino_de(operacion)
+    if area_id is None:
+        if sin_procesar and area_origen is None:
+            raise WipError("Elija el área de destino.")
+        return _Destino(previsto)
+    area = _area(area_id)
+    actual = area_origen.nombre if area_origen else nombre_etapa(operacion)
+    if prog.coincide_area(area.nombre, actual):
+        raise WipError(f"El material ya está en {actual}.")
+    if previsto and prog.coincide_area(area.nombre, nombre_etapa(previsto)):
+        return _Destino(previsto)
+    if prog.coincide_area(area.nombre, nombre_etapa(operacion)):
+        return _Destino(operacion, por_ruta=False)
+    return _Destino(area=area, por_ruta=False)
+
+
+def _disponible(operacion, area_origen, sin_procesar: bool) -> Decimal | None:
+    """Kg que pueden salir de donde está el material. None: hay registros en unidades sin peso."""
+    if area_origen:
+        return sum(
+            (p.kg for p in pasos_de(operacion) if p.area.id == area_origen.id and p.sin_procesar == sin_procesar), CERO,
+        )
+    ctx = prog.indice_cartera().get(operacion.orden_ruta.orden_produccion_id)
+    saldo = saldo_etapa(operacion, _anterior(operacion) is None, ctx.ratio_kg if ctx else None)
+    if not sin_procesar:
+        return saldo.por_entregar
+    return None if saldo.por_procesar is None else max(saldo.por_procesar, CERO)
+
+
+def _bloquear_operacion(operacion_id: int) -> tuple[OrdenProduccion, ProduccionOperacion]:
     try:
         orden = _bloquear_orden(rutas__operaciones=operacion_id)
     except OrdenProduccion.DoesNotExist:
         raise WipError("La etapa no existe.") from None
-    operacion = ProduccionOperacion.objects.select_related("ruta_operacion__ruta_paso").get(id=operacion_id)
-    destino = destino_de(operacion)
-    es_nepa = destino is None
+    return orden, ProduccionOperacion.objects.select_related("ruta_operacion__ruta_paso", "orden_ruta").get(id=operacion_id)
+
+
+def _exigir_orden_abierta(orden, operacion, sin_procesar: bool) -> None:
     # La OT se completa con la calidad final de la última etapa, antes de entregar a Almacenes.
     if orden.estado != OrdenProduccion.Estado.EN_PROCESO and not (
-        es_nepa and orden.estado == OrdenProduccion.Estado.COMPLETADA
+        orden.estado == OrdenProduccion.Estado.COMPLETADA and not sin_procesar and destino_de(operacion) is None
     ):
         raise WipError("La orden de trabajo no está en proceso.")
-    if destino and destino.estado == EstadoEtapa.COMPLETADA:
-        raise WipError(f"{nombre_etapa(destino)} ya terminó y no recibe más material.")
 
-    control = control_final(operacion)
-    aprobada = control is not None and control.resultado == ControlCalidad.Resultado.APROBADO
-    if control is not None and not aprobada:
-        raise WipError("La calidad final de la etapa no está aprobada: no se puede entregar.")
-    if aprobada:
-        calidad_por = nombre_usuario(control.usuario)
-    elif EXIGE_VISTO_BUENO and not calidad_por:
-        raise WipError("Indique quién dio el visto bueno de Calidad.")
 
-    ctx = prog.indice_cartera().get(orden.id)
-    disponible = saldo_etapa(operacion, _anterior(operacion) is None, ctx.ratio_kg if ctx else None).por_entregar
+def _crear_merma(usuario, operacion, area, sin_procesar: bool, kg: Decimal, motivo: str) -> EntregaProduccion:
+    ahora = timezone.now()
+    return EntregaProduccion.objects.create(
+        numero=_siguiente_numero(False), operacion_origen=operacion, area_origen=area, sin_procesar=sin_procesar,
+        kg=kg, estado=Estado.BAJA, motivo_desvio=motivo, entregada_por=usuario, entregada_en=ahora,
+        cerrada_por=usuario, cerrada_en=ahora,
+    )
+
+
+@transaction.atomic
+def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", observaciones: str = "", *,
+             destino: int | None = None, area_origen: int | None = None, sin_procesar: bool = False,
+             motivo: str = "", kg_merma: Decimal | None = None) -> EntregaProduccion:
+    """Saca kg de una etapa, o del área de paso `area_origen`, hacia la ruta o hacia el área `destino`."""
+    orden, operacion = _bloquear_operacion(operacion_id)
+    desde = _area(area_origen) if area_origen else None
+    hacia = _elegir_destino(operacion, desde, sin_procesar, destino)
+    vuelve = hacia.etapa is not None and hacia.etapa.id == operacion.id
+    _exigir_orden_abierta(orden, operacion, sin_procesar)
+    if hacia.etapa and hacia.etapa.estado == EstadoEtapa.COMPLETADA and (sin_procesar or not vuelve):
+        raise WipError(f"{hacia.nombre} ya terminó y no recibe más material.")
+    if sin_procesar and operacion.estado == EstadoEtapa.COMPLETADA:
+        raise WipError(f"{nombre_etapa(operacion)} ya terminó: no tiene material sin procesar.")
+    if not hacia.por_ruta and not motivo:
+        raise WipError(f"Indique por qué va a {hacia.nombre}, que no es lo que sigue en la ruta.")
+    if kg_merma and not desde:
+        raise WipError("La merma de la etapa se registra en Ejecución.")
+
+    # Calidad libera lo que avanza en la ruta; un desvío solo lo mueve de lugar.
+    if not sin_procesar:
+        avanza = hacia.por_ruta
+        control = control_final(operacion)
+        aprobada = control is not None and control.resultado == ControlCalidad.Resultado.APROBADO
+        if control is not None and not aprobada and (avanza or desde is None):
+            raise WipError("La calidad final de la etapa no está aprobada: no se puede entregar.")
+        if aprobada:
+            calidad_por = nombre_usuario(control.usuario)
+        elif avanza and EXIGE_VISTO_BUENO and not calidad_por:
+            raise WipError("Indique quién dio el visto bueno de Calidad.")
+
+    disponible = _disponible(operacion, desde, sin_procesar)
     # Sin peso por unidad, a Almacenes se entregan los kg que marque la balanza.
-    if disponible is None and not es_nepa:
+    if disponible is None and not hacia.es_nepa:
         raise WipError("Hay registros en unidades sin peso: no se conocen los kg disponibles.")
-    if disponible is not None and kg > disponible:
+    if disponible is not None and kg + (kg_merma or CERO) > disponible:
         raise WipError(f"Solo hay {prog._q(disponible)} kg listos para entregar.")
 
+    if kg_merma:
+        _crear_merma(usuario, operacion, desde, sin_procesar, kg_merma, motivo or f"Merma al pasar por {desde.nombre}")
     return EntregaProduccion.objects.create(
-        numero=_siguiente_numero(es_nepa), operacion_origen=operacion, operacion_destino=destino, kg=kg,
+        numero=_siguiente_numero(hacia.es_nepa), operacion_origen=operacion, operacion_destino=hacia.etapa,
+        area_origen=desde, area_destino=hacia.area, sin_procesar=sin_procesar, motivo_desvio=motivo, kg=kg,
         calidad_por=calidad_por, observaciones=observaciones, entregada_por=usuario,
     )
+
+
+@transaction.atomic
+def registrar_merma_de_paso(usuario, operacion_id: int, area_origen: int, sin_procesar: bool, kg: Decimal,
+                            motivo: str) -> EntregaProduccion:
+    """Da de baja kg que se perdieron en un área de paso."""
+    orden, operacion = _bloquear_operacion(operacion_id)
+    _exigir_orden_abierta(orden, operacion, sin_procesar)
+    area = _area(area_origen)
+    disponible = _disponible(operacion, area, sin_procesar)
+    if kg > disponible:
+        raise WipError(f"Solo hay {prog._q(disponible)} kg de paso en {area.nombre}.")
+    return _crear_merma(usuario, operacion, area, sin_procesar, kg, motivo)
 
 
 def _bloquear_entrega(entrega_id: int) -> EntregaProduccion:
@@ -298,7 +483,7 @@ def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "") -> EntregaP
     falta = kg < entrega.kg
     if falta and not motivo:
         raise WipError("Indique por qué llegaron menos kg.")
-    if entrega.operacion_destino_id is None:
+    if entrega.es_nepa:
         control = control_final(entrega.operacion_origen)
         if control is not None and control.resultado != ControlCalidad.Resultado.APROBADO:
             raise WipError("Calidad no aprobó el producto después de esta entrega: rechácela para que vuelva a producción.")
