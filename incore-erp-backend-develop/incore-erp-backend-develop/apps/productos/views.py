@@ -22,8 +22,10 @@ from apps.productos.models import (
     EspecificacionBolsa,
     ProductoSubcategoria,
     PresentacionProducto,
+    VersionDiseno,
 )
 from apps.productos.serializers import (
+    CambiarDisenoSerializer,
     ProductoCategoriaSerializer,
     ProductoSerializer,
     ProductoVersionSerializer,
@@ -34,6 +36,7 @@ from apps.productos.serializers import (
     ProductoSubcategoriaSerializer,
     PresentacionProductoSerializer,
 )
+from apps.productos.services.diseno_service import cambiar_diseno
 from apps.productos.services.foto_producto_service import subir as subir_foto
 from apps.productos.services.importar_productos_service import (
     importar as importar_productos,
@@ -62,7 +65,8 @@ class ProductoViewSet(viewsets.ModelViewSet):
             Prefetch(
                 "versiones",
                 queryset=ProductoVersion.objects.select_related("especificacion_bolsa", "especificacion_bobina"),
-            )
+            ),
+            Prefetch("disenos", queryset=VersionDiseno.objects.select_related("usuario")),
         )
 
     @action(detail=False, methods=["get"])
@@ -111,6 +115,17 @@ class ProductoViewSet(viewsets.ModelViewSet):
         producto = self.get_object()
         subir_foto(producto, entrada.validated_data["foto"])
         return Response(self.get_serializer(producto).data)
+
+    @action(detail=True, methods=["post"], url_path="cambiar-diseno")
+    def cambiar_diseno(self, request, pk=None):
+        """Arte nuevo en un homologado impreso: 1.0 → 1.1, con el mismo número de homologación."""
+        if not request.user.has_perm("productos.homologar_producto"):
+            raise PermissionDenied("Cambiar el diseño de un producto homologado necesita el permiso de homologar.")
+        entrada = CambiarDisenoSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        datos = entrada.validated_data
+        cambiar_diseno(self.get_object().id, datos["arte"], datos["cambio"], request.user)
+        return Response(self.get_serializer(self.get_object()).data)
 
     @staticmethod
     def _enlazar_costo(version_data):
@@ -235,15 +250,34 @@ class ProductoViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="crear-comercial")
     def crear_comercial(self, request):
-        """Crea ficha, versión técnica y especificación en una transacción."""
+        """Crea ficha, versión técnica y especificación en una transacción.
+
+        `a_partir_de` (id de un producto) completa lo que el formulario no pide: textos de la
+        ficha técnica, país de origen, laminado, medio y refilado.
+        """
         from django.db import transaction
+        from rest_framework.exceptions import ValidationError
+
+        origen = None
+        if a_partir_de := request.data.get("a_partir_de"):
+            origen = Producto.objects.filter(pk=a_partir_de).first() if str(a_partir_de).isdigit() else None
+            if origen is None:
+                raise ValidationError({"a_partir_de": "El producto de origen no existe."})
+        version_origen = origen.versiones.order_by("-numero_version").first() if origen else None
+        heredados = {c: getattr(version_origen, c) for c in ("laminado", "medio", "refilado")} if version_origen else {}
 
         with transaction.atomic():
             producto_serializer = self.get_serializer(data=request.data.get("producto", {}))
             producto_serializer.is_valid(raise_exception=True)
-            producto = producto_serializer.save()
+            producto = producto_serializer.save(
+                **({"pais_origen": origen.pais_origen} if origen and not producto_serializer.validated_data.get("pais_origen") else {})
+            )
+            if ficha := getattr(origen, "ficha_tecnica", None):
+                ficha.pk, ficha.producto, ficha._state.adding = None, producto, True
+                ficha.save()
 
             version_data = {
+                **heredados,
                 **request.data.get("version", {}),
                 "producto": producto.pk,
                 "numero_version": 1,
@@ -257,7 +291,6 @@ class ProductoViewSet(viewsets.ModelViewSet):
             bolsa_data = request.data.get("especificacion_bolsa")
             bobina_data = request.data.get("especificacion_bobina")
             if bool(bolsa_data) == bool(bobina_data):
-                from rest_framework.exceptions import ValidationError
                 raise ValidationError({
                     "especificacion": "Envía una especificación de bolsa o de bobina, no ambas."
                 })

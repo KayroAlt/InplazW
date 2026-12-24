@@ -8,6 +8,7 @@ from apps.productos.models import (
     ProductoSubcategoria,
     PresentacionProducto,
     FichaTecnica,
+    VersionDiseno,
     
     )
 
@@ -51,6 +52,20 @@ class FotoProductoSerializer(serializers.Serializer):
     foto = serializers.FileField()
 
 
+class CambiarDisenoSerializer(serializers.Serializer):
+    arte = serializers.FileField()
+    cambio = serializers.CharField(max_length=500)
+
+
+class VersionDisenoSerializer(serializers.ModelSerializer):
+    version = serializers.CharField(source="etiqueta", read_only=True)
+    usuario = serializers.CharField(source="usuario.username", read_only=True, default=None)
+
+    class Meta:
+        model = VersionDiseno
+        fields = ["id", "version", "arte", "cambio", "usuario", "fecha"]
+
+
 class FichaTecnicaSerializer(serializers.ModelSerializer):
     class Meta:
         model = FichaTecnica
@@ -66,6 +81,8 @@ class ProductoSerializer(serializers.ModelSerializer):
     subcategoria_nombre = serializers.CharField(source="subcategoria.nombre", read_only=True, default=None)
     versiones = serializers.SerializerMethodField()
     ficha_tecnica = serializers.SerializerMethodField()
+    # Del diseño vigente al original. Vacío: el producto sigue en 1.0.
+    disenos = VersionDisenoSerializer(many=True, read_only=True)
 
     def get_ficha_tecnica(self, obj):
         ficha = getattr(obj, "ficha_tecnica", None)
@@ -165,6 +182,7 @@ class ProductoSerializer(serializers.ModelSerializer):
             "versiones",
             "presentacion",
             "ficha_tecnica",
+            "disenos",
             "estado_homologacion",
             "numero_homologacion",
             "homologado_por",

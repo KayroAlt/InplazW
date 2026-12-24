@@ -1,4 +1,4 @@
-import { versionActual } from "./productos.model";
+import { versionDiseno } from "./productos.model";
 import type { ProductoComercialDetalle } from "./productos.types";
 
 /** `null` se imprime como casilla gris, igual que en el formato en papel. */
@@ -52,7 +52,6 @@ export function textoFuelles(f: Fuelles): string | null {
 
 export function datosFicha(producto: ProductoComercialDetalle, categoria: string): DatosFicha {
   const version = [...producto.versiones].sort((a, b) => b.numero_version - a.numero_version)[0];
-  const actual = versionActual(producto, categoria);
   const bolsa = version?.especificacion_bolsa;
   const bobina = version?.especificacion_bobina;
   const ficha = producto.ficha_tecnica;
@@ -79,7 +78,7 @@ export function datosFicha(producto: ProductoComercialDetalle, categoria: string
   return {
     nombre: producto.nombre,
     control: producto.numero_homologacion || "PENDIENTE",
-    version: actual ? `${actual.version_numero}.0` : "—",
+    version: version ? versionDiseno(producto) : "—",
     descripcion: producto.descripcion,
     secciones: [
       {

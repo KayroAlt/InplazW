@@ -19,6 +19,14 @@ export function opcionesColor(filas: MaterialCotizador[], actual: string) {
   return { valor: igual ?? actual, opciones: igual || !actual ? opciones : [...opciones, actual] };
 }
 
+/** Versión del diseño vigente. No es `numero_version`, que también sube al corregir datos con el Excel. */
+export const versionDiseno = (producto: Pick<ProductoComercialDetalle, "disenos">) => producto.disenos?.[0]?.version ?? "1.0";
+
+export function siguienteVersion(producto: Pick<ProductoComercialDetalle, "disenos">): string {
+  const [mayor, menor] = versionDiseno(producto).split(".");
+  return `${mayor}.${Number(menor) + 1}`;
+}
+
 /** Última versión del producto, con la forma que usan la tabla, la ficha y el PDF. */
 export function versionActual(producto: ProductoComercialDetalle, categoria: string): ProductoBusquedaResultado | undefined {
   const version = [...producto.versiones].sort((a, b) => b.numero_version - a.numero_version)[0];
