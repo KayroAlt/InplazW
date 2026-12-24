@@ -354,8 +354,8 @@ class PrecioTests(Base):
 
     def test_listado_no_consulta_por_producto(self):
         self.importar(BOLSA)
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             self.client.get(URL)
         self.importar(*({**BOLSA, "CODIGO": 2000 + i} for i in range(5)))
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             self.assertEqual(len(self.client.get(URL).data), 6)

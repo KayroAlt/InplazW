@@ -2,6 +2,7 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   CheckCircle2,
+  Copy,
   Eye,
   Search,
   Pencil,
@@ -31,8 +32,9 @@ import type { ProductoBusquedaResultado } from "@/features/comercial/comercial.t
 import ProductoComercialWizardModal from "./ProductoComercialWizardModal";
 import ImportarProductosModal from "./ImportarProductosModal";
 import SubirFotoButton from "./SubirFotoButton";
-import { formatoBs, precioDeMargen, versionActual } from "./productos.model";
-import type { PrecioProducto, Producto } from "./productos.types";
+import VersionesDiseno from "./VersionesDiseno";
+import { formatoBs, precioDeMargen, versionActual, versionDiseno } from "./productos.model";
+import type { PrecioProducto, Producto, ProductoComercialDetalle } from "./productos.types";
 import "./productos-oscuro.css";
 
 export default function ProductosPage() {
@@ -50,6 +52,7 @@ export default function ProductosPage() {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [mensajeGuardado, setMensajeGuardado] = useState("");
   const [productoEditando, setProductoEditando] = useState<Producto | null>(null);
+  const [plantilla, setPlantilla] = useState<Producto | null>(null);
   const [consultadoId, setConsultadoId] = useState<number | null>(null);
 
   //Estado del pdf
@@ -181,9 +184,16 @@ export default function ProductosPage() {
     setModalAbierto(true);
   };
 
+  const abrirCopia = (producto: Producto) => {
+    setConsultadoId(null);
+    setPlantilla(producto);
+    abrirNuevo();
+  };
+
   const cerrarModalProducto = () => {
     setModalAbierto(false);
     setProductoEditando(null);
+    setPlantilla(null);
   };
 
   return (
@@ -414,7 +424,7 @@ export default function ProductosPage() {
                   <Badge variant="outline">{nombreCategoria(p.categoria)}</Badge>
                   <Badge variant="secondary">{p.unidad_medida}</Badge>
                   <Badge variant={p.estado ? "success" : "destructive"}>{p.estado ? "Activo" : "Inactivo"}</Badge>
-                  {version && <Badge variant="info">v{version.version_numero}</Badge>}
+                  {version && <Badge variant="info">v{versionDiseno(p)}</Badge>}
                 </div>
 
                 <div className="space-y-1 border-t border-slate-100 pt-3 text-sm">
@@ -648,6 +658,7 @@ export default function ProductosPage() {
       {modalAbierto && <ProductoComercialWizardModal
         open={modalAbierto}
         producto={productoEditando}
+        plantilla={plantilla}
         onClose={cerrarModalProducto}
         onSuccess={() => {
           setMensajeGuardado(productoEditando ? "Los cambios del producto se guardaron correctamente." : "El producto se creó correctamente.");
@@ -664,7 +675,7 @@ export default function ProductosPage() {
         />
       )}
 
-      {productoConsultado && <ProductoDetalleDialog producto={productoConsultado} categoria={nombreCategoria(productoConsultado.categoria)} version={catalogoPorProducto.get(productoConsultado.id)} precio={precios?.[productoConsultado.id]} onClose={() => setConsultadoId(null)} />}
+      {productoConsultado && <ProductoDetalleDialog producto={productoConsultado} categoria={nombreCategoria(productoConsultado.categoria)} version={catalogoPorProducto.get(productoConsultado.id)} precio={precios?.[productoConsultado.id]} onCopiar={() => abrirCopia(productoConsultado)} onClose={() => setConsultadoId(null)} />}
     </div>
   );
 }
@@ -726,7 +737,7 @@ function PrecioDetalle({ precio }: { precio: PrecioProducto }) {
   );
 }
 
-function ProductoDetalleDialog({ producto, categoria, version, precio, onClose }: { producto: Producto; categoria: string; version?: ProductoBusquedaResultado; precio?: PrecioProducto; onClose: () => void }) {
+function ProductoDetalleDialog({ producto, categoria, version, precio, onCopiar, onClose }: { producto: ProductoComercialDetalle; categoria: string; version?: ProductoBusquedaResultado; precio?: PrecioProducto; onCopiar: () => void; onClose: () => void }) {
   const bag = version?.especificacion_bolsa;
   const roll = version?.especificacion_bobina;
   const itemClass = "rounded-lg border border-border bg-background px-3 py-3";
@@ -736,13 +747,14 @@ function ProductoDetalleDialog({ producto, categoria, version, precio, onClose }
       <div className="overflow-y-auto p-5 sm:p-6"><div className="mb-4 space-y-3">{producto.imagen && <img src={producto.imagen} alt={producto.nombre} className="h-56 w-full rounded-lg border border-border bg-background object-contain" />}<SubirFotoButton productoId={producto.id} tieneFoto={Boolean(producto.imagen)} /></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <DetailItem label="Categoría" value={categoria} className={itemClass} /><DetailItem label="Subcategoría" value={version?.subcategoria ?? "Sin subcategoría"} className={itemClass} /><DetailItem label="Unidad de medida" value={producto.unidad_medida} className={itemClass} />
         <DetailItem label="Material" value={version?.material ?? "No especificado"} className={itemClass} /><DetailItem label="Color" value={version?.color_bolsa || "Sin color"} className={itemClass} /><DetailItem label="Micraje" value={version?.micraje != null ? `${version.micraje} µm` : "No especificado"} className={itemClass} /><DetailItem label="Capas" value={version?.capas ?? "No especificadas"} className={itemClass} />
-        <DetailItem label="Impresión" value={version ? version.impresion ? "Sí" : "No" : "No especificado"} className={itemClass} /><DetailItem label="Versión" value={version ? `v${version.version_numero}` : "Sin versión técnica"} className={itemClass} /><DetailItem label="N.º homologación" value={producto.numero_homologacion || "PENDIENTE"} className={itemClass} />
+        <DetailItem label="Impresión" value={version ? version.impresion ? "Sí" : "No" : "No especificado"} className={itemClass} /><DetailItem label="Versión" value={version ? versionDiseno(producto) : "Sin versión técnica"} className={itemClass} /><DetailItem label="N.º homologación" value={producto.numero_homologacion || "PENDIENTE"} className={itemClass} />
       </div>
+        <VersionesDiseno producto={producto} impreso={Boolean(version?.impresion)} />
         {precio && <PrecioDetalle precio={precio} />}
         {producto.descripcion && <p className="mt-4 rounded-lg bg-secondary/50 p-3 text-sm text-foreground">{producto.descripcion}</p>}
         {bag && <section className="mt-5"><h3 className="mb-2 text-sm font-semibold text-foreground">Especificación de bolsa</h3><div className="grid gap-3 sm:grid-cols-2"><DetailItem label="Ancho doblado" value={`${bag.ancho_doblado} cm`} className={itemClass} /><DetailItem label="Ancho desdoblado" value={bag.ancho_desdoblado ? `${bag.ancho_desdoblado} cm` : "—"} className={itemClass} /><DetailItem label="Largo doblado" value={`${bag.largo_doblado} cm`} className={itemClass} /><DetailItem label="Sello / troquel" value={[bag.tipo_sello, bag.tipo_troquel].filter(Boolean).join(" · ") || "—"} className={itemClass} /></div></section>}
         {roll && <section className="mt-5"><h3 className="mb-2 text-sm font-semibold text-foreground">Especificación de bobina</h3><div className="grid gap-3 sm:grid-cols-2"><DetailItem label="Ancho" value={`${roll.ancho} cm`} className={itemClass} /><DetailItem label="Longitud" value={roll.longitud ? `${roll.longitud} m` : "—"} className={itemClass} /><DetailItem label="Diámetro" value={roll.diametro ? `${roll.diametro} cm` : "—"} className={itemClass} /><DetailItem label="Núcleo" value={roll.tipo_nucleo || "—"} className={itemClass} /></div></section>}
-      </div><footer className="flex justify-end border-t border-border px-5 py-4 sm:px-6"><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary">Cerrar</button></footer>
+      </div><footer className="flex flex-wrap justify-between gap-2 border-t border-border px-5 py-4 sm:px-6"><button type="button" title="Para otra medida, material o espesor: entra como pendiente, sin número de homologación" onClick={onCopiar} className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary"><Copy className="h-4 w-4" />Crear a partir de este</button><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary">Cerrar</button></footer>
     </section>
   </div>;
 }

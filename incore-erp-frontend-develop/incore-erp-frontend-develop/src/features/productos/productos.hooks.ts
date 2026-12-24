@@ -107,6 +107,17 @@ export function useSubirFoto() {
   });
 }
 
+export function useCambiarDiseno() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, arte, cambio }: { id: number; arte: File; cambio: string }) => productosApi.cambiarDiseno(id, arte, cambio),
+    onSuccess: producto => {
+      queryClient.setQueryData(productosQueryKeys.producto(producto.id), producto);
+      return queryClient.invalidateQueries({ queryKey: productosQueryKeys.lista() });
+    },
+  });
+}
+
 /** Como useProducto, pero siempre vuelve a consultar al abrir. */
 export function useProductoAlDia(id: number) {
   return useQuery({

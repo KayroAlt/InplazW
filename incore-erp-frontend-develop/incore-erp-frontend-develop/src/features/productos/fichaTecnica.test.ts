@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { datosFicha, textoFuelles } from "./fichaTecnica.model";
 import { crearFichaPDF } from "./fichaTecnica.pdf";
+import { siguienteVersion } from "./productos.model";
 import type { ProductoComercialDetalle } from "./productos.types";
 
 const producto = {
@@ -25,6 +26,13 @@ describe("datosFicha", () => {
     expect(valor(producto, "ESPESOR (MICRONAJE)")).toBe("80 micras");
     expect(valor(producto, "DETALLES DE FUELLE/PLIEGUE")).toBe("6 cm parte inferior");
     expect(valor(producto, "CONTENIDO POR JABA")).toBeNull();
+  });
+  it("la versión sale del diseño, no de las correcciones de datos", () => {
+    const corregido = { ...producto, versiones: [{ ...producto.versiones[0], numero_version: 4 }] };
+    expect(datosFicha(corregido, "Bolsas").version).toBe("1.0");
+    const disenos = [{ version: "1.10" }, { version: "1.9" }] as ProductoComercialDetalle["disenos"];
+    expect(datosFicha({ ...corregido, disenos }, "Bolsas").version).toBe("1.10");
+    expect(siguienteVersion({ disenos })).toBe("1.11");
   });
   it("junta los fuelles laterales iguales", () => {
     expect(textoFuelles({ fuelle_izquierdo: "7.50", fuelle_derecho: "7.50" })).toBe("7,5 cm a cada lado");

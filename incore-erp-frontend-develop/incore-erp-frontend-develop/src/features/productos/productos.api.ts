@@ -105,6 +105,13 @@ export const productosApi = {
     return api.post(`/productos/productos/${id}/foto/`, datos, { config: { timeout: 60_000 } });
   },
 
+  cambiarDiseno: async (id: number, arte: File, cambio: string): Promise<ProductoComercialDetalle> => {
+    const datos = new FormData();
+    datos.append("arte", arte);
+    datos.append("cambio", cambio);
+    return api.post(`/productos/productos/${id}/cambiar-diseno/`, datos, { config: { timeout: 60_000 } });
+  },
+
   plantilla: async (): Promise<Blob> =>
     api.get("/productos/productos/plantilla/", { config: { responseType: "blob" } }),
 

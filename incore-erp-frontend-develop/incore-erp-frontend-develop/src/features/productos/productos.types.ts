@@ -20,6 +20,8 @@ export interface ProductoSubcategoria {
 }
 
 export interface ProductoComercialCreate {
+  /** Producto del que se copian los datos que el formulario no pide. */
+  a_partir_de?: number;
   producto: {
     categoria: number;
     subcategoria?: number | null;
@@ -134,6 +136,18 @@ export interface ProductoComercialDetalle extends Producto {
   }>;
   presentacion: (NonNullable<ProductoComercialCreate["presentacion"]> & { id: number }) | null;
   ficha_tecnica: FichaTecnica | null;
+  /** Del diseño vigente al original. Vacío: el producto sigue en 1.0. */
+  disenos: VersionDiseno[];
+}
+
+/** Cambio del diseño impreso, con el mismo número de homologación. */
+export interface VersionDiseno {
+  id: number;
+  version: string;
+  arte: string | null;
+  cambio: string;
+  usuario: string | null;
+  fecha: string;
 }
 
 /** Textos de la ficha técnica que llegan con el Excel. */

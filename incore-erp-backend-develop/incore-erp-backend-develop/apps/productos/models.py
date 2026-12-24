@@ -302,3 +302,33 @@ class FichaTecnica(models.Model):
 
     def __str__(self):
         return f"Ficha técnica - {self.producto}"
+
+class VersionDiseno(models.Model):
+    """Cambio del diseño impreso (1.0 → 1.1): conserva el producto y su número de homologación.
+
+    `desde` es la primera versión técnica con este diseño. Las siguientes, como las que crea el Excel al
+    corregir datos, lo mantienen hasta el próximo cambio. Un producto sin registros está en 1.0.
+    """
+    producto = models.ForeignKey("productos.Producto", on_delete=models.CASCADE, related_name="disenos")
+    numero = models.PositiveSmallIntegerField()
+    desde = models.OneToOneField("productos.ProductoVersion", on_delete=models.PROTECT, related_name="diseno_iniciado")
+    arte = models.ImageField(upload_to="productos/disenos/", blank=True)
+    cambio = models.CharField(max_length=500)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    fecha = models.DateTimeField()
+
+    class Meta:
+        db_table = "version_diseno_producto"
+        verbose_name = "Versión de diseño"
+        verbose_name_plural = "Versiones de diseño"
+        ordering = ["producto", "-numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["producto", "numero"], name="unique_version_diseno_producto"),
+        ]
+
+    def __str__(self):
+        return f"{self.producto} - Diseño {self.etiqueta}"
+
+    @property
+    def etiqueta(self):
+        return f"1.{self.numero}"

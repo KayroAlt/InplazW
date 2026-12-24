@@ -597,7 +597,16 @@ type ProductoComercialWizardModalProps = {
 
   modo?: ProductoComercialWizardMode;
   producto?: Producto | null;
+  /** Producto del que parte uno nuevo: copia sus datos para cambiar la medida u otra característica. */
+  plantilla?: Producto | null;
 };
+
+/** Lo que hace de una copia otro producto. Si nada de esto cambia, solo se duplicaría. */
+const CAMPOS_FISICOS = [
+  "categoria", "material", "layers", "color", "micraje", "width", "widthFlat", "foldLength", "meters", "fuelle",
+  "sideMeasures", "commonSideMeasure", "commonLengthSideMeasure", "bobinaSideMeasures", "bobinaCommonSideMeasure",
+  "troquel", "sello", "pestana", "filmConfig", "diameter", "coreDiameter", "coreType", "finishes", "otherFinish", "impression",
+] as const satisfies ReadonlyArray<keyof Wizard>;
 
 export default function ProductoComercialWizardModal({
   open,
@@ -606,6 +615,7 @@ export default function ProductoComercialWizardModal({
   onSolicitudCreada,
   modo = "catalogo",
   producto,
+  plantilla,
 }: ProductoComercialWizardModalProps) {
   // Estado de navegación y datos temporales de esta creación.
   const [step, setStep] = useState(0);
@@ -628,7 +638,10 @@ export default function ProductoComercialWizardModal({
 
   const create = useCreateProductoComercial();
   const update = useUpdateProductoComercial();
-  const { data: productoDetalle, isLoading: cargandoDetalle } = useProducto(producto?.id ?? 0, open && Boolean(producto));
+  // Producto del que se cargan los datos: el que se edita o el que se copia.
+  const base = producto ?? plantilla;
+  const [copiado, setCopiado] = useState<Wizard | null>(null);
+  const { data: productoDetalle, isLoading: cargandoDetalle } = useProducto(base?.id ?? 0, open && Boolean(base));
   const { data: categories = [] } = useProductosCategorias();
   const { data: products = [] } = useProductos();
   // El catálogo de materiales solo se consulta en el flujo de solicitud comercial.
@@ -820,7 +833,7 @@ export default function ProductoComercialWizardModal({
 
   useEffect(() => {
     if (!open) return;
-    if (!producto) return;
+    if (!base) return;
     if (!productoDetalle) return;
     const detalle = productoDetalle as ProductoComercialDetalle;
     const version = [...(detalle.versiones ?? [])].sort((a, b) => b.numero_version - a.numero_version)[0];
@@ -929,15 +942,16 @@ export default function ProductoComercialWizardModal({
     };
     const timer = window.setTimeout(() => {
       setForm(formPrecargado);
+      setCopiado(formPrecargado);
       setStep(0);
       setError("");
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [open, producto, productoDetalle, categories]);
+  }, [open, base, productoDetalle, categories]);
 
   // Reiniciar estados cuando se abre el modal para crear un producto nuevo.
   useEffect(() => {
-    if (!open || producto) return;
+    if (!open || base) return;
 
     setStep(0);
     setForm(initialForm);
@@ -960,7 +974,7 @@ export default function ProductoComercialWizardModal({
     setWeights(null);
     setCalculatingWeight(false);
     setWeightError("");
-  }, [open, producto]);
+  }, [open, base]);
 
   // Vista previa: usa el endpoint y las reglas de viabilidad existentes.
   // La evaluación no guarda producto ni crea registros de evaluación.
@@ -1174,8 +1188,8 @@ export default function ProductoComercialWizardModal({
   if (!open) return null;
   const set = <K extends keyof Wizard>(key: K, value: Wizard[K]) => setForm(current => ({ ...current, [key]: value }));
   const activeCategories = categories.filter(c => c.activo);
-  const categoryOptions = producto && !activeCategories.some(c => c.id === producto.categoria)
-    ? [...activeCategories, ...categories.filter(c => c.id === producto.categoria)]
+  const categoryOptions = base && !activeCategories.some(c => c.id === base.categoria)
+    ? [...activeCategories, ...categories.filter(c => c.id === base.categoria)]
     : activeCategories;
   const field = (label: string, key: keyof Wizard, props: { type?: string; required?: boolean; placeholder?: string; options?: string[] } = {}) => (
     <label className="block"><span className={labelClass}>{label}{props.required && <b className="text-red-500"> *</b>}</span>
@@ -1275,7 +1289,12 @@ export default function ProductoComercialWizardModal({
   // Construye el contrato de creación del módulo Productos y lo envía a la API.
   const save = async () => {
     setError("");
-    if (producto && cargandoDetalle) { setError("Espera a que termine de cargar la ficha del producto."); return; }
+    if (base && (cargandoDetalle || !productoDetalle)) { setError("Espera a que termine de cargar la ficha del producto."); return; }
+    if (plantilla && copiado && CAMPOS_FISICOS.every(campo => JSON.stringify(form[campo]) === JSON.stringify(copiado[campo]))) {
+      setError(`Todavía es igual a ${plantilla.codigo}: cambia la medida, el material, el espesor, el fuelle o el troquel.`);
+      setStep(1);
+      return;
+    }
     if (!categoryId) { setError("Selecciona una categoría activa del catálogo."); setStep(0); return; }
     const category = categoryOptions.find(c => c.id === categoryId);
     const productType = tipoProductoDesdeCategoria(category?.nombre);
@@ -1296,16 +1315,17 @@ export default function ProductoComercialWizardModal({
       form.content && `Contenido: ${form.content}`,
     ].filter(Boolean).join("\n");
     const descripcionExistente = (productoDetalle as ProductoComercialDetalle | undefined)?.descripcion ?? "";
-    const descripcionAdicional = producto
+    const descripcionAdicional = base
       ? descripcionExistente.split("\n").filter(linea => !/^(Aplicación prevista|Uso específico|Contenido):/i.test(linea.trim())).join("\n").trim()
       : "";
     const descripcionFinal = [descripcionAdicional, description].filter(Boolean).join("\n");
     const versionObservations = [form.notes, form.designId ? `Diseño asociado: ${form.designId}` : ""].filter(Boolean).join("\n");
-    const categoriaActual = productoDetalle?.categoria ?? producto?.categoria;
-    const subcategoriaActual = producto && categoriaActual === categoryId
-      ? productoDetalle?.subcategoria ?? producto.subcategoria
+    const categoriaActual = productoDetalle?.categoria ?? base?.categoria;
+    const subcategoriaActual = base && categoriaActual === categoryId
+      ? productoDetalle?.subcategoria ?? base.subcategoria
       : null;
     const request: ProductoComercialCreate = {
+      ...(plantilla ? { a_partir_de: plantilla.id } : {}),
       producto: { categoria: categoryId, subcategoria: subcategoriaActual, nombre: nombreGenerado, descripcion: descripcionFinal, unidad_medida: form.unit },
       version: {
         material: form.material, capas: form.layers, apto_alimento: form.food, micraje: form.micraje || null,
@@ -1565,7 +1585,7 @@ export default function ProductoComercialWizardModal({
       {field("Uso específico", "use", { placeholder: "Ej. Empaque general" })}
       {field("¿Qué contendrá?", "content")}
 
-      <div className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50/70 p-3"><label className={labelClass}>Usar producto homologado como referencia (no lo homologa)</label><div className="flex flex-col gap-2 sm:flex-row"><select className={inputClass} value={referenceId} onChange={e => setReferenceId(e.target.value)}><option value="">Empezar desde cero</option>{commercialProducts.map(p => <option key={p.id} value={p.id}>{p.codigo} · {p.nombre}</option>)}</select><button type="button" onClick={loadReference} disabled={!referenceId} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50">Cargar referencia</button></div></div>
+      {!plantilla && <div className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50/70 p-3"><label className={labelClass}>Usar producto homologado como referencia (no lo homologa)</label><div className="flex flex-col gap-2 sm:flex-row"><select className={inputClass} value={referenceId} onChange={e => setReferenceId(e.target.value)}><option value="">Empezar desde cero</option>{commercialProducts.map(p => <option key={p.id} value={p.id}>{p.codigo} · {p.nombre}</option>)}</select><button type="button" onClick={loadReference} disabled={!referenceId} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50">Cargar referencia</button></div></div>}
     </div>;
 
     if (step === 1) return <div className="space-y-5">{sectionTitle("Material y dimensiones", "Especificación asociada a la primera versión del producto")}
@@ -2723,9 +2743,9 @@ export default function ProductoComercialWizardModal({
   // Estructura compartida del modal: encabezado, navegación, panel de viabilidad y acciones.
   return <div className="tema-productos fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-2 sm:p-4">
     <div className="flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-      <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 className="text-base font-bold text-slate-800 sm:text-lg">{producto ? `Editar producto · ${producto.codigo}` : "Producto comercial nuevo"} · {steps[step]}</h2><button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></header>
+      <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 className="text-base font-bold text-slate-800 sm:text-lg">{producto ? `Editar producto · ${producto.codigo}` : plantilla ? `Producto nuevo a partir de ${plantilla.codigo}` : "Producto comercial nuevo"} · {steps[step]}</h2><button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></header>
       <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-        {producto && cargandoDetalle && <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800" role="status">Cargando datos y relaciones actuales del producto…</div>}
+        {base && cargandoDetalle && <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800" role="status">Cargando datos y relaciones actuales del producto…</div>}
         {error && (
           <div
             role="alert"
