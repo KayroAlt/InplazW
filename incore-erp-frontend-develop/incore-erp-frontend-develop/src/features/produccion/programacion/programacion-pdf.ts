@@ -340,8 +340,9 @@ export function construirPdfEvaluacion(e: EvaluacionCronograma): DocumentoPdf {
       { titulo: "Conforme", ancho: 20, alinear: "right" },
       { titulo: "Pendiente", ancho: 20, alinear: "right" },
       { titulo: "Programa", ancho: 18, alinear: "right" },
-      { titulo: "Recibido", ancho: 20, alinear: "right" },
-      { titulo: "Entr. / rec.", ancho: 20, alinear: "right" },
+      { titulo: "Entró", ancho: 18, alinear: "right" },
+      { titulo: "Salió", ancho: 18, alinear: "right" },
+      { titulo: "Avance ID", ancho: 18, alinear: "right" },
     ],
     e.filas.map(f => {
       const falta = faltaMaterial(f, e.cierre.cerrado_en !== null);
@@ -349,7 +350,7 @@ export function construirPdfEvaluacion(e: EvaluacionCronograma): DocumentoPdf {
         celdas: [f.equipo?.codigo ?? "—",
           `${idTexto(f)}${f.retirado_del_plan ? " (retirado del plan)" : ""}\n${productoTexto(f.producto, f.pedido?.cliente)}${falta ? `\n${falta}` : ""}`,
           fmt(f.kg_final, 2), fmt(f.kg_procesados, 2), fmt(f.kg_no_conformes, 2), fmt(f.kg_conformes, 2), fmt(f.kg_pendiente, 2),
-          fmtPct(f.cumplimiento), fmt(f.kg_recibidos, 2), fmtPct(f.cumplimiento_recibido)],
+          fmtPct(f.cumplimiento), fmt(f.kg_entrado, 2), fmt(f.kg_salido, 2), fmtPct(f.avance_id_area)],
       };
     }),
   );

@@ -68,10 +68,9 @@ class EvaluacionSemanalTests(EjecucionBase):
         self.accion(self.confeccion, "iniciar")
         self.confeccionar(3000, 60)
         resumen, fila = self.evaluar("Confección")
-        # Los tres datos: programa, producido y entregado contra recibido.
-        self.assertEqual((fila["cumplimiento"], fila["kg_procesados"], fila["cumplimiento_recibido"]), (60.0, "60.00", 100.0))
-        self.assertEqual((fila["kg_recibidos"], fila["kg_falta_material"], fila["origen_material"]), ("60.00", "40.00", "Extrusión"))
-        self.assertEqual((resumen["cumplimiento"], resumen["cumplimiento_recibido"], resumen["kg_falta_material"]),
+        self.assertEqual((fila["cumplimiento"], fila["kg_procesados"], resumen["avance_area"]), (60.0, "60.00", 100.0))
+        self.assertEqual((fila["kg_entrado"], fila["kg_falta_material"], fila["origen_material"]), ("60.00", "40.00", "Extrusión"))
+        self.assertEqual((resumen["cumplimiento"], resumen["avance_area"], resumen["kg_falta_material"]),
                          (60.0, 100.0, "40.00"))
 
     def test_rechazo_y_faltante_a_la_vez(self):
@@ -80,24 +79,68 @@ class EvaluacionSemanalTests(EjecucionBase):
         self.accion(self.confeccion, "iniciar")
         self.confeccionar(2500, 50)
         self.rechazar(self.confeccion, 5)
-        _, fila = self.evaluar("Confección")
-        self.assertEqual((fila["cumplimiento"], fila["cumplimiento_recibido"], fila["kg_pendiente"], fila["kg_falta_material"]),
+        resumen, fila = self.evaluar("Confección")
+        self.assertEqual((fila["cumplimiento"], resumen["avance_area"], fila["kg_pendiente"], fila["kg_falta_material"]),
                          (45.0, 75.0, "55.00", "40.00"))
 
     def test_extrusion_se_mide_contra_la_mezcla(self):
-        _, fila = self.evaluar("Extrusión")
-        self.assertEqual((fila["kg_recibidos"], fila["origen_material"], fila["cumplimiento_recibido"], fila["kg_falta_material"]),
+        resumen, fila = self.evaluar("Extrusión")
+        self.assertEqual((fila["kg_entrado"], fila["origen_material"], resumen["avance_area"], fila["kg_falta_material"]),
                          ("1000.00", "Materiales", 0.0, "0.00"))
 
     def test_sin_material_no_hay_porcentaje(self):
-        _, fila = self.evaluar("Confección")
-        self.assertEqual((fila["kg_recibidos"], fila["cumplimiento_recibido"], fila["kg_falta_material"]), ("0.00", None, "100.00"))
+        resumen, fila = self.evaluar("Confección")
+        self.assertEqual((fila["avance_id_area"], resumen["avance_area"], fila["kg_falta_material"]), (None, None, "100.00"))
         # Producir sin entrega registrada: no se sabe cuánto recibió ni si le faltó.
         ResultadoProduccion.objects.create(
             produccion_operacion=self.confeccion, codigo="R-1", cantidad=30, unidad_medida="kg")
         resumen, fila = self.evaluar("Confección")
-        self.assertEqual((fila["kg_recibidos"], fila["cumplimiento_recibido"], fila["kg_falta_material"]), (None, None, "0.00"))
-        self.assertIsNone(resumen["kg_recibidos"])
+        self.assertEqual((fila["avance_id_area"], resumen["avance_area"], fila["kg_falta_material"]), (None, None, "0.00"))
+
+    def test_avance_del_id_es_lo_que_salio_contra_lo_que_entro(self):
+        """Ejemplo de David: entran 600 y salen 580, 96,67 %."""
+        orden = self.crear_orden("OT-2", 30000, "bolsa", 600)
+        PlanDetalle.objects.update(orden_produccion=orden, cantidad_programada=600)
+        self.accion(self.extrusion, "registrar-produccion", {"cantidad": "1", "bobinas": [{"peso": "1"}]})
+        self.finalizar(self.extrusion)
+        self.extrusion, self.confeccion = self.en_proceso(orden)
+        self.extruir(self.extrusion, 600)
+        self.pasar(self.extrusion, 600)
+        self.accion(self.confeccion, "iniciar")
+        self.confeccionar(29000, 580)
+        # Producir no saca el material del área: sale con la NEPA.
+        self.assertEqual(self.evaluar("Confección")[1]["avance_id_area"], 0.0)
+        self.pasar(self.confeccion, 580)
+        _, fila = self.evaluar("Confección")
+        self.assertEqual((fila["kg_entrado"], fila["kg_salido"], fila["avance_id_area"]), ("600.00", "580.00", 96.67))
+
+    def test_avance_de_los_pendientes_incluye_lo_no_programado(self):
+        """Ejemplo de David: había 500, entran 680 y se producen 300, 25,42 %."""
+        self.extruir(self.extrusion, 700)
+        self.pasar(self.extrusion, 500)
+        EntregaProduccion.objects.update(cerrada_en=timezone.now() - timedelta(days=7))
+        self.pasar(self.extrusion, 180)
+        self.finalizar(self.extrusion)
+        otra = self.crear_orden("OT-2", 25000, "bolsa", 500)  # No está en el cronograma.
+        extrusion, _ = self.en_proceso(otra)
+        self.extruir(extrusion, 500)
+        self.pasar(extrusion, 500)
+        self.accion(self.confeccion, "iniciar")
+        self.confeccionar(15000, 300)
+        resumen, _ = self.evaluar("Confección")
+        self.assertEqual((resumen["area_kg_inicial"], resumen["area_kg_ingresos"], resumen["area_kg_hechos"], resumen["avance_area"]),
+                         ("500.00", "680.00", "300.00", 25.42))
+
+    def test_lo_que_sobro_de_un_id_terminado_no_queda_pendiente(self):
+        self.extruir(self.extrusion, 60)
+        self.pasar(self.extrusion, 60)
+        antes = timezone.now() - timedelta(days=7)
+        EntregaProduccion.objects.update(cerrada_en=antes)
+        PlanDetalle.objects.filter(plan_produccion=self.plan("Confección")).delete()
+        evaluar = lambda: prog.evaluacion(self.plan("Confección"))["resumen"]  # noqa: E731
+        self.assertEqual(evaluar()["area_kg_inicial"], "60.00")
+        type(self.confeccion).objects.filter(pk=self.confeccion.pk).update(estado="completada", fecha_fin_real=antes)
+        self.assertEqual(evaluar()["area_kg_inicial"], "0.00")
 
     def test_calidad_final_rechazada_retiene_lo_no_entregado(self):
         self.extruir(self.extrusion, 80)
@@ -122,8 +165,8 @@ class EvaluacionSemanalTests(EjecucionBase):
         MermaProduccion.objects.filter(produccion_operacion=self.confeccion).update(created_at=antes)
         # De los 60 kg usó 25: esta semana arranca con 35.
         self.confeccionar(1750, 35)
-        _, fila = self.evaluar("Confección")
-        self.assertEqual((fila["kg_procesados"], fila["kg_recibidos"], fila["cumplimiento_recibido"]), ("35.00", "35.00", 100.0))
+        resumen, fila = self.evaluar("Confección")
+        self.assertEqual((fila["kg_procesados"], resumen["area_kg_inicial"], resumen["avance_area"]), ("35.00", "35.00", 100.0))
 
     def test_el_cierre_congela_lo_conforme(self):
         self.extruir(self.extrusion, 100)

@@ -258,10 +258,11 @@ export interface FilaEvaluacion {
   kg_pendiente: string;
   /** Conforme ÷ programado. */
   cumplimiento: number | null;
-  /** Material que el área tuvo para trabajar; null si se produjo sin registrar la entrega. */
-  kg_recibidos: string | null;
-  /** Conforme ÷ recibido. */
-  cumplimiento_recibido: number | null;
+  /** Lo que entró al área y lo que salió de ella por WIP o NEPA, desde que empezó el ID. */
+  kg_entrado: string;
+  kg_salido: string;
+  /** Salió ÷ entró. */
+  avance_id_area: number | null;
   /** Parte del pendiente que no se pudo hacer por falta de material. */
   kg_falta_material: string;
   origen_material: string | null;
@@ -279,8 +280,11 @@ export interface EvaluacionCronograma {
     kg_procesados: string;
     kg_conformes: string;
     kg_no_conformes: string;
-    kg_recibidos: string | null;
-    cumplimiento_recibido: number | null;
+    /** Todos los ID con material en el área, estén o no en el cronograma. */
+    area_kg_inicial: string;
+    area_kg_ingresos: string;
+    area_kg_hechos: string;
+    avance_area: number | null;
     kg_falta_material: string;
     kg_saldo: string;
     kg_habilitados: string;
@@ -366,6 +370,10 @@ export interface ColaTrabajo {
     kg_saldo: string;
     kg_arrastre: string;
     kg_habilitable: string;
+    /** Lo que había en la cola de la jornada, arrastre incluido, y lo que se hizo conforme. */
+    kg_cola_dia: string;
+    kg_hechos_dia: string;
+    cumplimiento_dia: number | null;
   };
   mensaje?: string;
 }

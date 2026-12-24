@@ -17,6 +17,7 @@ import {
   esFechaIso,
   etiquetaCronograma,
   fmt,
+  fmtPct,
   lunesDe,
   mensajeError,
   normalizar,
@@ -159,10 +160,15 @@ function ColaDeJornada({ cronograma, jornada, puede, onJornada }: {
 
   return (
     <>
-      <div className="prg-kpis prg-kpis-4" style={{ marginTop: 12 }}>
+      <div className="prg-kpis prg-kpis-5" style={{ marginTop: 12 }}>
         <div className="prg-kpi"><small>Cronograma</small><b>{etiquetaCronograma(c.cronograma)}</b><small>{c.cronograma.estado_visual_label}</small></div>
         <div className="prg-kpi"><small>Carga semanal</small><b>{fmt(cronograma.kg_plan)} kg</b><small>{cronograma.ids} ID</small></div>
         <div className="prg-kpi"><small>Cola pendiente</small><b>{fmt(c.resumen.kg_saldo)} kg</b><small>{abiertos} trabajos · arrastre {fmt(c.resumen.kg_arrastre)} kg</small></div>
+        <div className="prg-kpi">
+          <small>Cumplimiento de la cola del día</small>
+          <b>{fmtPct(c.resumen.cumplimiento_dia)}</b>
+          <small>{fmt(c.resumen.kg_hechos_dia)} de {fmt(c.resumen.kg_cola_dia)} kg</small>
+        </div>
         <div className="prg-kpi"><small>Disponible por habilitar</small><b>{c.puede_habilitar ? `${fmt(c.resumen.kg_habilitable)} kg` : "—"}</b></div>
       </div>
 

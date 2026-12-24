@@ -249,6 +249,35 @@ class ColaTrabajoTests(ColaBase):
             self.assertEqual(self.reordenar(MARTES, self.ext1, [b.id, a.id]).status_code, 400)
             self.assertEqual(self.reordenar(MARTES, self.ext1, [b.id]).status_code, 200)
 
+    def dia(self, jornada):
+        r = self.cola(jornada=jornada.isoformat()).data["resumen"]
+        return r["kg_cola_dia"], r["kg_hechos_dia"], r["cumplimiento_dia"]
+
+    def test_cumplimiento_de_la_cola_del_dia(self):
+        """Ejemplo de David: la cola del día tiene 1.000 y se hacen 680, 68 % (aquí, entre diez)."""
+        with reloj(momento(MARTES, 10)):
+            self.assertEqual(self.dia(MARTES), ("0.00", "0.00", None))
+            self.habilitar(MARTES, (self.o1, 100))
+        self.resultado(self.o1, self.ext1, 68, MARTES, 15)
+        with reloj(momento(MIERCOLES, 10)):
+            self.assertEqual(self.dia(MARTES), ("100.00", "68.00", 68.0))
+            # El arrastre es parte de la cola del día siguiente, junto con lo nuevo.
+            self.habilitar(MIERCOLES, (self.o2, 18))
+        self.resultado(self.o1, self.ext1, 32, MIERCOLES, 11)
+        with reloj(momento(MIERCOLES, 12)):
+            self.assertEqual(self.dia(MIERCOLES), ("50.00", "32.00", 64.0))
+            self.assertEqual(self.dia(MARTES), ("100.00", "68.00", 68.0))
+
+    def test_lo_retirado_en_el_dia_deja_de_exigirse(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 40), (self.o2, 20))
+        self.resultado(self.o1, self.ext1, 10, MARTES, 11)
+        h = HabilitacionJornada.objects.get(orden_produccion=self.o1)
+        with reloj(momento(MARTES, 12)):
+            r = self.api.post(f"{URL}{self.plan_id}/retirar-habilitacion/", {"habilitacion": h.id, "motivo": "x"}, format="json")
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertEqual(self.dia(MARTES), ("30.00", "10.00", 33.33))
+
     def test_historial_de_la_semana(self):
         with reloj(momento(MARTES, 10)):
             self.habilitar(MARTES, (self.o1, 10))
