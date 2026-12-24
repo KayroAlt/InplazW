@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.db import models
 from django.db.models import F, Q
+from django.db.models.functions import Lower
 from django.conf import settings
 # Create your models here.
 class Almacen(models.Model):
@@ -158,10 +159,75 @@ class Tesa(models.Model):
         return f"{self.codigo} - {self.nombre}"
 
 
-class Mezcla(models.Model):
-    """Fórmula reutilizable: materias primas en porcentajes que suman 100."""
+class MovimientoMateria(models.Model):
+    """Kardex de materias primas, en kg. El saldo es la suma de sus movimientos."""
 
+    class Tipo(models.TextChoices):
+        INGRESO = "ingreso", "Ingreso"
+        CONSUMO = "consumo", "Salida · preparada"
+        AJUSTE = "ajuste", "Ajuste por conteo"
+
+    materia_prima = models.ForeignKey(MateriaPrima, on_delete=models.PROTECT, related_name="movimientos_stock")
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    # Con signo: positivo suma al saldo, negativo resta.
+    kg = models.DecimalField(max_digits=12, decimal_places=3)
+    # Bs por kg pagado en el ingreso, si se conoce.
+    costo_kg = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    preparada = models.ForeignKey("inventario.Preparada", on_delete=models.PROTECT, null=True, blank=True, related_name="consumos")
+    observaciones = models.CharField(max_length=255, blank=True, default="")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    fecha = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "movimiento_materia_prima"
+        verbose_name = "Movimiento de materia prima"
+        verbose_name_plural = "Movimientos de materia prima"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(fields=["preparada", "materia_prima"], name="movimiento_materia_consumo_unico"),
+            models.CheckConstraint(
+                condition=Q(tipo="ingreso", kg__gt=0, preparada__isnull=True)
+                | Q(tipo="consumo", kg__lt=0, preparada__isnull=False, costo_kg__isnull=True)
+                | (Q(tipo="ajuste", preparada__isnull=True, costo_kg__isnull=True) & ~Q(kg=0)),
+                name="movimiento_materia_valido",
+            ),
+        ]
+
+
+class MaterialGeneral(models.Model):
+    """Nivel superior de las mezclas: material, color y con o sin reprocesado («BD NEGRO C/REP»).
+
+    Agrupa las composiciones (`Mezcla`) del mismo nombre y define cuál es su costo oficial.
+    """
+
+    class Politica(models.TextChoices):
+        PROMEDIO = "promedio", "Promedio"
+        MAXIMO = "maximo", "El más alto"
+        MINIMO = "minimo", "El más bajo"
+        ULTIMO = "ultimo", "Última preparada"
+
+    nombre = models.CharField(max_length=150)
+    politica_costo = models.CharField(max_length=20, choices=Politica.choices, default=Politica.PROMEDIO)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "material_general"
+        verbose_name = "Material general"
+        verbose_name_plural = "Materiales generales"
+        ordering = ["nombre"]
+        constraints = [models.UniqueConstraint(Lower("nombre"), name="material_general_nombre_unico")]
+
+    def __str__(self):
+        return self.nombre
+
+
+class Mezcla(models.Model):
+    """Composición de un material general: materias primas en porcentajes que suman 100."""
+
+    general = models.ForeignKey(MaterialGeneral, on_delete=models.PROTECT, related_name="mezclas")
     codigo = models.CharField(max_length=20, unique=True)
+    # Siempre el nombre del material general; lo mantiene mezclado_service.
     nombre = models.CharField(max_length=150)
     activo = models.BooleanField(default=True)
     # Sube cuando cambia la composición; las órdenes guardan la suya.

@@ -1,5 +1,5 @@
 import { normalizar, num } from "../programacion/programacion.model";
-import type { MateriaPrima, OrdenPreparada, Permisos, Preparada } from "./materiales.types";
+import type { MateriaPrima, OrdenPreparada, Permisos, PoliticaCosto, Preparada } from "./materiales.types";
 
 export const CAPACIDAD_KG = 250;
 
@@ -20,6 +20,13 @@ export const ESTADO_ORDEN: Record<OrdenPreparada["estado"], { label: string; ton
   ejecutada: { label: "Ejecutada", tono: "finalizado" },
   anulada: { label: "Anulada", tono: "neutral" },
 };
+
+export const POLITICAS: Array<{ id: PoliticaCosto; label: string }> = [
+  { id: "promedio", label: "Promedio" },
+  { id: "maximo", label: "El más alto" },
+  { id: "minimo", label: "El más bajo" },
+  { id: "ultimo", label: "Última preparada" },
+];
 
 const redondear = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -69,6 +76,28 @@ export function sufijo(filas: Array<{ materia: MateriaPrima | undefined; porcent
 export function costoMezcla(partes: Array<{ porcentaje: string; costo_kg: string | null }>): number | null {
   if (!partes.length || partes.some(p => p.costo_kg === null)) return null;
   return partes.reduce((s, p) => s + (num(p.porcentaje) * num(p.costo_kg)) / 100, 0);
+}
+
+/** Lo que queda libre después de las preparadas pendientes; null si nunca se contó. */
+export const disponible = (m: MateriaPrima): number | null =>
+  m.saldo_kg === null ? null : redondear(num(m.saldo_kg) - num(m.comprometido_kg));
+
+export function estadoStock(m: MateriaPrima): { label: string; tono: string; reponer: boolean } {
+  if (!m.activo) return { label: "Inactiva", tono: "neutral", reponer: false };
+  const libre = disponible(m);
+  if (libre === null) return { label: "Sin contar", tono: "neutral", reponer: false };
+  if (libre < 0) return { label: "No alcanza", tono: "rechazado", reponer: true };
+  if (libre < num(m.inventario_minimo)) return { label: "Bajo el mínimo", tono: "pendiente", reponer: true };
+  return { label: "En stock", tono: "finalizado", reponer: false };
+}
+
+/** Materias primas contadas que no alcanzan para `pedido` (kg por materia) además de lo ya comprometido. */
+export function faltantes(materias: MateriaPrima[], pedido: Map<number, number>): Array<{ materia: MateriaPrima; kg: number }> {
+  return materias.flatMap(materia => {
+    const libre = disponible(materia);
+    const kg = redondear((pedido.get(materia.id) ?? 0) - Math.max(libre ?? 0, 0));
+    return pedido.has(materia.id) && libre !== null && kg > 0 ? [{ materia, kg }] : [];
+  });
 }
 
 export const listaParaPesar = (orden: OrdenPreparada, p: Preparada) =>

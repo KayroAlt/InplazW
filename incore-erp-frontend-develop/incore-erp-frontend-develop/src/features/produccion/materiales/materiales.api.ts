@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/api/api.config";
 import type {
-  Devolucion, Distribucion, Entrega, FichaMateria, FiltroKardex, Kardex, MateriaPrima, Mezcla, MezclaEntrada, Necesidades, OrdenPreparada, Permisos,
-  ResultadoImportacion,
+  Devolucion, Distribucion, Entrega, FichaMateria, FiltroKardex, Kardex, MateriaPrima, MaterialGeneral, Mezcla, MezclaEntrada, MovimientoMateria,
+  Necesidades, OrdenPreparada, Permisos, PoliticaCosto, ResultadoImportacion,
 } from "./materiales.types";
 
 const BASE = "/inventario/mezclado/";
@@ -24,7 +24,17 @@ export const materialesApi = {
   importar: (archivo: File, simular: boolean) =>
     api.post<ResultadoImportacion>(`${BASE}materias-primas/importar/`, formularioExcel(archivo, simular)),
 
-  mezclas: () => api.get<Permisos & { mezclas: Mezcla[] }>(`${BASE}mezclas/`),
+  ingresarMateria: (id: number, kg: string, costo_kg: string | null, observaciones: string) =>
+    api.post<MateriaPrima>(`${BASE}materias-primas/${id}/ingreso/`, { kg, costo_kg, observaciones }),
+  contarMateria: (id: number, kg_contados: string, motivo: string) =>
+    api.post<MateriaPrima>(`${BASE}materias-primas/${id}/conteo/`, { kg_contados, motivo }),
+  movimientosMateria: (id: number) =>
+    api.get<{ total: number; movimientos: MovimientoMateria[] }>(`${BASE}materias-primas/${id}/movimientos/`),
+
+  mezclas: () => api.get<Permisos & { generales: MaterialGeneral[]; mezclas: Mezcla[] }>(`${BASE}mezclas/`),
+  renombrarGeneral: (id: number, nombre: string) => api.patch<MaterialGeneral>(`${BASE}generales/${id}/`, { nombre }),
+  cambiarPolitica: (id: number, politica_costo: PoliticaCosto) =>
+    api.post<MaterialGeneral>(`${BASE}generales/${id}/politica/`, { politica_costo }),
   crearMezcla: (datos: MezclaEntrada) => api.post<Mezcla>(`${BASE}mezclas/`, datos),
   editarMezcla: (id: number, datos: Partial<MezclaEntrada>) => api.patch<Mezcla>(`${BASE}mezclas/${id}/`, datos),
 
@@ -59,6 +69,8 @@ export const materialesApi = {
 const KEY = ["produccion", "materiales"] as const;
 
 export const useMaterias = () => useQuery({ queryKey: [...KEY, "materias"], queryFn: materialesApi.materias });
+export const useMovimientosMateria = (id: number) =>
+  useQuery({ queryKey: [...KEY, "movimientos", id], queryFn: () => materialesApi.movimientosMateria(id) });
 export const useMezclas = () => useQuery({ queryKey: [...KEY, "mezclas"], queryFn: materialesApi.mezclas });
 export const useNecesidades = (fecha = "") =>
   useQuery({ queryKey: [...KEY, "necesidades", fecha], queryFn: () => materialesApi.necesidades(fecha), refetchInterval: 60_000 });

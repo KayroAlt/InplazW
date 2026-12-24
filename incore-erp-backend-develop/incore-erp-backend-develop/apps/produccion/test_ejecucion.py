@@ -15,7 +15,7 @@ from apps.comercial.models import (
     Cotizacion, CotizacionVersion, CuentaComercial, Pedido, PedidoDetalle,
     PedidoVersionAceptada, SolicitudComercial,
 )
-from apps.inventario.models import Mezcla, MezclaDeOrden, MovimientoMezcla, RecepcionMezcla
+from apps.inventario.models import MaterialGeneral, Mezcla, MezclaDeOrden, MovimientoMezcla, RecepcionMezcla
 from apps.produccion.models import (
     OrdenProduccion, OrdenRuta, PlanDetalle, PlanProduccion, ProduccionOperacion,
     ResultadoProduccion, RutaOperacion, RutaProduccion,
@@ -139,7 +139,8 @@ class EjecucionBase(TestCase):
 
     def enviar_mezcla(self, kg, orden=None):
         orden = orden or self.orden
-        mezcla, _ = Mezcla.objects.get_or_create(codigo="MZ-1", defaults={"nombre": "BD natural"})
+        general, _ = MaterialGeneral.objects.get_or_create(nombre="BD natural")
+        mezcla, _ = Mezcla.objects.get_or_create(codigo="MZ-1", defaults={"general": general, "nombre": general.nombre})
         MezclaDeOrden.objects.get_or_create(orden_produccion=orden, defaults={"mezcla": mezcla})
         return MovimientoMezcla.objects.create(
             mezcla=mezcla, tipo=MovimientoMezcla.Tipo.SALIDA, referencia="SAL-1", kg=kg, orden_produccion=orden,

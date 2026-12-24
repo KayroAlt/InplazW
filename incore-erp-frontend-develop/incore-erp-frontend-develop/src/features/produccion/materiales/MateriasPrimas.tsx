@@ -1,12 +1,12 @@
-/** Catálogo de materias primas: ficha, costo por kg e importación desde Excel. */
+/** Materias primas: stock en kg, ingresos, conteos, ficha, costo por kg e importación desde Excel. */
 import { useMemo, useState, type FormEvent } from "react";
 import { Plus, Upload } from "lucide-react";
 
 import { LoadingState } from "@/components/ui/States";
 import { Ventana } from "../programacion/components/Reportes";
-import { fmt } from "../programacion/programacion.model";
-import { materialesApi, useAccion, useMaterias } from "./materiales.api";
-import { coincide, leerNumero } from "./materiales.model";
+import { fmt, num } from "../programacion/programacion.model";
+import { materialesApi, useAccion, useMaterias, useMovimientosMateria } from "./materiales.api";
+import { coincide, disponible, estadoStock, fechaHora, leerNumero } from "./materiales.model";
 import type { FichaMateria, MateriaPrima, ResultadoImportacion } from "./materiales.types";
 import { Aviso, Campo } from "./partes";
 
@@ -24,10 +24,11 @@ const CAMPOS: Array<{ campo: CampoTexto; label: string; numero?: boolean; lista?
   { campo: "unidad_venta", label: "Unidad de venta" },
   { campo: "granel", label: "Granel" },
   { campo: "cantidad_referencia", label: "Cantidad (referencia)", numero: true },
-  { campo: "inventario_minimo", label: "Inventario mínimo", numero: true },
-  { campo: "inventario_maximo", label: "Inventario máximo", numero: true },
+  { campo: "inventario_minimo", label: "Stock mínimo (kg)", numero: true },
+  { campo: "inventario_maximo", label: "Stock máximo (kg)", numero: true },
 ];
 const CATEGORIAS = ["VIRGEN", "RECICLADO", "MASTERBATCH"];
+const kg = (n: number | string | null) => fmt(n, 3);
 
 function FormMateria({ materia, onCerrar }: { materia: MateriaPrima | null; onCerrar: () => void }) {
   const accion = useAccion();
@@ -65,6 +66,85 @@ function FormMateria({ materia, onCerrar }: { materia: MateriaPrima | null; onCe
         {invalidos.length > 0 && <p className="eje-error">Número no válido: {invalidos.map(c => c.label).join(", ")}.</p>}
         <button type="submit" className="pid-btn blue" disabled={!valores.codigo.trim() || !valores.nombre.trim() || invalidos.length > 0 || accion.isPending}>Guardar</button>
       </form>
+    </Ventana>
+  );
+}
+
+function FormIngreso({ materia, cambiaCostos, onCerrar }: { materia: MateriaPrima; cambiaCostos: boolean; onCerrar: () => void }) {
+  const accion = useAccion();
+  const [cantidad, setCantidad] = useState("");
+  const [precio, setPrecio] = useState("");
+  const [observaciones, setObservaciones] = useState("");
+  const kilos = leerNumero(cantidad);
+  const costo = precio.trim() ? leerNumero(precio, 4) : null;
+  const precioInvalido = Boolean(precio.trim()) && costo === null;
+  const guardar = (e: FormEvent) => {
+    e.preventDefault();
+    accion.mutate(() => materialesApi.ingresarMateria(materia.id, String(kilos), costo === null ? null : String(costo), observaciones.trim()), { onSuccess: onCerrar });
+  };
+  return (
+    <Ventana abierta onCerrar={onCerrar} titulo={`Ingreso de ${materia.nombre}`} subtitulo={`Stock actual: ${materia.saldo_kg === null ? "sin contar" : `${kg(materia.saldo_kg)} kg`}`}>
+      <form className="mat-form" onSubmit={guardar}>
+        <Aviso error={accion.error} />
+        <Campo label="Cantidad que entra (kg)"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
+        {cambiaCostos && <Campo label="Precio (Bs/kg), si se conoce"><input className="pid-input" inputMode="decimal" value={precio} onChange={e => setPrecio(e.target.value)} /></Campo>}
+        <Campo label="Factura u observación"><input className="pid-input" maxLength={255} value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
+        {cambiaCostos && <p className="prg-note">Con precio, el costo por kg se recalcula como promedio ponderado entre lo que había y lo que entra.</p>}
+        {precioInvalido && <p className="eje-error">Escribe el precio con hasta 4 decimales, sin separador de miles.</p>}
+        <button type="submit" className="pid-btn blue" disabled={!kilos || precioInvalido || accion.isPending}>Guardar ingreso</button>
+      </form>
+    </Ventana>
+  );
+}
+
+function FormConteo({ materia, onCerrar }: { materia: MateriaPrima; onCerrar: () => void }) {
+  const accion = useAccion();
+  const [cantidad, setCantidad] = useState("");
+  const [motivo, setMotivo] = useState(materia.saldo_kg === null ? "Saldo inicial" : "");
+  const contado = leerNumero(cantidad);
+  const cambio = contado === null || materia.saldo_kg === null ? null : contado - num(materia.saldo_kg);
+  const guardar = (e: FormEvent) => {
+    e.preventDefault();
+    accion.mutate(() => materialesApi.contarMateria(materia.id, String(contado), motivo.trim()), { onSuccess: onCerrar });
+  };
+  return (
+    <Ventana abierta onCerrar={onCerrar} titulo={`Contar ${materia.nombre}`} subtitulo={`Stock actual: ${materia.saldo_kg === null ? "sin contar" : `${kg(materia.saldo_kg)} kg`}`}>
+      <form className="mat-form" onSubmit={guardar}>
+        <Aviso error={accion.error} />
+        <Campo label="Cantidad contada (kg)"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
+        <Campo label="Motivo"><input className="pid-input" maxLength={255} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>
+        {cambio !== null && <p className="prg-note">El stock cambia en {cambio > 0 ? "+" : ""}{kg(cambio)} kg.</p>}
+        <button type="submit" className="pid-btn blue" disabled={contado === null || !motivo.trim() || accion.isPending}>Guardar conteo</button>
+      </form>
+    </Ventana>
+  );
+}
+
+function Movimientos({ materia, veCostos, onCerrar }: { materia: MateriaPrima; veCostos: boolean; onCerrar: () => void }) {
+  const q = useMovimientosMateria(materia.id);
+  const filas = q.data?.movimientos ?? [];
+  return (
+    <Ventana abierta ancha onCerrar={onCerrar} titulo={`Movimientos de ${materia.nombre}`} subtitulo={q.data && q.data.total > filas.length ? `Los ${filas.length} más recientes de ${q.data.total}` : materia.codigo}>
+      <Aviso error={q.error} />
+      {q.isLoading ? <LoadingState message="Cargando movimientos…" /> : (
+        <div className="pid-scroll">
+          <table className="pid-table prg-table">
+            <thead><tr><th className="left">Fecha</th><th className="left">Movimiento</th><th>Entrada kg</th><th>Salida kg</th>{veCostos && <th>Precio Bs/kg</th>}<th>Saldo kg</th></tr></thead>
+            <tbody>
+              {filas.length === 0 && <tr><td colSpan={6} className="pid-empty">Todavía no hay movimientos.</td></tr>}
+              {filas.map(m => (
+                <tr key={m.id} className="pid-row">
+                  <td className="left">{fechaHora(m.fecha)}</td>
+                  <td className="prg-prod"><b>{m.tipo_label}{m.preparada && ` ${m.preparada}`}</b>{[m.usuario, m.observaciones].filter(Boolean).join(" · ")}</td>
+                  <td>{num(m.kg) > 0 ? kg(m.kg) : "—"}</td><td>{num(m.kg) < 0 ? kg(-num(m.kg)) : "—"}</td>
+                  {veCostos && <td>{fmt(m.costo_kg, 4)}</td>}
+                  <td><b className={num(m.saldo_kg) < 0 ? "mat-falta" : undefined}>{kg(m.saldo_kg)}</b></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Ventana>
   );
 }
@@ -146,14 +226,18 @@ export function MateriasPrimas() {
   const q = useMaterias();
   const [busqueda, setBusqueda] = useState("");
   const [categoria, setCategoria] = useState("");
-  const [ventana, setVentana] = useState<{ tipo: "ficha" | "costo"; materia: MateriaPrima | null } | { tipo: "importar" } | null>(null);
+  const [soloReponer, setSoloReponer] = useState(false);
+  const [ventana, setVentana] = useState<{ tipo: "ficha" | "costo" | "ingreso" | "conteo" | "movimientos"; materia: MateriaPrima | null } | { tipo: "importar" } | null>(null);
   const materias = useMemo(() => q.data?.materias_primas ?? [], [q.data]);
   const categorias = useMemo(() => [...new Set(materias.map(m => m.categoria).filter(Boolean))].sort(), [materias]);
-  const visibles = materias.filter(m => (!categoria || m.categoria === categoria) && coincide(busqueda, m.codigo, m.nombre, m.color, m.marca, m.proveedor));
+  const visibles = materias.filter(m => (!soloReponer || estadoStock(m).reponer) && (!categoria || m.categoria === categoria) && coincide(busqueda, m.codigo, m.nombre, m.color, m.marca, m.proveedor));
   const cerrar = () => setVentana(null);
 
   if (q.isLoading) return <LoadingState message="Cargando materias primas…" />;
-  const { puede_gestionar: gestiona, puede_ver_costos: veCostos, puede_cambiar_costos: cambiaCostos } = q.data ?? {};
+  const { puede_gestionar: gestiona, puede_ver_costos: veCostos = false, puede_cambiar_costos: cambiaCostos = false } = q.data ?? {};
+  const porReponer = materias.filter(m => estadoStock(m).reponer).length;
+  const totalKg = visibles.reduce((s, m) => s + num(m.saldo_kg), 0);
+  const totalBs = visibles.reduce((s, m) => s + num(m.saldo_kg) * num(m.costo_kg), 0);
   const sinCosto = materias.filter(m => m.activo && m.costo_kg === null).length;
 
   return (
@@ -165,6 +249,7 @@ export function MateriasPrimas() {
           <option value="">Todas las categorías</option>
           {categorias.map(c => <option key={c}>{c}</option>)}
         </select>
+        <button type="button" className={`pid-btn${soloReponer ? " sel" : ""}`} aria-pressed={soloReponer} onClick={() => setSoloReponer(!soloReponer)}>Por reponer ({porReponer})</button>
         {gestiona && (
           <>
             <button type="button" className="pid-btn" onClick={() => setVentana({ tipo: "importar" })}><Upload /> Importar Excel</button>
@@ -178,34 +263,58 @@ export function MateriasPrimas() {
           <thead>
             <tr>
               <th className="left">Código</th><th className="left">Descripción</th><th className="left">Categoría</th><th className="left">Color</th>
-              <th className="left">Marca / proveedor</th><th className="left">U/M</th>{veCostos && <th>Bs/kg</th>}<th className="left">Estado</th><th />
+              <th className="left">Marca / proveedor</th><th>Stock kg</th><th title="Lo que descontarán las preparadas pendientes">Por preparar kg</th><th>Disponible kg</th>
+              {veCostos && <><th>Bs/kg</th><th>Valor Bs</th></>}<th className="left">Estado</th><th />
             </tr>
           </thead>
           <tbody>
             {visibles.length === 0 && (
-              <tr><td colSpan={9} className="pid-empty">{materias.length ? "Ninguna coincide con la búsqueda." : "Todavía no hay materias primas. Impórtalas desde Excel o añádelas una por una."}</td></tr>
+              <tr><td colSpan={12} className="pid-empty">{materias.length ? "Ninguna coincide con el filtro." : "Todavía no hay materias primas. Impórtalas desde Excel o añádelas una por una."}</td></tr>
             )}
-            {visibles.map(m => (
+            {visibles.map(m => {
+              const estado = estadoStock(m);
+              const libre = disponible(m);
+              return (
               <tr key={m.id} className="pid-row">
-                <td className="left"><b>{m.codigo}</b></td>
+                <td className="left"><button type="button" className="pid-link" aria-label={`Movimientos de ${m.codigo}`} onClick={() => setVentana({ tipo: "movimientos", materia: m })}>{m.codigo}</button></td>
                 <td className="prg-prod"><b>{m.nombre}</b></td>
                 <td className="left">{m.categoria || <span className="mat-falta">Sin definir</span>}</td>
                 <td className="left">{m.color || "—"}</td>
                 <td className="left">{[m.marca, m.proveedor].filter(Boolean).join(" / ") || "—"}</td>
-                <td className="left">{m.unidad_medida || "—"}</td>
-                {veCostos && <td>{fmt(m.costo_kg, 4)}</td>}
-                <td className="left"><span className={`pid-badge ${m.activo ? "finalizado" : "neutral"}`}>{m.activo ? "Activa" : "Inactiva"}</span></td>
+                <td><b className={num(m.saldo_kg) < 0 ? "mat-falta" : undefined}>{kg(m.saldo_kg)}</b></td>
+                <td>{num(m.comprometido_kg) ? kg(m.comprometido_kg) : "—"}</td>
+                <td className={libre !== null && libre < 0 ? "mat-falta" : undefined}>{kg(libre)}</td>
+                {veCostos && <><td>{fmt(m.costo_kg, 4)}</td><td>{m.costo_kg === null || m.saldo_kg === null ? "—" : fmt(num(m.saldo_kg) * num(m.costo_kg), 2)}</td></>}
+                <td className="left"><span className={`pid-badge ${estado.tono}`}>{estado.label}</span></td>
                 <td>
                   <div className="prg-actions">
+                    {gestiona && (
+                      <>
+                        <button type="button" className="pid-btn mini blue" aria-label={`Ingreso de ${m.codigo}`} onClick={() => setVentana({ tipo: "ingreso", materia: m })}>Ingreso</button>
+                        <button type="button" className="pid-btn mini" aria-label={`Contar ${m.codigo}`} onClick={() => setVentana({ tipo: "conteo", materia: m })}>Contar</button>
+                      </>
+                    )}
                     {gestiona && <button type="button" className="pid-btn mini" aria-label={`Editar ${m.codigo}`} onClick={() => setVentana({ tipo: "ficha", materia: m })}>Editar</button>}
                     {cambiaCostos && <button type="button" className="pid-btn mini" aria-label={`Costo de ${m.codigo}`} onClick={() => setVentana({ tipo: "costo", materia: m })}>Costo</button>}
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
+          {visibles.length > 0 && (
+            <tfoot>
+              <tr className="prg-total">
+                <td className="left" colSpan={5}>TOTAL</td><td>{kg(totalKg)}</td><td /><td />
+                {veCostos && <><td /><td>{fmt(totalBs, 2)}</td></>}<td /><td />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
+      {ventana?.tipo === "ingreso" && ventana.materia && <FormIngreso materia={ventana.materia} cambiaCostos={cambiaCostos} onCerrar={cerrar} />}
+      {ventana?.tipo === "conteo" && ventana.materia && <FormConteo materia={ventana.materia} onCerrar={cerrar} />}
+      {ventana?.tipo === "movimientos" && ventana.materia && <Movimientos materia={ventana.materia} veCostos={veCostos} onCerrar={cerrar} />}
       {ventana?.tipo === "ficha" && <FormMateria materia={ventana.materia} onCerrar={cerrar} />}
       {ventana?.tipo === "costo" && ventana.materia && <FormCosto materia={ventana.materia} onCerrar={cerrar} />}
       {ventana?.tipo === "importar" && <Importar onCerrar={cerrar} />}

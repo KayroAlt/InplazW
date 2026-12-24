@@ -15,23 +15,27 @@ const JEFE = { puede_gestionar: true, puede_ver_costos: true, puede_cambiar_cost
 const materia = (id: number, codigo: string, tipo: string, costo_kg: string | null) => ({
   id, codigo, nombre: `Material ${codigo}`, categoria: tipo === "R" ? "RECICLADO" : "VIRGEN", tipo, costo_kg, activo: true,
   subcategoria: "", color: "", marca: "", proveedor: "", unidad_medida: "kg", unidad_compra: "", unidad_venta: "", granel: "",
-  cantidad_referencia: null, inventario_minimo: null, inventario_maximo: null,
+  cantidad_referencia: null, inventario_minimo: null, inventario_maximo: null, saldo_kg: null as string | null, comprometido_kg: "0.000",
 });
 const componentes = [
   { materia_prima: 1, codigo: "BD-C", nombre: "BD Convencional", porcentaje: "60.000", costo_kg: "30.0000" },
   { materia_prima: 2, codigo: "BD-RT", nombre: "BD Recuperado natural", porcentaje: "40.000", costo_kg: "18.0000" },
 ];
 const mezcla = {
-  id: 7, codigo: "MZ-0001", nombre: "BD NATURAL C/REP", nombre_completo: "BD NATURAL C/REP R40MB0", activo: true, version: 1,
+  id: 7, general: 4, codigo: "MZ-0001", nombre: "BD NATURAL C/REP", nombre_completo: "BD NATURAL C/REP R40MB0", activo: true, version: 1,
   sin_categoria: [], componentes, costo_kg: "25.2000", kg_disponibles: "0.000", usos: 0, kg_preparados: "0.000",
+};
+const general = {
+  id: 4, nombre: "BD NATURAL C/REP", politica_costo: "promedio", costo_oficial: "25.2000",
+  costos: { promedio: "25.2000", maximo: "25.2000", minimo: "25.2000", ultimo: null },
 };
 const orden = (alistados: number[]) => ({
   id: 3, numero: "A001", mezcla: { id: 7, codigo: "MZ-0001", nombre_completo: mezcla.nombre_completo }, estado: "programada",
   kg_previstos: "250.000", kg_reales: "0.000", fecha_programada: "2026-12-22", creado_en: "2026-12-22T12:00:00Z", creado_por: "Ignacio",
   observaciones: "", motivo_anulacion: "",
   materiales: [
-    { id: 11, codigo: "BD-C", nombre: "BD Convencional", color: "", porcentaje: "60.000", kg: "150.000", costo_kg: "30.0000" },
-    { id: 12, codigo: "BD-RT", nombre: "BD Recuperado natural", color: "", porcentaje: "40.000", kg: "100.000", costo_kg: "18.0000" },
+    { id: 11, materia_prima: 1, codigo: "BD-C", nombre: "BD Convencional", color: "", porcentaje: "60.000", kg: "150.000", costo_kg: "30.0000" },
+    { id: 12, materia_prima: 2, codigo: "BD-RT", nombre: "BD Recuperado natural", color: "", porcentaje: "40.000", kg: "100.000", costo_kg: "18.0000" },
   ],
   preparadas: [{
     id: 21, numero: 1, codigo: "A001-1", estado: "pendiente", kg_previstos: "250.000", kg_reales: null, diferencia: null,
@@ -52,7 +56,7 @@ beforeEach(() => {
   api.patch.mockReset().mockResolvedValue({});
   respuestas = {
     "materias-primas/": { ...JEFE, materias_primas: [materia(1, "BD-C", "otro", "30.0000"), materia(2, "BD-RT", "R", null)] },
-    "mezclas/": { ...JEFE, mezclas: [mezcla] },
+    "mezclas/": { ...JEFE, generales: [general], mezclas: [mezcla] },
     "ordenes/": { ...JEFE, capacidad_kg: "250.000", ordenes: [] },
     "necesidades/": {
       fecha: "2026-12-22", hoy: "2026-12-22",
@@ -89,16 +93,63 @@ describe("MaterialesPage", () => {
   it("muestra «—» sin costo y no ofrece cambiarlo al Jefe", async () => {
     abrir("materias");
     const fila = (await screen.findByText("BD-RT")).closest("tr")!;
-    expect(within(fila).getByText("—", { selector: "td:nth-child(7)" })).toBeInTheDocument();
+    expect(within(fila).getByText("—", { selector: "td:nth-child(9)" })).toBeInTheDocument();
     expect(within(fila).getByRole("button", { name: "Editar BD-RT" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Costo de BD-RT" })).not.toBeInTheDocument();
+  });
+
+  it("registra un ingreso sin precio y el saldo inicial", async () => {
+    const user = userEvent.setup();
+    abrir("materias");
+    await user.click(await screen.findByRole("button", { name: "Ingreso de BD-C" }));
+    expect(screen.queryByLabelText(/^Precio/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Cantidad que entra (kg)"), "500,5");
+    await user.click(screen.getByRole("button", { name: "Guardar ingreso" }));
+    expect(api.post).toHaveBeenCalledWith(`${BASE}materias-primas/1/ingreso/`, { kg: "500.5", costo_kg: null, observaciones: "" });
+    await user.click(await screen.findByRole("button", { name: "Contar BD-RT" }));
+    await user.type(screen.getByLabelText("Cantidad contada (kg)"), "0");
+    expect(screen.getByLabelText("Motivo")).toHaveValue("Saldo inicial");
+    await user.click(screen.getByRole("button", { name: "Guardar conteo" }));
+    expect(api.post).toHaveBeenCalledWith(`${BASE}materias-primas/2/conteo/`, { kg_contados: "0", motivo: "Saldo inicial" });
+  });
+
+  it("avisa lo que hay que reponer y lo que no alcanza para preparar", async () => {
+    const user = userEvent.setup();
+    const virgen = { ...materia(1, "BD-C", "otro", "30.0000"), saldo_kg: "400.000", comprometido_kg: "100.000", inventario_minimo: "350.000" };
+    respuestas["materias-primas/"] = { ...JEFE, materias_primas: [virgen, materia(2, "BD-RT", "R", null)] };
+    abrir("materias");
+    expect(await screen.findByText("Bajo el mínimo")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Por reponer (1)" }));
+    expect(screen.queryByText("BD-RT")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Órdenes de preparada" }));
+    await user.click(await screen.findByRole("button", { name: "Añadir" }));
+    // 600 kg al 60 % son 360 y hay 300 libres. La otra materia nunca se contó: no avisa.
+    expect(screen.getByRole("note")).toHaveTextContent("Faltan: Material BD-C, 60,000 kg.");
+  });
+
+  it("agrupa las composiciones y solo Costos cambia el costo oficial", async () => {
+    const user = userEvent.setup();
+    abrir("mezclas");
+    const boton = await screen.findByRole("button", { name: "BD NATURAL C/REP" });
+    expect(screen.queryByLabelText("Costo oficial de BD NATURAL C/REP")).not.toBeInTheDocument();
+    expect(screen.getByText("BD NATURAL C/REP R40MB0")).toBeInTheDocument();
+    await user.click(boton);
+    expect(screen.queryByText("BD NATURAL C/REP R40MB0")).not.toBeInTheDocument();
+  });
+
+  it("cambia cómo se calcula el costo oficial", async () => {
+    const user = userEvent.setup();
+    respuestas["mezclas/"] = { ...JEFE, puede_cambiar_costos: true, generales: [general], mezclas: [mezcla] };
+    abrir("mezclas");
+    await user.selectOptions(await screen.findByLabelText("Costo oficial de BD NATURAL C/REP"), "maximo");
+    expect(api.post).toHaveBeenCalledWith(`${BASE}generales/4/politica/`, { politica_costo: "maximo" });
   });
 
   it("solo guarda una mezcla que suma 100 %", async () => {
     const user = userEvent.setup();
     abrir("mezclas");
     await user.click(await screen.findByRole("button", { name: "Nueva mezcla" }));
-    await user.type(screen.getByLabelText("Nombre"), "BD NATURAL");
+    await user.type(screen.getByLabelText(/^Material general/), "BD NATURAL");
     await screen.findByRole("option", { name: /BD-C/ });
     await user.selectOptions(screen.getByLabelText("Materia prima 1"), "1");
     await user.type(screen.getByLabelText("Porcentaje 1"), "60");

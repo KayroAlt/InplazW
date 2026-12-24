@@ -34,6 +34,35 @@ export interface MateriaPrima extends FichaMateria {
   id: number;
   tipo: TipoCategoria;
   costo_kg: string | null;
+  /** null: nunca se registró un ingreso ni un conteo. Negativo: falta registrar un ingreso. */
+  saldo_kg: string | null;
+  /** Lo que descontarán las preparadas pendientes. */
+  comprometido_kg: string;
+}
+
+export interface MovimientoMateria {
+  id: number;
+  fecha: string;
+  tipo: "ingreso" | "consumo" | "ajuste";
+  tipo_label: string;
+  preparada: string | null;
+  /** Negativo cuando resta. */
+  kg: string;
+  saldo_kg: string;
+  costo_kg: string | null;
+  usuario: string | null;
+  observaciones: string;
+}
+
+export type PoliticaCosto = "promedio" | "maximo" | "minimo" | "ultimo";
+
+/** Nivel superior: material, color y con o sin reprocesado. Agrupa las mezclas del mismo nombre. */
+export interface MaterialGeneral {
+  id: number;
+  nombre: string;
+  politica_costo: PoliticaCosto;
+  costo_oficial: string | null;
+  costos: Record<PoliticaCosto, string | null>;
 }
 
 export interface ResultadoImportacion {
@@ -55,6 +84,7 @@ export interface Componente {
 
 export interface Mezcla {
   id: number;
+  general: number;
   codigo: string;
   nombre: string;
   /** Nombre con el sufijo de reciclado y masterbatch, p. ej. «BD NEGRO C/REP R40MB0». */
@@ -102,6 +132,7 @@ export interface Necesidades {
 
 export interface MaterialOrden {
   id: number;
+  materia_prima: number;
   codigo: string;
   nombre: string;
   color: string;
