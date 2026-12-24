@@ -88,22 +88,22 @@ describe("PDFs de programación", () => {
       trabajos: [{ id: 1, referencia: "COLA-00001", jornada: "2026-12-21", version: 1, equipo: maquina, equipo_real: null, orden_produccion: orden, pedido, producto,
         kg_habilitados: "30", kg_hechos: "10", kg_saldo: "20", estado: "parcial", estado_label: "Parcial", arrastre: false, posicion: 1, puede_retirar: true,
         creado_por: null, creado_en: "", liberado_en: null, motivo_liberacion: "" }],
-      resumen: { kg_habilitados: "30", kg_hechos: "10", kg_saldo: "20", kg_arrastre: "0", kg_habilitable: "0" },
+      resumen: { kg_habilitados: "30", kg_hechos: "10", kg_saldo: "20", kg_arrastre: "0", kg_habilitable: "0", kg_cola_dia: "100", kg_hechos_dia: "68", cumplimiento_dia: 68 },
     };
     expect(construirPdfCola(cola).doc.getNumberOfPages()).toBe(1);
 
     const evaluacion: EvaluacionCronograma = {
       cronograma, versiones: 2,
-      resumen: { kg_plan_inicial: "160", kg_plan_final: "120", kg_procesados: "100", kg_conformes: "90", kg_no_conformes: "10", kg_recibidos: "80",
-        cumplimiento_recibido: 100, kg_falta_material: "40", kg_saldo: "30", kg_habilitados: "30", cumplimiento: 75 },
+      resumen: { kg_plan_inicial: "160", kg_plan_final: "120", kg_procesados: "100", kg_conformes: "90", kg_no_conformes: "10", area_kg_inicial: "500",
+        area_kg_ingresos: "680", area_kg_hechos: "300", avance_area: 25.42, kg_falta_material: "40", kg_saldo: "30", kg_habilitados: "30", cumplimiento: 75 },
       filas: [{ equipo: maquina, orden_produccion: orden, pedido, producto, kg_inicial: "100", kg_final: "120", kg_procesados: "90", kg_conformes: "80", kg_no_conformes: "10",
-        cumplimiento: 66.67, kg_recibidos: "80", cumplimiento_recibido: 100, kg_falta_material: "40", origen_material: "Extrusión",
+        cumplimiento: 66.67, kg_entrado: "600", kg_salido: "580", avance_id_area: 96.67, kg_falta_material: "40", origen_material: "Extrusión",
         kg_pendiente: "30", kg_habilitados: "30", kg_saldo_area: "150", retirado_del_plan: false }],
       cierre: { cerrado_en: "2026-12-28T12:00:00Z", cerrado_por: "Jefe", siguiente: { id: 2, numero: 101 } },
     };
     expect(construirPdfEvaluacion(evaluacion).doc.getNumberOfPages()).toBe(1);
     expect(resumenEvaluacion(evaluacion).slice(0, 3).map(k => [k.valor, k.detalle])).toEqual([
-      ["75,0%", "90,0 conformes de 120,0 kg"], ["100,0 kg", "10,0 kg rechazados"], ["100,0%", "recibió 80,0 kg"],
+      ["75,0%", "90,0 conformes de 120,0 kg"], ["100,0 kg", "10,0 kg rechazados"], ["25,4%", "300,0 de 500,0 iniciales + 680,0 ingresados"],
     ]);
     expect(faltaMaterial(evaluacion.filas[0], true)).toBe("Faltaron 40,0 kg de Extrusión");
     expect(faltaMaterial(evaluacion.filas[0], false)).toBe("Falta recibir 40,0 kg de Extrusión");

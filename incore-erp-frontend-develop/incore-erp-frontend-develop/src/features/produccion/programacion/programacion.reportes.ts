@@ -113,15 +113,17 @@ export function totalBorrador(borrador: Record<number, string>) {
   }, 0);
 }
 
-/** Indicadores de la evaluación semanal: primero los tres con los que se mide al área. */
+/** Indicadores de la evaluación semanal. El avance de cada ID va en su fila. */
 export function resumenEvaluacion({ resumen: r }: EvaluacionCronograma) {
   const rechazado = num(r.kg_no_conformes);
   return [
     { titulo: "Cumplimiento del programa", valor: fmtPct(r.cumplimiento), detalle: `${fmt(r.kg_conformes)} conformes de ${fmt(r.kg_plan_final)} kg` },
     { titulo: "Producido", valor: `${fmt(r.kg_procesados)} kg`, detalle: rechazado > 0 ? `${fmt(rechazado)} kg rechazados` : "sin rechazos" },
     {
-      titulo: "Entregado / recibido", valor: fmtPct(r.cumplimiento_recibido),
-      detalle: r.kg_recibidos === null ? "sin entregas registradas" : `recibió ${fmt(r.kg_recibidos)} kg`,
+      titulo: "Avance de pendientes del área", valor: fmtPct(r.avance_area),
+      detalle: r.avance_area === null
+        ? "sin material registrado"
+        : `${fmt(r.area_kg_hechos)} de ${fmt(r.area_kg_inicial)} iniciales + ${fmt(r.area_kg_ingresos)} ingresados`,
     },
     {
       titulo: "Pendiente", valor: `${fmt(r.kg_saldo)} kg`,
@@ -141,5 +143,6 @@ export function faltaMaterial(f: FilaEvaluacion, cerrada: boolean) {
 export function notaEvaluacion(e: EvaluacionCronograma) {
   return `Cumplimiento del programa = conforme ÷ programado (versión vigente; ${e.versiones} ${e.versiones === 1 ? "versión" : "versiones"}). `
     + "Lo rechazado por Calidad se produjo, pero sigue pendiente. "
-    + "Entregado / recibido = conforme ÷ material que el área tuvo en la semana, contando lo que le quedaba de antes.";
+    + "Avance de pendientes del área = conforme ÷ (material que había al empezar la semana + ingresos), con todos los ID del área. "
+    + "Avance del ID = lo que salió del área por WIP o NEPA ÷ lo que entró, desde que empezó.";
 }

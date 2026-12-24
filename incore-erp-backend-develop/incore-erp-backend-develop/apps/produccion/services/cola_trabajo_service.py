@@ -22,6 +22,8 @@ Reglas (tomadas del prototipo INCORE V0.52, «Cola de trabajo»):
   todos los saldos.
 - Cuando el área termina un ID con menos kg de los habilitados (scrap, merma), su saldo deja
   de contar. Si Calidad la rechaza y se reabre, el saldo vuelve.
+- Cumplimiento de la cola del día = lo conforme de la jornada ÷ lo que había en la cola: lo
+  habilitado para el día más el arrastre con que empezó.
 - El Jefe puede ordenar los trabajos abiertos de cada máquina sin versionar el
   cronograma. Los que no tienen orden manual van al final, por jornada de origen.
 """
@@ -54,11 +56,14 @@ from apps.produccion.services.programacion_service import (
     _kg_resultado,
     _q,
     coincide_area,
+    _pct,
     cronograma_json,
     estado_visual,
     indice_cartera,
     jornada_operativa,
+    kg_conformes,
     maquinas_del_area,
+    terminados_antes,
     ventana_semana,
 )
 from apps.recursos.models import Equipo
@@ -134,8 +139,8 @@ def resultados_por_maquina(orden_ids: set[int], area: str, desde: datetime, hast
 
 
 def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
-              indice: dict[int, ContextoId]) -> dict[int, Decimal]:
-    """Kg producidos que corresponden a cada habilitación (id → kg).
+              indice: dict[int, ContextoId], hasta: datetime | None = None) -> dict[int, Decimal]:
+    """Kg producidos que corresponden a cada habilitación (id → kg), en la semana o hasta un momento.
 
     Cada resultado se asigna a la habilitación más antigua del mismo ID que ya existía y
     había empezado, seguía abierta y tenía saldo; lo que sobra no se imputa. Si el ID está
@@ -144,13 +149,15 @@ def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
     hechos = {h.id: CERO for h in habilitaciones}
     if not habilitaciones or not plan.fecha_inicio or not plan.area_produccion_id:
         return hechos
-    _, fin_semana = ventana_semana(plan.fecha_inicio)
+    _, fin = ventana_semana(plan.fecha_inicio)
+    if hasta:
+        fin = min(fin, hasta)
     desde = min(inicio_jornada(h.jornada) for h in habilitaciones)
     ids = {h.orden_produccion_id for h in habilitaciones}
     grupos: dict[int, list[HabilitacionJornada]] = {}
     for h in sorted(habilitaciones, key=lambda x: (x.jornada, x.id)):
         grupos.setdefault(h.orden_produccion_id, []).append(h)
-    for r in sorted(resultados_por_maquina(ids, plan.area_produccion.nombre, desde, fin_semana, indice),
+    for r in sorted(resultados_por_maquina(ids, plan.area_produccion.nombre, desde, fin, indice),
                     key=lambda x: x["momento"]):
         # El orden es estable: dentro de cada máquina se conserva el de las jornadas.
         grupo = sorted(grupos.get(r["orden_id"], []), key=lambda h: h.equipo_id != r["equipo_id"])
@@ -170,6 +177,30 @@ def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
             hechos[h.id] += toma
             kg -= toma
     return hechos
+
+
+def cumplimiento_jornada(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada], jornada: date,
+                         indice: dict[int, ContextoId], equipo_id: int | None = None) -> dict:
+    """De lo que había en la cola de la jornada, cuánto se hizo conforme."""
+    inicio, fin = inicio_jornada(jornada), inicio_jornada(jornada + timedelta(days=1))
+    antes = kg_hechos(plan, habilitaciones, indice, hasta=inicio)
+    al_final = kg_hechos(plan, habilitaciones, indice, hasta=fin)
+    area = plan.area_produccion.nombre
+    terminados = terminados_antes(area, inicio, {h.orden_produccion_id for h in habilitaciones})
+    carga, hechos = CERO, {}
+    for h in habilitaciones:
+        if h.jornada > jornada or (equipo_id and h.equipo_id != equipo_id):
+            continue
+        if (h.liberado_en and h.liberado_en <= inicio) or h.orden_produccion_id in terminados:
+            continue
+        hecho = al_final[h.id] - antes[h.id]
+        # Lo que se retiró o reprogramó durante el día deja de exigirse: solo cuenta lo que se hizo.
+        retirada = h.liberado_en and h.liberado_en < fin
+        carga += hecho if retirada else h.kg_habilitados - antes[h.id]
+        hechos[h.orden_produccion_id] = hechos.get(h.orden_produccion_id, CERO) + hecho
+    ratios = {i: indice[i].ratio_kg if i in indice else None for i in hechos}
+    conforme = sum(kg_conformes(hechos, area, inicio, fin, ratios).values(), CERO)
+    return {"kg_cola_dia": _q(carga), "kg_hechos_dia": _q(conforme), "cumplimiento_dia": _pct(conforme, carga)}
 
 
 def maquinas_en_uso(orden_ids: set[int], area: str) -> dict[int, tuple[Equipo, bool]]:
@@ -434,6 +465,7 @@ def cola(plan: PlanProduccion, jornada: date | None = None, equipo_id: int | Non
         "candidatos": candidatos,
         "trabajos": trabajos,
         "resumen": {
+            **cumplimiento_jornada(plan, todas, jornada, indice, equipo_id),
             "kg_habilitados": _q(sum((_dec(t["kg_habilitados"]) for t in trabajos if not t["arrastre"]), CERO)),
             "kg_hechos": _q(sum((_dec(t["kg_hechos"]) for t in trabajos), CERO)),
             "kg_saldo": _q(sum((_dec(t["kg_saldo"]) for t in trabajos), CERO)),

@@ -630,26 +630,79 @@ def kg_conformes(
     return {orden_id: max(kg, CERO) for orden_id, kg in conforme.items()}
 
 
-def kg_disponibles(
+@dataclass
+class MaterialEnArea:
+    """Material de un ID en un área durante una ventana."""
+
+    inicial: Decimal = CERO
+    """Lo que ya tenía al empezar, sin usar."""
+    ingresos: Decimal = CERO
+    entrado: Decimal = CERO
+    """Todo lo que entró desde que empezó el ID, para medir su avance."""
+
+    @property
+    def total(self) -> Decimal:
+        return max(self.inicial + self.ingresos, CERO)
+
+
+def terminados_antes(area: str, momento: datetime, orden_ids: Iterable[int] | None = None) -> set[int]:
+    """ID cuya etapa en el área ya había terminado en ese momento."""
+    operaciones = ProduccionOperacion.objects.filter(
+        estado=ProduccionOperacion.Estado.COMPLETADA, fecha_fin_real__lt=momento,
+    ).exclude(orden_ruta__estado="cancelada")
+    if orden_ids is not None:
+        operaciones = operaciones.filter(orden_ruta__orden_produccion_id__in=list(orden_ids))
+    return {
+        orden_id for orden_id, paso in operaciones.order_by().values_list(
+            "orden_ruta__orden_produccion_id", "ruta_operacion__ruta_paso__nombre")
+        if coincide_area(area, paso)
+    }
+
+
+def _ids_con_material(area: str, inicio: datetime, fin: datetime) -> set[int]:
+    """ID con material recibido en el área antes de `fin` y etapa sin terminar al empezar la ventana."""
+    destino = "operacion_destino__orden_ruta__"
+    entregas = EntregaProduccion.objects.filter(
+        estado=EntregaProduccion.Estado.RECIBIDA, cerrada_en__lt=fin, operacion_destino__isnull=False,
+    ).exclude(**{f"{destino}estado": "cancelada"}).exclude(
+        **{f"{destino}orden_produccion__estado": OrdenProduccion.Estado.CANCELADA},
+    )
+    ids = {
+        orden_id for orden_id, paso in entregas.order_by().values_list(
+            f"{destino}orden_produccion_id", "operacion_destino__ruta_operacion__ruta_paso__nombre").distinct()
+        if coincide_area(area, paso)
+    }
+    if coincide_area(area, "Extrusión"):
+        ids |= set(
+            RecepcionMezcla.objects.filter(salida__anulacion__isnull=True, recibido_en__lt=fin)
+            .exclude(salida__orden_produccion__estado=OrdenProduccion.Estado.CANCELADA)
+            .values_list("salida__orden_produccion_id", flat=True)
+        )
+    return ids - terminados_antes(area, inicio)
+
+
+def material_en_area(
     orden_ids: Iterable[int],
     area: str,
     inicio: datetime,
     fin: datetime,
     ratios: dict[int, Decimal | None] | None = None,
-) -> dict[int, Decimal]:
-    """Material de cada ID que el área tuvo para trabajar en [inicio, fin).
+) -> dict[int, MaterialEnArea]:
+    """Lo que cada ID tenía en el área al empezar [inicio, fin) y lo que le ingresó.
 
-    Es lo recibido en la ventana (del área anterior por WIP o, en Extrusión, la mezcla de
-    Materiales) más lo que quedaba sin usar de antes.
+    Ingresa lo recibido del área anterior por WIP o, en Extrusión, la mezcla de Materiales.
     """
     ids = list(set(orden_ids))
     ratios = ratios or {}
-    antes = {i: CERO for i in ids}
-    durante = {i: CERO for i in ids}
+    material = {i: MaterialEnArea() for i in ids}
 
     def sumar(orden_id: int, momento: datetime, kg: Decimal) -> None:
-        destino = antes if momento < inicio else durante
-        destino[orden_id] += kg
+        m = material[orden_id]
+        m.entrado += kg
+        if momento < inicio:
+            m.inicial += kg
+        else:
+            m.ingresos += kg
 
     entregas = EntregaProduccion.objects.filter(
         operacion_destino__orden_ruta__orden_produccion_id__in=ids,
@@ -675,7 +728,7 @@ def kg_disponibles(
         for orden_id, momento, kg in devoluciones:
             sumar(orden_id, momento, -kg)
 
-    con_saldo = [i for i in ids if antes[i] > 0]
+    con_saldo = [i for i in ids if material[i].inicial > 0]
     if con_saldo:
         origen = datetime(2000, 1, 1, tzinfo=ZONA_OPERATIVA)
         usado = kg_procesados(con_saldo, area, origen, inicio, ratios)
@@ -683,8 +736,27 @@ def kg_disponibles(
             if coincide_area(area, paso):
                 usado[orden_id] += _kg_resultado(cantidad, unidad, None, ratios.get(orden_id))
         for i in con_saldo:
-            antes[i] = max(antes[i] - usado[i], CERO)
-    return {i: max(antes[i] + durante[i], CERO) for i in ids}
+            material[i].inicial = max(material[i].inicial - usado[i], CERO)
+    return material
+
+
+def kg_salidos(orden_ids: Iterable[int], area: str, fin: datetime) -> dict[int, Decimal]:
+    """Kg que cada ID sacó del área antes de `fin`, por WIP a otra área o por NEPA a Almacenes."""
+    from apps.produccion.services import wip_service as wip  # wip_service importa este módulo
+
+    salido = {i: CERO for i in orden_ids}
+    entregas = (
+        EntregaProduccion.objects.filter(
+            operacion_origen__orden_ruta__orden_produccion_id__in=list(salido), entregada_en__lt=fin,
+        )
+        .exclude(estado=EntregaProduccion.Estado.DEVUELTA)
+        .select_related("operacion_origen__orden_ruta", "operacion_origen__ruta_operacion__ruta_paso")
+    )
+    for entrega in entregas:
+        origen = entrega.operacion_origen
+        if coincide_area(area, origen.ruta_operacion.ruta_paso.nombre):
+            salido[origen.orden_ruta.orden_produccion_id] += wip.kg_entregados(entrega)
+    return salido
 
 
 def _avance_por_linea(plan: PlanProduccion, lineas,
@@ -1579,8 +1651,9 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
 
     - Cumplimiento del programa: conforme ÷ programado. Lo rechazado sigue pendiente.
     - Producido: todo lo registrado en la semana, conforme o no.
-    - Cumplimiento de lo recibido: conforme ÷ material que el área tuvo para trabajar. Separa lo que
-      el área no hizo de lo que no pudo hacer porque el área anterior no se lo entregó.
+    - Avance de los pendientes del área: conforme ÷ (material inicial + ingresos de la semana). Cuenta
+      todos los ID con material en el área, estén o no en el cronograma.
+    - Avance de cada ID en el área: lo que salió por WIP o NEPA ÷ lo que entró, desde que empezó.
     """
     if plan.estado == PlanProduccion.Estado.BORRADOR:
         raise ProgramacionError("Un borrador no se evalúa: publícalo primero.")
@@ -1614,14 +1687,18 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
             f["inicial"] = d.cantidad_programada
 
     cierre = {l["orden_produccion"]: l for l in (plan.evaluacion_cierre or {}).get("lineas", [])}
-    ratios = {i: indice[i].ratio_kg if i in indice else None for i in filas}
+    ids = set(filas)
     if plan.fecha_inicio and plan.area_produccion_id:
         inicio, fin = ventana_semana(plan.fecha_inicio)
-        procesado = kg_procesados(list(filas), area, inicio, fin, ratios)
+        ids |= _ids_con_material(area, inicio, fin)
+        ratios = {i: indice[i].ratio_kg if i in indice else None for i in ids}
+        procesado = kg_procesados(ids, area, inicio, fin, ratios)
         conforme = kg_conformes(procesado, area, inicio, fin, ratios)
-        disponible = kg_disponibles(list(filas), area, inicio, fin, ratios)
+        material = material_en_area(ids, area, inicio, fin, ratios)
+        salido = kg_salidos(filas, area, fin)
     else:
-        procesado, conforme, disponible = ({i: CERO for i in filas} for _ in range(3))
+        procesado, conforme, salido = ({i: CERO for i in filas} for _ in range(3))
+        material = {i: MaterialEnArea() for i in filas}
     for orden_id, l in cierre.items():
         if orden_id in procesado and l.get("kg_procesados") is not None:
             procesado[orden_id] = _dec(l["kg_procesados"]) or CERO
@@ -1639,11 +1716,11 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
         hecho = procesado.get(f["orden_id"], CERO)
         # Un cierre antiguo guardó lo procesado, pero no lo conforme.
         bueno = min(conforme.get(f["orden_id"], CERO), hecho)
-        recibido = disponible.get(f["orden_id"], CERO)
-        if recibido <= 0 and hecho > 0:
-            recibido = None  # Se produjo sin registrar la entrega: no se sabe cuánto recibió.
+        en_area, salio = material[f["orden_id"]], salido[f["orden_id"]]
         pendiente = max(f["final"] - bueno, CERO)
-        falta = CERO if recibido is None else min(pendiente, max(f["final"] - recibido, CERO))
+        # Se produjo sin registrar la entrega: no se sabe si le faltó material.
+        sin_registro = en_area.total <= 0 and hecho > 0
+        falta = CERO if sin_registro else min(pendiente, max(f["final"] - en_area.total, CERO))
         base = ctx.json_basico() if ctx else {
             "orden_produccion": {"id": f["orden_id"], "numero": f["numero"], "estado": None},
             "pedido": None, "producto": None,
@@ -1660,8 +1737,9 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
             "kg_no_conformes": _q(hecho - bueno),
             "kg_pendiente": _q(pendiente),
             "cumplimiento": _pct(min(bueno, f["final"]), f["final"]),
-            "kg_recibidos": _q(recibido),
-            "cumplimiento_recibido": _pct(min(bueno, recibido), recibido) if recibido is not None else None,
+            "kg_entrado": _q(en_area.entrado),
+            "kg_salido": _q(salio),
+            "avance_id_area": _pct(min(salio, en_area.entrado), en_area.entrado),
             "kg_falta_material": _q(falta),
             "origen_material": _origen_material(ctx, area),
             "kg_habilitados": _q(habilitado.get(f["orden_id"], CERO)),
@@ -1680,9 +1758,10 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
     hecho_total = sum((_dec(x["kg_procesados"]) for x in salida), CERO)
     bueno_total = sum((_dec(x["kg_conformes"]) for x in salida), CERO)
     bueno_plan = sum((min(_dec(x["kg_conformes"]), _dec(x["kg_final"])) for x in salida), CERO)
-    con_recibido = [x for x in salida if x["kg_recibidos"] is not None]
-    recibido_total = sum((_dec(x["kg_recibidos"]) for x in con_recibido), CERO)
-    bueno_recibido = sum((min(_dec(x["kg_conformes"]), _dec(x["kg_recibidos"])) for x in con_recibido), CERO)
+    area_inicial = sum((m.inicial for m in material.values()), CERO)
+    area_ingresos = sum((m.ingresos for m in material.values()), CERO)
+    # Lo producido por encima de lo recibido es de material sin registrar: no avanza los pendientes.
+    area_hecho = sum((min(conforme[i], m.total) for i, m in material.items()), CERO)
     return {
         "cronograma": cronograma_json(plan, ahora),
         "versiones": len(copias) + 1,
@@ -1692,8 +1771,10 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
             "kg_procesados": _q(hecho_total),
             "kg_conformes": _q(bueno_total),
             "kg_no_conformes": _q(hecho_total - bueno_total),
-            "kg_recibidos": _q(recibido_total) if con_recibido else None,
-            "cumplimiento_recibido": _pct(bueno_recibido, recibido_total),
+            "area_kg_inicial": _q(area_inicial),
+            "area_kg_ingresos": _q(area_ingresos),
+            "area_kg_hechos": _q(area_hecho),
+            "avance_area": _pct(area_hecho, area_inicial + area_ingresos),
             "kg_falta_material": _q(sum((_dec(x["kg_falta_material"]) for x in salida), CERO)),
             "kg_saldo": _q(sum((_dec(x["kg_pendiente"]) for x in salida), CERO)),
             "kg_habilitados": _q(sum((_dec(x["kg_habilitados"]) for x in salida), CERO)),

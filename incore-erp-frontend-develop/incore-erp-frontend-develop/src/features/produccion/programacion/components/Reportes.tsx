@@ -299,14 +299,15 @@ export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronogr
                   <th>Conforme</th>
                   <th>Pendiente</th>
                   <th>Cumpl. programa</th>
-                  <th>Recibido</th>
-                  <th>Entregado / recibido</th>
+                  <th>Entró al área</th>
+                  <th>Salió del área</th>
+                  <th>Avance del ID</th>
                   <th>Habilitado cola</th>
                   <th>Saldo real área</th>
                 </tr>
               </thead>
               <tbody>
-                {e.filas.length === 0 && <tr><td colSpan={11} className="pid-empty">Sin IDs en este cronograma.</td></tr>}
+                {e.filas.length === 0 && <tr><td colSpan={12} className="pid-empty">Sin IDs en este cronograma.</td></tr>}
                 {e.filas.map(f => {
                   const falta = faltaMaterial(f, e.cierre.cerrado_en !== null);
                   return (
@@ -326,8 +327,9 @@ export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronogr
                       <td>{fmt(f.kg_conformes, 2)}</td>
                       <td>{fmt(f.kg_pendiente, 2)}</td>
                       <td className={(f.cumplimiento ?? 0) >= 100 ? "prg-good" : ""}><b>{fmtPct(f.cumplimiento)}</b></td>
-                      <td>{fmt(f.kg_recibidos, 2)}</td>
-                      <td className={(f.cumplimiento_recibido ?? 0) >= 100 ? "prg-good" : ""}><b>{fmtPct(f.cumplimiento_recibido)}</b></td>
+                      <td>{fmt(f.kg_entrado, 2)}</td>
+                      <td>{fmt(f.kg_salido, 2)}</td>
+                      <td className={(f.avance_id_area ?? 0) >= 100 ? "prg-good" : ""}><b>{fmtPct(f.avance_id_area)}</b></td>
                       <td>{fmt(f.kg_habilitados, 2)}</td>
                       <td>{fmt(f.kg_saldo_area, 2)}</td>
                     </tr>

@@ -83,7 +83,7 @@ const colaDe = (c: CronogramaListado, extra: Partial<ColaTrabajo> = {}): ColaTra
     producto: { detalle_id: 1, nombre: "Producto OT-7", medida: "", material: "", unidad: "kg" },
     kg_plan: "100.00", kg_procesados: "40.00", kg_no_conformes: "0.00", kg_en_cola: "0.00", kg_habilitable: "60.00" }],
   trabajos: [],
-  resumen: { kg_habilitados: "0", kg_hechos: "0", kg_saldo: "0", kg_arrastre: "0", kg_habilitable: "60" },
+  resumen: { kg_habilitados: "0", kg_hechos: "0", kg_saldo: "0", kg_arrastre: "0", kg_habilitable: "60", kg_cola_dia: "100", kg_hechos_dia: "68", cumplimiento_dia: 68 },
   ...extra,
 });
 const trabajo = {
@@ -310,11 +310,11 @@ describe("ProgramacionPage", () => {
     api.tablero.mockResolvedValue(tablero(vigente));
     const evaluacion: EvaluacionCronograma = {
       cronograma: vigente, versiones: 2,
-      resumen: { kg_plan_inicial: "160.00", kg_plan_final: "120.00", kg_procesados: "100", kg_conformes: "90", kg_no_conformes: "10", kg_recibidos: "80",
-        cumplimiento_recibido: 100, kg_falta_material: "40", kg_saldo: "30", kg_habilitados: "30.00", cumplimiento: 75 },
+      resumen: { kg_plan_inicial: "160.00", kg_plan_final: "120.00", kg_procesados: "100", kg_conformes: "90", kg_no_conformes: "10", area_kg_inicial: "500",
+        area_kg_ingresos: "680", area_kg_hechos: "300", avance_area: 25.42, kg_falta_material: "40", kg_saldo: "30", kg_habilitados: "30.00", cumplimiento: 75 },
       filas: [{ equipo: maquinas[0], orden_produccion: { id: 7, numero: "OT-7", estado: "aprobada_jefe" }, pedido: null, producto: null,
         kg_inicial: "100.00", kg_final: "120.00", kg_procesados: "90", kg_conformes: "80", kg_no_conformes: "10",
-        cumplimiento: 66.67, kg_recibidos: "80", cumplimiento_recibido: 100, kg_falta_material: "40", origen_material: "Extrusión", kg_pendiente: "30.00", kg_habilitados: "30.00", kg_saldo_area: "150.00", retirado_del_plan: false }],
+        cumplimiento: 66.67, kg_entrado: "600", kg_salido: "580", avance_id_area: 96.67, kg_falta_material: "40", origen_material: "Extrusión", kg_pendiente: "30.00", kg_habilitados: "30.00", kg_saldo_area: "150.00", retirado_del_plan: false }],
       cierre: { cerrado_en: null, cerrado_por: null, siguiente: null },
     };
     api.evaluacion.mockResolvedValue(evaluacion);
