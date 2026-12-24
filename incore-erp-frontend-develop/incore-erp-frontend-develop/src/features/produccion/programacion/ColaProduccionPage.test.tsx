@@ -37,7 +37,7 @@ const cola = (trabajos: TrabajoCola[], extra: Partial<ColaTrabajo> = {}): ColaTr
   maquinas: [{ equipo: ext1, dias: { [HOY]: "60" }, total: "60" }, { equipo: ext2, dias: {}, total: "0" }],
   equipo_filtrado: null, puede_habilitar: true, motivo_bloqueo: null,
   candidatos: [{ linea_id: 1, equipo: ext2, orden_produccion: { id: 7, numero: "OT-7", estado: "aprobada_jefe" }, pedido: null, producto: null,
-    kg_plan: "100.00", kg_procesados: "40.00", kg_en_cola: "0.00", kg_habilitable: "60.00" }],
+    kg_plan: "100.00", kg_procesados: "40.00", kg_no_conformes: "0.00", kg_en_cola: "0.00", kg_habilitable: "60.00" }],
   trabajos, historial: trabajos,
   resumen: { kg_habilitados: "60", kg_hechos: "0", kg_saldo: "60", kg_arrastre: "0", kg_habilitable: "60" }, ...extra,
 });

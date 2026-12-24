@@ -3,6 +3,7 @@ import { DIAS_CORTOS, fmt, num, parseIso } from "../programacion.model";
 import { totalBorrador } from "../programacion.reportes";
 import type { ColaTrabajo, TrabajoCola } from "../programacion.types";
 import type { GestionCola } from "../useGestionCola";
+import { Rechazado } from "./Rechazado";
 
 function cabeceraDia(fecha: string) {
   const d = parseIso(fecha);
@@ -92,7 +93,7 @@ export function HabilitarJornada({ cola, borrador, ocupado, habilitando, onKg, o
                     {[k.producto?.medida, k.producto?.material?.toUpperCase()].filter(Boolean).join(" · ") || "—"}
                   </td>
                   <td>{fmt(k.kg_plan, 2)}</td>
-                  <td>{fmt(k.kg_procesados, 2)}</td>
+                  <td>{fmt(k.kg_procesados, 2)}<Rechazado kg={k.kg_no_conformes} /></td>
                   <td>{fmt(k.kg_en_cola, 2)}</td>
                   <td><b>{fmt(k.kg_habilitable, 2)}</b></td>
                   <td>

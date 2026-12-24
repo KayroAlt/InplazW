@@ -6,10 +6,13 @@ import { FileDown } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { RiskSignal } from "../../pedidos-ids/RiskSignal";
 import { useDocumento, useEvaluacion } from "../programacion.hooks";
-import { addDays, fmt, fmtBs, fmtPct, mensajeError } from "../programacion.model";
+import { addDays, fmt, fmtBs, fmtPct, mensajeError, num } from "../programacion.model";
 import { construirPdfAvance, construirPdfCronograma, construirPdfEvaluacion } from "../programacion-pdf";
-import { avanceDeId, etapaActual, etiquetaVersion, plazoEntrega } from "../programacion.reportes";
+import {
+  avanceDeId, etapaActual, etiquetaVersion, faltaMaterial, notaEvaluacion, plazoEntrega, resumenEvaluacion,
+} from "../programacion.reportes";
 import type { Cronograma, IdBasico } from "../programacion.types";
+import { Rechazado } from "./Rechazado";
 
 export function Ventana({ abierta, onCerrar, titulo, subtitulo, children, pie, ancha = false, etiqueta }: {
   abierta: boolean;
@@ -124,7 +127,7 @@ export function DocumentoCronogramaModal({ planId, version, onCerrar }: {
                       </td>
                       <td className="left">{l.fecha_programada ?? "Semana"}</td>
                       <td>{fmt(l.kg_plan)}</td>
-                      <td>{fmt(l.kg_procesados)}</td>
+                      <td>{fmt(l.kg_procesados)}{l.kg_no_conformes && <Rechazado kg={l.kg_no_conformes} />}</td>
                       <td>{fmt(l.kg_saldo)}</td>
                     </tr>
                   ))}
@@ -281,11 +284,9 @@ export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronogr
       {e && c && (
         <>
           <div className="prg-kpis prg-kpis-5" aria-label="Resumen de la evaluación">
-            <div><small>Plan inicial</small><b>{fmt(e.resumen.kg_plan_inicial)} kg</b></div>
-            <div><small>Plan final</small><b>{fmt(e.resumen.kg_plan_final)} kg</b></div>
-            <div><small>Procesado semana</small><b>{fmt(e.resumen.kg_procesados)} kg</b></div>
-            <div><small>Saldo carga</small><b>{fmt(e.resumen.kg_saldo)} kg</b></div>
-            <div><small>Cumplimiento</small><b>{fmtPct(e.resumen.cumplimiento)}</b></div>
+            {resumenEvaluacion(e).map(k => (
+              <div key={k.titulo}><small>{k.titulo}</small><b>{k.valor}</b>{k.detalle && <small>{k.detalle}</small>}</div>
+            ))}
           </div>
           <div className="pid-scroll">
             <table className="pid-table prg-table">
@@ -293,39 +294,49 @@ export function EvaluacionModal({ planId, puede, ocupado, onCerrar, onVerCronogr
                 <tr>
                   <th className="left">Máquina</th>
                   <th className="left">ID / producto</th>
-                  <th>Inicial kg</th>
-                  <th>Final kg</th>
-                  <th>Procesado</th>
+                  <th>Programado</th>
+                  <th>Producido</th>
+                  <th>Conforme</th>
                   <th>Pendiente</th>
+                  <th>Cumpl. programa</th>
+                  <th>Recibido</th>
+                  <th>Entregado / recibido</th>
                   <th>Habilitado cola</th>
                   <th>Saldo real área</th>
                 </tr>
               </thead>
               <tbody>
-                {e.filas.length === 0 && <tr><td colSpan={8} className="pid-empty">Sin IDs en este cronograma.</td></tr>}
-                {e.filas.map(f => (
-                  <tr key={f.orden_produccion.id} className="pid-row">
-                    <td className="left">{f.equipo?.codigo ?? "—"}</td>
-                    <td className="prg-prod">
-                      <b>{f.orden_produccion.numero}{f.pedido ? ` · ${f.pedido.numero}` : ""}</b>
-                      {f.producto?.nombre ?? "Producto"}{f.pedido?.cliente ? ` · ${f.pedido.cliente}` : ""}
-                      {f.retirado_del_plan && <span className="prg-chip none">Retirado del plan</span>}
-                    </td>
-                    <td>{fmt(f.kg_inicial, 2)}</td>
-                    <td>{fmt(f.kg_final, 2)}</td>
-                    <td className={Number(f.kg_final) > 0 && Number(f.kg_procesados) >= Number(f.kg_final) ? "prg-good" : ""}>{fmt(f.kg_procesados, 2)}</td>
-                    <td>{fmt(f.kg_pendiente, 2)}</td>
-                    <td>{fmt(f.kg_habilitados, 2)}</td>
-                    <td>{fmt(f.kg_saldo_area, 2)}</td>
-                  </tr>
-                ))}
+                {e.filas.length === 0 && <tr><td colSpan={11} className="pid-empty">Sin IDs en este cronograma.</td></tr>}
+                {e.filas.map(f => {
+                  const falta = faltaMaterial(f, e.cierre.cerrado_en !== null);
+                  return (
+                    <tr key={f.orden_produccion.id} className="pid-row">
+                      <td className="left">{f.equipo?.codigo ?? "—"}</td>
+                      <td className="prg-prod">
+                        <b>{f.orden_produccion.numero}{f.pedido ? ` · ${f.pedido.numero}` : ""}</b>
+                        {f.producto?.nombre ?? "Producto"}{f.pedido?.cliente ? ` · ${f.pedido.cliente}` : ""}
+                        {f.retirado_del_plan && <span className="prg-chip none">Retirado del plan</span>}
+                        {falta && <span className="prg-chip draft">{falta}</span>}
+                      </td>
+                      <td>
+                        {fmt(f.kg_final, 2)}
+                        {num(f.kg_inicial) !== num(f.kg_final) && <small className="prg-sub">inicial {fmt(f.kg_inicial, 2)}</small>}
+                      </td>
+                      <td>{fmt(f.kg_procesados, 2)}<Rechazado kg={f.kg_no_conformes} /></td>
+                      <td>{fmt(f.kg_conformes, 2)}</td>
+                      <td>{fmt(f.kg_pendiente, 2)}</td>
+                      <td className={(f.cumplimiento ?? 0) >= 100 ? "prg-good" : ""}><b>{fmtPct(f.cumplimiento)}</b></td>
+                      <td>{fmt(f.kg_recibidos, 2)}</td>
+                      <td className={(f.cumplimiento_recibido ?? 0) >= 100 ? "prg-good" : ""}><b>{fmtPct(f.cumplimiento_recibido)}</b></td>
+                      <td>{fmt(f.kg_habilitados, 2)}</td>
+                      <td>{fmt(f.kg_saldo_area, 2)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <p className="prg-note">
-            Plan inicial: primera versión publicada. Plan final: versión vigente ({e.versiones} {e.versiones === 1 ? "versión" : "versiones"}).
-            Cumplimiento = procesado dentro del plan final ÷ plan final. Saldo real área: lo que le falta al ID en el área.
-          </p>
+          <p className="prg-note">{notaEvaluacion(e)} Saldo real área: lo que le falta al ID en el área.</p>
           {e.cierre.cerrado_en ? (
             <div className="pid-banner ok">
               Cerrado {c.cierre_automatico ? "automáticamente " : ""}el {new Date(e.cierre.cerrado_en).toLocaleString("es-BO", { timeZone: "America/La_Paz" })}{e.cierre.cerrado_por ? ` por ${e.cierre.cerrado_por}` : ""}.

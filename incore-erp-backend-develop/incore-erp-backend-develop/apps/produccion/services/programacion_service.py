@@ -18,6 +18,8 @@ Reglas (acordadas a partir del prototipo INCORE V0.52):
   datos exactos del corte (`cerrar_vencidos`). Cerrar libera lo no producido y ese
   saldo se sugiere en el cronograma siguiente (`saldos_por_arrastrar`).
 - Un borrador de una semana terminada ya no reserva kg.
+- Producido y conforme son datos distintos. La meta se cumple con lo conforme: lo que Calidad
+  rechaza cuenta como producido, pero sigue pendiente (`kg_conformes`).
 
 Los datos de pedidos, IDs, rutas, fases y kg vienen del read model de
 Pedidos e IDs (`obtener_cartera_pedidos_ids`) para no duplicar cálculos.
@@ -37,7 +39,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.produccion.models import (
+    EntregaProduccion,
     HabilitacionJornada,
+    MermaProduccion,
     OrdenProduccion,
     PlanDetalle,
     PlanProduccion,
@@ -46,7 +50,9 @@ from apps.produccion.models import (
     ResultadoProduccion,
     SecuenciaOrdenProduccion,
 )
+from apps.calidad.models import ControlCalidad
 from apps.comercial.models import PedidoDetalle
+from apps.inventario.models import DevolucionMezcla, RecepcionMezcla
 from apps.produccion.services.pedidos_ids_service import (
     FASE_ALMACENES,
     NOMBRE_ALMACENES,
@@ -252,6 +258,8 @@ class ContextoId:
     ruta_origen: str = "orden"
     # Etapas que producción ya finalizó, aunque quedaran por debajo del objetivo.
     etapas_terminadas: set[str] = field(default_factory=set)
+    # Kg conformes de las etapas con producto no conforme (nombre de paso → kg).
+    conforme: dict[str, Decimal] = field(default_factory=dict)
 
     @property
     def objetivo(self) -> Decimal:
@@ -293,7 +301,9 @@ class ContextoId:
             return CERO
         if self.kg_objetivo is None:
             return None
-        hechos = self.kg_hechos_area(area) or CERO
+        # Lo rechazado no cumple la meta: hay que volver a producirlo.
+        conforme = next((kg for paso, kg in self.conforme.items() if coincide_area(area, paso)), None)
+        hechos = conforme if conforme is not None else self.kg_hechos_area(area) or CERO
         return max(self.kg_objetivo - hechos, CERO)
 
     @property
@@ -422,6 +432,51 @@ def etapas_terminadas(orden_ids: Iterable[int]) -> dict[int, set[str]]:
     return terminadas
 
 
+_ORDEN = "produccion_operacion__orden_ruta__orden_produccion_id"
+_PASO = "produccion_operacion__ruta_operacion__ruta_paso__nombre"
+
+
+def _vigentes(modelo, orden_ids: Iterable[int]):
+    """Resultados o mermas de los ID, sin las etapas ni rutas canceladas."""
+    return (
+        modelo.objects.filter(**{f"{_ORDEN}__in": list(orden_ids)})
+        .exclude(produccion_operacion__estado=ProduccionOperacion.Estado.CANCELADA)
+        .exclude(produccion_operacion__orden_ruta__estado="cancelada")
+        .order_by()
+    )
+
+
+def _mermas(orden_ids: Iterable[int], no_conforme: bool):
+    """Producto no conforme, o el resto de la merma: (orden, paso, cantidad, unidad).
+
+    El producto no conforme ya está dentro de lo producido; la otra merma, no.
+    """
+    es_no_conforme = Q(clasificacion=MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME)
+    mermas = _vigentes(MermaProduccion, orden_ids)
+    mermas = mermas.filter(es_no_conforme) if no_conforme else mermas.exclude(es_no_conforme)
+    return mermas.values_list(_ORDEN, _PASO, "cantidad", "unidad_medida")
+
+
+def _conforme_por_etapa(indice: dict[int, ContextoId]) -> dict[tuple[int, str], Decimal]:
+    """Kg conformes de las etapas que tienen producto no conforme: (orden, paso) → kg.
+
+    Parte de lo registrado y no del avance, que se corta en el objetivo: así, lo que se
+    repone después de un rechazo sí cuenta.
+    """
+    conforme: dict[tuple[int, str], Decimal] = {}
+    for orden_id, paso, cantidad, unidad in _mermas(indice, no_conforme=True):
+        kg = _kg_resultado(cantidad, unidad, None, indice[orden_id].ratio_kg)
+        conforme[orden_id, paso] = conforme.get((orden_id, paso), CERO) - kg
+    if conforme:
+        resultados = _vigentes(ResultadoProduccion, {orden_id for orden_id, _ in conforme})
+        for orden_id, paso, cantidad, unidad, peso in resultados.values_list(
+            _ORDEN, _PASO, "cantidad", "unidad_medida", "peso_obtenido",
+        ):
+            if (orden_id, paso) in conforme:
+                conforme[orden_id, paso] += _kg_resultado(cantidad, unidad, peso, indice[orden_id].ratio_kg)
+    return conforme
+
+
 def indice_cartera() -> dict[int, ContextoId]:
     """IDs de pedidos en seguimiento productivo, indexados por id de OrdenProduccion."""
     cartera = obtener_cartera_pedidos_ids({})
@@ -458,11 +513,13 @@ def indice_cartera() -> dict[int, ContextoId]:
             ctx.ruta_origen = "comercial"
     for orden_id, etapas in etapas_terminadas(indice).items():
         indice[orden_id].etapas_terminadas = etapas
+    for (orden_id, paso), kg in _conforme_por_etapa(indice).items():
+        indice[orden_id].conforme[paso] = kg
     return indice
 
 
 # ---------------------------------------------------------------------------
-# Kg procesados (producción real registrada)
+# Kg procesados, conformes y recibidos (producción real registrada)
 # ---------------------------------------------------------------------------
 
 def _kg_resultado(cantidad: Any, unidad: str, peso: Any, ratio: Decimal | None) -> Decimal:
@@ -516,13 +573,131 @@ def kg_procesados(
     return resultado
 
 
-def _procesado_por_linea(plan: PlanProduccion, lineas, indice: dict[int, ContextoId]) -> dict[int, Decimal]:
-    if not plan.fecha_inicio or not plan.area_produccion_id:
-        return {linea.orden_produccion_id: CERO for linea in lineas}
-    inicio, fin = ventana_semana(plan.fecha_inicio)
+def _retenido_por_calidad(orden_ids: list[int], area: str, fin: datetime,
+                          ratios: dict[int, Decimal | None]) -> dict[int, Decimal | None]:
+    """Kg sin entregar de las etapas que Calidad rechazó antes de `fin` y siguen sin reabrirse.
+
+    Lo que ya se entregó tuvo su propio visto bueno. None: no se conoce el peso, así que se
+    retiene todo.
+    """
+    from apps.produccion.services import wip_service as wip  # wip_service importa este módulo
+
+    operaciones = (
+        ProduccionOperacion.objects.filter(
+            orden_ruta__orden_produccion_id__in=orden_ids,
+            estado=ProduccionOperacion.Estado.COMPLETADA,
+            controles_calidad__momento_control=ControlCalidad.MomentoControl.FINAL,
+            controles_calidad__resultado=ControlCalidad.Resultado.RECHAZADO,
+        )
+        .exclude(orden_ruta__estado="cancelada")
+        .select_related("orden_ruta", "ruta_operacion__ruta_paso")
+        .prefetch_related("resultados_produccion", "mermas", "entregas_emitidas", "entregas_recibidas")
+        .distinct()
+    )
+    retenido: dict[int, Decimal | None] = {}
+    for operacion in operaciones:
+        if not coincide_area(area, operacion.ruta_operacion.ruta_paso.nombre):
+            continue
+        control = wip.control_final(operacion)
+        if control and control.resultado == ControlCalidad.Resultado.RECHAZADO and control.fecha_control < fin:
+            orden_id = operacion.orden_ruta.orden_produccion_id
+            retenido[orden_id] = wip.saldo_etapa(operacion, False, ratios.get(orden_id)).por_entregar
+    return retenido
+
+
+def kg_conformes(
+    procesado: dict[int, Decimal],
+    area: str,
+    inicio: datetime,
+    fin: datetime,
+    ratios: dict[int, Decimal | None] | None = None,
+) -> dict[int, Decimal]:
+    """De lo procesado en [inicio, fin), los kg que Calidad no rechazó.
+
+    Descuenta el producto no conforme registrado en la ventana y lo que retiene una calidad
+    final rechazada. Lo que todavía no pasó por Calidad cuenta como conforme.
+    """
+    conforme = dict(procesado)
+    if not conforme:
+        return conforme
+    ratios = ratios or {}
+    mermas = _mermas(conforme, no_conforme=True).filter(created_at__gte=inicio, created_at__lt=fin)
+    for orden_id, paso, cantidad, unidad in mermas:
+        if coincide_area(area, paso):
+            conforme[orden_id] -= _kg_resultado(cantidad, unidad, None, ratios.get(orden_id))
+    for orden_id, kg in _retenido_por_calidad(list(conforme), area, fin, ratios).items():
+        conforme[orden_id] = CERO if kg is None else conforme[orden_id] - kg
+    return {orden_id: max(kg, CERO) for orden_id, kg in conforme.items()}
+
+
+def kg_disponibles(
+    orden_ids: Iterable[int],
+    area: str,
+    inicio: datetime,
+    fin: datetime,
+    ratios: dict[int, Decimal | None] | None = None,
+) -> dict[int, Decimal]:
+    """Material de cada ID que el área tuvo para trabajar en [inicio, fin).
+
+    Es lo recibido en la ventana (del área anterior por WIP o, en Extrusión, la mezcla de
+    Materiales) más lo que quedaba sin usar de antes.
+    """
+    ids = list(set(orden_ids))
+    ratios = ratios or {}
+    antes = {i: CERO for i in ids}
+    durante = {i: CERO for i in ids}
+
+    def sumar(orden_id: int, momento: datetime, kg: Decimal) -> None:
+        destino = antes if momento < inicio else durante
+        destino[orden_id] += kg
+
+    entregas = EntregaProduccion.objects.filter(
+        operacion_destino__orden_ruta__orden_produccion_id__in=ids,
+        estado=EntregaProduccion.Estado.RECIBIDA, cerrada_en__lt=fin,
+    ).order_by().values_list(
+        "operacion_destino__orden_ruta__orden_produccion_id",
+        "operacion_destino__ruta_operacion__ruta_paso__nombre", "cerrada_en", "kg_recibidos",
+    )
+    for orden_id, paso, momento, kg in entregas:
+        if coincide_area(area, paso):
+            sumar(orden_id, momento, kg)
+    if coincide_area(area, "Extrusión"):
+        recepciones = RecepcionMezcla.objects.filter(
+            salida__orden_produccion_id__in=ids, salida__anulacion__isnull=True, recibido_en__lt=fin,
+        ).order_by().values_list("salida__orden_produccion_id", "recibido_en", "kg_recibidos")
+        for orden_id, momento, kg in recepciones:
+            sumar(orden_id, momento, kg)
+        devoluciones = DevolucionMezcla.objects.filter(
+            orden_produccion_id__in=ids, emitida_en__lt=fin,
+        ).exclude(estado=DevolucionMezcla.Estado.ANULADA).order_by().values_list(
+            "orden_produccion_id", "emitida_en", "kg",
+        )
+        for orden_id, momento, kg in devoluciones:
+            sumar(orden_id, momento, -kg)
+
+    con_saldo = [i for i in ids if antes[i] > 0]
+    if con_saldo:
+        origen = datetime(2000, 1, 1, tzinfo=ZONA_OPERATIVA)
+        usado = kg_procesados(con_saldo, area, origen, inicio, ratios)
+        for orden_id, paso, cantidad, unidad in _mermas(con_saldo, no_conforme=False).filter(created_at__lt=inicio):
+            if coincide_area(area, paso):
+                usado[orden_id] += _kg_resultado(cantidad, unidad, None, ratios.get(orden_id))
+        for i in con_saldo:
+            antes[i] = max(antes[i] - usado[i], CERO)
+    return {i: max(antes[i] + durante[i], CERO) for i in ids}
+
+
+def _avance_por_linea(plan: PlanProduccion, lineas,
+                      indice: dict[int, ContextoId]) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
+    """Kg procesados y kg conformes de cada ID en la semana del cronograma."""
     ids = [linea.orden_produccion_id for linea in lineas]
+    if not plan.fecha_inicio or not plan.area_produccion_id:
+        return {i: CERO for i in ids}, {i: CERO for i in ids}
+    inicio, fin = ventana_semana(plan.fecha_inicio)
     ratios = {i: indice[i].ratio_kg if i in indice else None for i in ids}
-    return kg_procesados(ids, plan.area_produccion.nombre, inicio, fin, ratios)
+    area = plan.area_produccion.nombre
+    procesado = kg_procesados(ids, area, inicio, fin, ratios)
+    return procesado, kg_conformes(procesado, area, inicio, fin, ratios)
 
 
 def reservado_en_otros(
@@ -531,7 +706,7 @@ def reservado_en_otros(
     indice: dict[int, ContextoId],
     excluir_plan_id: int | None = None,
 ) -> dict[int, Decimal]:
-    """Kg planificados y aún no procesados de cada ID en otros cronogramas abiertos del área."""
+    """Kg planificados y aún sin cumplir de cada ID en otros cronogramas abiertos del área."""
     ids = list(set(orden_ids))
     reservado = {i: CERO for i in ids}
     if not ids:
@@ -551,9 +726,9 @@ def reservado_en_otros(
     for linea in lineas:
         por_plan.setdefault(linea.plan_produccion_id, []).append(linea)
     for grupo in por_plan.values():
-        procesado = _procesado_por_linea(grupo[0].plan_produccion, grupo, indice)
+        _, conforme = _avance_por_linea(grupo[0].plan_produccion, grupo, indice)
         for linea in grupo:
-            pendiente = max(linea.cantidad_programada - procesado.get(linea.orden_produccion_id, CERO), CERO)
+            pendiente = max(linea.cantidad_programada - conforme.get(linea.orden_produccion_id, CERO), CERO)
             reservado[linea.orden_produccion_id] += pendiente
     return reservado
 
@@ -600,7 +775,7 @@ def validar_lineas(
     ordenes = {o.id: o for o in OrdenProduccion.objects.filter(id__in=orden_ids)}
     reservado = reservado_en_otros(area, orden_ids, indice, excluir_plan_id)
     previas = {d.orden_produccion_id: d for d in plan_vigente.detalles.select_related("equipo")} if plan_vigente else {}
-    procesado = _procesado_por_linea(plan_vigente, previas.values(), indice) if plan_vigente else {}
+    conforme = _avance_por_linea(plan_vigente, previas.values(), indice)[1] if plan_vigente else {}
 
     for i, linea in enumerate(lineas):
         n = i + 1
@@ -653,8 +828,8 @@ def validar_lineas(
 
         saldo = ctx.saldo_area(area.nombre)
         if saldo is not None and not conservada:
-            # Los kg de la línea incluyen lo que ya se produjo en esta semana.
-            libre = max(saldo - reservado.get(orden_id, CERO), CERO) + procesado.get(orden_id, CERO)
+            # Los kg de la línea incluyen lo que ya se cumplió en esta semana.
+            libre = max(saldo - reservado.get(orden_id, CERO), CERO) + conforme.get(orden_id, CERO)
             if cantidad > libre + TOLERANCIA:
                 raise ProgramacionError(
                     f"Línea {n}: {cantidad} kg excede el saldo libre del ID {ctx.numero} en "
@@ -886,6 +1061,7 @@ def _cerrar(plan: PlanProduccion, usuario, cerrado_en: datetime, ahora: datetime
                 "equipo": (l["equipo"] or {}).get("id"),
                 "kg_plan": l["kg_plan"],
                 "kg_procesados": l["kg_procesados"],
+                "kg_conformes": l["kg_conformes"],
                 "kg_saldo": l["kg_saldo"],
             }
             for maquina in evaluacion["maquinas"]
@@ -948,6 +1124,13 @@ def cerrar_vencidos(ahora: datetime | None = None) -> list[int]:
     return cerrados
 
 
+def _no_conforme(linea: dict) -> Decimal:
+    """Kg rechazados de una línea. Los cierres anteriores a este dato no lo guardaron: 0."""
+    procesado = _dec(linea.get("kg_procesados")) or CERO
+    conforme = _dec(linea.get("kg_conformes"))
+    return CERO if conforme is None else max(procesado - conforme, CERO)
+
+
 def saldos_por_arrastrar(
     area: AreaProduccion,
     orden_ids: Iterable[int],
@@ -983,7 +1166,8 @@ def saldos_por_arrastrar(
         _, corte = ventana_semana(plan.fecha_inicio)
         ordenes = [l["orden_produccion"] for l in lineas]
         ratios = {i: indice[i].ratio_kg if i in indice else None for i in ordenes}
-        despues = kg_procesados(ordenes, area.nombre, corte, timezone.now(), ratios)
+        ahora = timezone.now()
+        despues = kg_conformes(kg_procesados(ordenes, area.nombre, corte, ahora, ratios), area.nombre, corte, ahora, ratios)
         for l in lineas:
             orden_id = l["orden_produccion"]
             comprometido = reservado.get(orden_id, CERO)
@@ -998,6 +1182,7 @@ def saldos_por_arrastrar(
                     "equipo": l.get("equipo"),
                     "kg_plan": l.get("kg_plan"),
                     "kg_procesados": l.get("kg_procesados"),
+                    "kg_no_conformes": _q(_no_conforme(l)),
                     "kg_saldo": _q(kg),
                 }
     return saldos
@@ -1088,15 +1273,17 @@ def cronograma_json(plan: PlanProduccion, ahora: datetime | None = None) -> dict
 def _totales(lineas: list[dict]) -> dict:
     plan = sum((_dec(l["kg_plan"]) or CERO for l in lineas), CERO)
     procesado = sum((_dec(l["kg_procesados"]) or CERO for l in lineas), CERO)
-    procesado_plan = sum((min(_dec(l["kg_procesados"]) or CERO, _dec(l["kg_plan"]) or CERO) for l in lineas), CERO)
+    conforme = sum((_dec(l["kg_conformes"]) or CERO for l in lineas), CERO)
+    conforme_plan = sum((min(_dec(l["kg_conformes"]) or CERO, _dec(l["kg_plan"]) or CERO) for l in lineas), CERO)
     saldo = sum((_dec(l["kg_saldo"]) or CERO for l in lineas), CERO)
     montos = [_dec(l["importe_bs"]) for l in lineas]
     return {
         "ids": len({l["orden_produccion"]["id"] for l in lineas}),
         "kg_plan": _q(plan),
         "kg_procesados": _q(procesado),
+        "kg_conformes": _q(conforme),
         "kg_saldo": _q(saldo),
-        "cumplimiento": _pct(procesado_plan, plan),
+        "cumplimiento": _pct(conforme_plan, plan),
         "monto_bs": _q(sum((m for m in montos if m is not None), CERO)),
         "monto_parcial": any(m is None for m in montos),
     }
@@ -1126,13 +1313,13 @@ def tablero(plan: PlanProduccion, ahora: datetime | None = None, indice: dict[in
     """Datos de la pantalla de un cronograma: máquinas → líneas con plan vs. real."""
     indice = indice if indice is not None else indice_cartera()
     lineas = list(plan.detalles.select_related("orden_produccion", "equipo").order_by("posicion", "id"))
-    procesado = _procesado_por_linea(plan, lineas, indice)
+    procesado, conforme = _avance_por_linea(plan, lineas, indice)
 
     filas: list[dict] = []
     for linea in lineas:
         ctx = indice.get(linea.orden_produccion_id)
         kg_plan = linea.cantidad_programada
-        kg_hecho = procesado.get(linea.orden_produccion_id, CERO)
+        kg_conforme = conforme.get(linea.orden_produccion_id, CERO)
         base = ctx.json_basico() if ctx else {
             "orden_produccion": {"id": linea.orden_produccion_id, "numero": linea.orden_produccion.numero,
                                  "estado": linea.orden_produccion.estado},
@@ -1146,9 +1333,10 @@ def tablero(plan: PlanProduccion, ahora: datetime | None = None, indice: dict[in
             "equipo": _equipo_json(linea.equipo),
             **base,
             "kg_plan": _q(kg_plan),
-            "kg_procesados": _q(kg_hecho),
-            "kg_saldo": _q(max(kg_plan - kg_hecho, CERO)),
-            "avance_plan": _pct(min(kg_hecho, kg_plan), kg_plan),
+            "kg_procesados": _q(procesado.get(linea.orden_produccion_id, CERO)),
+            "kg_conformes": _q(kg_conforme),
+            "kg_saldo": _q(max(kg_plan - kg_conforme, CERO)),
+            "avance_plan": _pct(min(kg_conforme, kg_plan), kg_plan),
             "observaciones": linea.observaciones,
             "fuera_de_cartera": ctx is None,
             # El área ya terminó con este ID: al reprogramar no se cambian sus kg ni su máquina.
@@ -1312,6 +1500,7 @@ def documento(plan: PlanProduccion, version: int | None = None, ahora: datetime 
                         "producto": l["producto"],
                         "kg_plan": l["kg_plan"],
                         "kg_procesados": l["kg_procesados"],
+                        "kg_no_conformes": _q(_no_conforme(l)),
                         "kg_saldo": l["kg_saldo"],
                     }
                     for l in m["lineas"]
@@ -1351,6 +1540,7 @@ def documento(plan: PlanProduccion, version: int | None = None, ahora: datetime 
             "producto": base["producto"],
             "kg_plan": l.get("cantidad_programada"),
             "kg_procesados": None,
+            "kg_no_conformes": None,
             "kg_saldo": None,
         })
     maquinas = []
@@ -1376,8 +1566,22 @@ def documento(plan: PlanProduccion, version: int | None = None, ahora: datetime 
     }
 
 
+def _origen_material(ctx: ContextoId | None, area: str) -> str | None:
+    """Quién entrega el material del ID a esta área: la etapa anterior de su ruta o, en la primera, Materiales."""
+    posicion = next((i for i, paso in enumerate(ctx.ruta) if coincide_area(area, paso)), None) if ctx else None
+    if posicion is None:
+        return None
+    return ctx.ruta[posicion - 1] if posicion else "Materiales"
+
+
 def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
-    """Evaluación semanal: plan inicial, plan final, procesado, saldo y cumplimiento por ID."""
+    """Evaluación semanal del área, por ID y en total.
+
+    - Cumplimiento del programa: conforme ÷ programado. Lo rechazado sigue pendiente.
+    - Producido: todo lo registrado en la semana, conforme o no.
+    - Cumplimiento de lo recibido: conforme ÷ material que el área tuvo para trabajar. Separa lo que
+      el área no hizo de lo que no pudo hacer porque el área anterior no se lo entregó.
+    """
     if plan.estado == PlanProduccion.Estado.BORRADOR:
         raise ProgramacionError("Un borrador no se evalúa: publícalo primero.")
     indice = indice_cartera()
@@ -1414,11 +1618,15 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
     if plan.fecha_inicio and plan.area_produccion_id:
         inicio, fin = ventana_semana(plan.fecha_inicio)
         procesado = kg_procesados(list(filas), area, inicio, fin, ratios)
+        conforme = kg_conformes(procesado, area, inicio, fin, ratios)
+        disponible = kg_disponibles(list(filas), area, inicio, fin, ratios)
     else:
-        procesado = {i: CERO for i in filas}
+        procesado, conforme, disponible = ({i: CERO for i in filas} for _ in range(3))
     for orden_id, l in cierre.items():
         if orden_id in procesado and l.get("kg_procesados") is not None:
             procesado[orden_id] = _dec(l["kg_procesados"]) or CERO
+        if orden_id in conforme and l.get("kg_conformes") is not None:
+            conforme[orden_id] = _dec(l["kg_conformes"]) or CERO
 
     habilitado: dict[int, Decimal] = {}
     for h in HabilitacionJornada.objects.filter(plan_produccion=plan).values("orden_produccion_id", "kg_habilitados"):
@@ -1429,6 +1637,13 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
     for f in filas.values():
         ctx = indice.get(f["orden_id"])
         hecho = procesado.get(f["orden_id"], CERO)
+        # Un cierre antiguo guardó lo procesado, pero no lo conforme.
+        bueno = min(conforme.get(f["orden_id"], CERO), hecho)
+        recibido = disponible.get(f["orden_id"], CERO)
+        if recibido <= 0 and hecho > 0:
+            recibido = None  # Se produjo sin registrar la entrega: no se sabe cuánto recibió.
+        pendiente = max(f["final"] - bueno, CERO)
+        falta = CERO if recibido is None else min(pendiente, max(f["final"] - recibido, CERO))
         base = ctx.json_basico() if ctx else {
             "orden_produccion": {"id": f["orden_id"], "numero": f["numero"], "estado": None},
             "pedido": None, "producto": None,
@@ -1441,7 +1656,14 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
             "kg_inicial": _q(f["inicial"]),
             "kg_final": _q(f["final"]),
             "kg_procesados": _q(hecho),
-            "kg_pendiente": _q(max(f["final"] - hecho, CERO)),
+            "kg_conformes": _q(bueno),
+            "kg_no_conformes": _q(hecho - bueno),
+            "kg_pendiente": _q(pendiente),
+            "cumplimiento": _pct(min(bueno, f["final"]), f["final"]),
+            "kg_recibidos": _q(recibido),
+            "cumplimiento_recibido": _pct(min(bueno, recibido), recibido) if recibido is not None else None,
+            "kg_falta_material": _q(falta),
+            "origen_material": _origen_material(ctx, area),
             "kg_habilitados": _q(habilitado.get(f["orden_id"], CERO)),
             "kg_saldo_area": _q(ctx.saldo_area(area)) if ctx else None,
             "retirado_del_plan": f["final"] == CERO and f["inicial"] > CERO,
@@ -1456,7 +1678,11 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
     inicial = sum((_dec(x["kg_inicial"]) for x in salida), CERO)
     final = sum((_dec(x["kg_final"]) for x in salida), CERO)
     hecho_total = sum((_dec(x["kg_procesados"]) for x in salida), CERO)
-    hecho_plan = sum((min(_dec(x["kg_procesados"]), _dec(x["kg_final"])) for x in salida), CERO)
+    bueno_total = sum((_dec(x["kg_conformes"]) for x in salida), CERO)
+    bueno_plan = sum((min(_dec(x["kg_conformes"]), _dec(x["kg_final"])) for x in salida), CERO)
+    con_recibido = [x for x in salida if x["kg_recibidos"] is not None]
+    recibido_total = sum((_dec(x["kg_recibidos"]) for x in con_recibido), CERO)
+    bueno_recibido = sum((min(_dec(x["kg_conformes"]), _dec(x["kg_recibidos"])) for x in con_recibido), CERO)
     return {
         "cronograma": cronograma_json(plan, ahora),
         "versiones": len(copias) + 1,
@@ -1464,9 +1690,14 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
             "kg_plan_inicial": _q(inicial),
             "kg_plan_final": _q(final),
             "kg_procesados": _q(hecho_total),
+            "kg_conformes": _q(bueno_total),
+            "kg_no_conformes": _q(hecho_total - bueno_total),
+            "kg_recibidos": _q(recibido_total) if con_recibido else None,
+            "cumplimiento_recibido": _pct(bueno_recibido, recibido_total),
+            "kg_falta_material": _q(sum((_dec(x["kg_falta_material"]) for x in salida), CERO)),
             "kg_saldo": _q(sum((_dec(x["kg_pendiente"]) for x in salida), CERO)),
             "kg_habilitados": _q(sum((_dec(x["kg_habilitados"]) for x in salida), CERO)),
-            "cumplimiento": _pct(hecho_plan, final),
+            "cumplimiento": _pct(bueno_plan, final),
         },
         "filas": salida,
         "cierre": {

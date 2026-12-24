@@ -317,13 +317,13 @@ export default function ProgramacionPage() {
     if (activa) {
       const plan = activa.lineas.reduce((s, l) => s + num(String(l.cantidad).replace(",", ".")), 0);
       const proc = activa.lineas.reduce((s, l) => s + l.procesado, 0);
-      const procPlan = activa.lineas.reduce((s, l) => s + Math.min(l.procesado, num(String(l.cantidad).replace(",", "."))), 0);
+      const conformePlan = activa.lineas.reduce((s, l) => s + Math.min(l.conforme, num(String(l.cantidad).replace(",", "."))), 0);
       resumen = {
         ids: new Set(activa.lineas.map(l => l.orden_produccion)).size,
-        kgPlan: plan, kgProc: proc, kgSaldo: Math.max(plan - procPlan, 0),
+        kgPlan: plan, kgProc: proc, kgSaldo: Math.max(plan - conformePlan, 0),
         monto: activa.lineas.reduce((s, l) => s + num(l.info.importe_bs), 0),
         montoParcial: activa.lineas.some(l => l.info.importe_bs === null),
-        cumplimiento: plan > 0 ? (procPlan / plan) * 100 : null,
+        cumplimiento: plan > 0 ? (conformePlan / plan) * 100 : null,
         area: areaStats,
       };
     } else {
