@@ -171,7 +171,7 @@ class MateriaPrimaMezcladoViewSet(mixins.CreateModelMixin, mixins.UpdateModelMix
     def importar(self, request):
         """Excel (.xlsx). Con simular=true solo informa lo que haría."""
         datos = self.entrada(ImportarSerializer)
-        return Response(importar(datos["archivo"], svc.puede_cambiar_costos(request.user), datos["simular"]))
+        return Response(importar(datos["archivo"], request.user, svc.puede_cambiar_costos(request.user), datos["simular"]))
 
 
 class MezclaViewSet(MezcladoBase):

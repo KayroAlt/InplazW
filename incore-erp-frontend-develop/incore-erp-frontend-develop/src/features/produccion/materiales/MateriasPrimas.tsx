@@ -23,7 +23,7 @@ const CAMPOS: Array<{ campo: CampoTexto; label: string; numero?: boolean; lista?
   { campo: "unidad_compra", label: "Unidad de compra" },
   { campo: "unidad_venta", label: "Unidad de venta" },
   { campo: "granel", label: "Granel" },
-  { campo: "cantidad_referencia", label: "Cantidad (referencia)", numero: true },
+  { campo: "cantidad_referencia", label: "Cantidad del Excel", numero: true },
   { campo: "inventario_minimo", label: "Stock mínimo (kg)", numero: true },
   { campo: "inventario_maximo", label: "Stock máximo (kg)", numero: true },
 ];
@@ -180,9 +180,10 @@ function Importar({ onCerrar }: { onCerrar: () => void }) {
   const enviar = (elegido: File, simular: boolean) =>
     accion.mutate(async () => setResultado(await materialesApi.importar(elegido, simular)));
   const total = resultado ? resultado.nuevas + resultado.actualizadas : 0;
+  const mezclas = resultado ? resultado.mezclas_nuevas + resultado.mezclas_actualizadas : 0;
 
   return (
-    <Ventana abierta onCerrar={onCerrar} titulo="Importar materias primas" subtitulo="Excel .xlsx con las columnas CODIGO y DESCRIPCION; las demás son opcionales">
+    <Ventana abierta onCerrar={onCerrar} titulo="Importar materias primas y mezclas" subtitulo="Excel .xlsx con las columnas CODIGO y DESCRIPCION; las demás son opcionales. Si trae las hojas de composiciones y componentes, también entran las mezclas">
       <div className="mat-form">
         <Aviso error={accion.error} />
         <Campo label="Archivo">
@@ -202,6 +203,10 @@ function Importar({ onCerrar }: { onCerrar: () => void }) {
           <>
             <div className={`pid-banner${resultado.simulado ? "" : " ok"}`} role="status">
               {resultado.simulado ? "Se importarían" : "Importado:"} {resultado.nuevas} nuevas y {resultado.actualizadas} que ya existen{resultado.costos ? `, con ${resultado.costos} costos` : ""}.
+              {resultado.stock > 0 && ` La cantidad entra como saldo inicial en ${resultado.stock}.`}
+              {resultado.stock_conservado > 0 && ` ${resultado.stock_conservado} ya tienen movimientos y conservan su saldo.`}
+              {resultado.stock_otra_unidad > 0 && ` ${resultado.stock_otra_unidad} no están en kilos: su cantidad no entra al stock.`}
+              {mezclas > 0 && ` Mezclas: ${resultado.mezclas_nuevas} nuevas y ${resultado.mezclas_actualizadas} que ya existen.`}
               {resultado.costos_ignorados && " La columna COSTO no se importa: tu usuario no cambia costos."}
             </div>
             {resultado.errores.length > 0 && (
@@ -213,8 +218,8 @@ function Importar({ onCerrar }: { onCerrar: () => void }) {
           </>
         )}
         {resultado?.simulado && archivo && (
-          <button type="button" className="pid-btn blue" disabled={!total || accion.isPending} onClick={() => enviar(archivo, false)}>
-            Importar {total} materias primas
+          <button type="button" className="pid-btn blue" disabled={!(total || mezclas) || accion.isPending} onClick={() => enviar(archivo, false)}>
+            Importar {total} materias primas{mezclas ? ` y ${mezclas} mezclas` : ""}
           </button>
         )}
       </div>
