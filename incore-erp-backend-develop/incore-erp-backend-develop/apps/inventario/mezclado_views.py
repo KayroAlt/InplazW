@@ -7,7 +7,7 @@ Recepción de entregas: Operador de Producción. Devolución: Operador o Jefe; l
 """
 from datetime import date
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum, Window
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
@@ -16,28 +16,36 @@ from rest_framework.response import Response
 
 from apps.inventario.mezclado_serializers import (
     AlistarSerializer,
+    ConteoMateriaSerializer,
     CostoSerializer,
     CrearOrdenesSerializer,
     DevolucionEntradaSerializer,
     FinalizarSerializer,
     ImportarSerializer,
+    IngresoMateriaSerializer,
     MateriaPrimaMezcladoSerializer,
     MezclaEntradaSerializer,
     MotivoSerializer,
     NecesidadEntradaSerializer,
+    NombreGeneralSerializer,
+    PoliticaCostoSerializer,
     RecepcionSerializer,
     SalidaSerializer,
     consumo_json,
     devolucion_json,
     entrega_json,
+    general_json,
     mezcla_json,
+    movimiento_materia_json,
     movimiento_json,
     orden_json,
 )
 from apps.inventario.models import (
     DevolucionMezcla,
     MateriaPrima,
+    MaterialGeneral,
     Mezcla,
+    MovimientoMateria,
     MovimientoMezcla,
     OrdenMezclado,
     Preparada,
@@ -108,10 +116,48 @@ class MateriaPrimaMezcladoViewSet(mixins.CreateModelMixin, mixins.UpdateModelMix
     queryset = MateriaPrima.objects.order_by("codigo")
     serializer_class = MateriaPrimaMezcladoSerializer
 
+    def get_serializer_context(self):
+        contexto = super().get_serializer_context()
+        contexto["comprometidos"] = svc.materias_comprometidas()
+        if self.action == "list":
+            contexto["saldos"] = svc.saldos_materias()
+        return contexto
+
     def list(self, request):
         return Response({
             **svc.permisos(request.user),
             "materias_primas": self.get_serializer(self.get_queryset(), many=True).data,
+        })
+
+    def _ficha(self, materia: MateriaPrima, codigo: int = status.HTTP_200_OK) -> Response:
+        materia.refresh_from_db()
+        return Response(self.get_serializer(materia).data, status=codigo)
+
+    @action(detail=True, methods=["post"])
+    def ingreso(self, request, pk=None):
+        materia, datos = self.get_object(), self.entrada(IngresoMateriaSerializer)
+        svc.ingresar_materia(request.user, materia, datos["kg"], datos["costo_kg"], datos["observaciones"])
+        return self._ficha(materia, status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def conteo(self, request, pk=None):
+        """Corrige el saldo con lo contado físicamente."""
+        materia, datos = self.get_object(), self.entrada(ConteoMateriaSerializer)
+        svc.contar_materia(request.user, materia, datos["kg_contados"], datos["motivo"])
+        return self._ficha(materia, status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"])
+    def movimientos(self, request, pk=None):
+        """Últimos movimientos, del más nuevo al más viejo, con el saldo que dejó cada uno."""
+        movimientos = (
+            MovimientoMateria.objects.filter(materia_prima=self.get_object())
+            .select_related("preparada__orden", "usuario")
+            .annotate(saldo=Window(Sum("kg"), order_by=F("id").asc()))
+            .order_by("-id")
+        )
+        return Response({
+            "total": movimientos.count(),
+            "movimientos": [movimiento_materia_json(m, m.saldo, self.ve_costos) for m in movimientos[:MOVIMIENTOS_POR_PAGINA]],
         })
 
     @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, CostosPermission])
@@ -134,6 +180,11 @@ class MezclaViewSet(MezcladoBase):
     def _json(self, mezcla_id: int) -> dict:
         return mezcla_json(self.get_queryset().get(pk=mezcla_id), self.ve_costos, svc._saldos().get(mezcla_id))
 
+    def _generales(self) -> list[dict]:
+        generales = list(MaterialGeneral.objects.prefetch_related("mezclas__componentes__materia_prima"))
+        costos = svc.costos_generales(generales)
+        return [general_json(g, costos[g.id], self.ve_costos) for g in generales]
+
     def list(self, request):
         saldos = svc._saldos()
         usos = {
@@ -143,6 +194,7 @@ class MezclaViewSet(MezcladoBase):
         }
         return Response({
             **svc.permisos(request.user),
+            "generales": self._generales(),
             "mezclas": [mezcla_json(m, self.ve_costos, saldos.get(m.id), usos.get(m.id)) for m in self.get_queryset()],
         })
 
@@ -154,6 +206,28 @@ class MezclaViewSet(MezcladoBase):
         datos = self.entrada(MezclaEntradaSerializer, partial=True)
         mezcla = svc.guardar_mezcla(request.user, datos, self.get_object())
         return Response(self._json(mezcla.id))
+
+
+class MaterialGeneralViewSet(MezcladoBase):
+    """Las altas salen de las mezclas: guardar una con un nombre nuevo crea su material general."""
+
+    queryset = MaterialGeneral.objects.prefetch_related("mezclas__componentes__materia_prima")
+
+    def _json(self, pk: int) -> Response:
+        general = self.get_queryset().get(pk=pk)
+        return Response(general_json(general, svc.costos_generales([general])[general.id], self.ve_costos))
+
+    def partial_update(self, request, pk=None):
+        general = svc.renombrar_general(self.get_object(), self.entrada(NombreGeneralSerializer)["nombre"])
+        return self._json(general.pk)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, CostosPermission])
+    def politica(self, request, pk=None):
+        """Cómo se obtiene el costo oficial."""
+        general = self.get_object()
+        general.politica_costo = self.entrada(PoliticaCostoSerializer)["politica_costo"]
+        general.save(update_fields=["politica_costo", "updated_at"])
+        return self._json(general.pk)
 
 
 class NecesidadesMezclaViewSet(MezcladoBase):

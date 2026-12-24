@@ -2,7 +2,16 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.inventario.models import DevolucionMezcla, MateriaPrima, Mezcla, MovimientoMezcla, OrdenMezclado, Preparada
+from apps.inventario.models import (
+    DevolucionMezcla,
+    MateriaPrima,
+    MaterialGeneral,
+    Mezcla,
+    MovimientoMateria,
+    MovimientoMezcla,
+    OrdenMezclado,
+    Preparada,
+)
 from apps.inventario.services import mezclado_service as svc
 from apps.produccion.models import OrdenProduccion
 
@@ -53,6 +62,12 @@ class MateriaPrimaMezcladoSerializer(ConCostosMixin, serializers.ModelSerializer
     def to_representation(self, instance):
         datos = super().to_representation(instance)
         datos["tipo"] = svc.tipo_categoria(instance.categoria)
+        saldos = self.context.get("saldos")
+        if saldos is None:
+            saldos = svc.saldos_materias([instance.id])
+        # Sin movimientos todavía no hay saldo: None, no cero.
+        datos["saldo_kg"] = svc.texto_kg(saldos.get(instance.id))
+        datos["comprometido_kg"] = svc.texto_kg(self.context.get("comprometidos", {}).get(instance.id, svc.CERO))
         if not self.ve_costos:
             datos["costo_kg"] = None
         return datos
@@ -60,6 +75,17 @@ class MateriaPrimaMezcladoSerializer(ConCostosMixin, serializers.ModelSerializer
 
 class CostoSerializer(serializers.Serializer):
     costo_kg = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=0, allow_null=True)
+
+
+class IngresoMateriaSerializer(serializers.Serializer):
+    kg = KgField()
+    costo_kg = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=0, required=False, allow_null=True, default=None)
+    observaciones = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class ConteoMateriaSerializer(serializers.Serializer):
+    kg_contados = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0)
+    motivo = serializers.CharField(max_length=255)
 
 
 class ImportarSerializer(serializers.Serializer):
@@ -76,6 +102,14 @@ class MezclaEntradaSerializer(serializers.Serializer):
     nombre = serializers.CharField(max_length=150)
     activo = serializers.BooleanField(required=False)
     componentes = ComponenteEntradaSerializer(many=True)
+
+
+class NombreGeneralSerializer(serializers.Serializer):
+    nombre = serializers.CharField(max_length=150)
+
+
+class PoliticaCostoSerializer(serializers.Serializer):
+    politica_costo = serializers.ChoiceField(choices=MaterialGeneral.Politica.choices)
 
 
 class NecesidadEntradaSerializer(serializers.Serializer):
@@ -130,11 +164,10 @@ class DevolucionEntradaSerializer(serializers.Serializer):
 def mezcla_json(mezcla: Mezcla, ve_costos: bool, saldo=None, usos=None) -> dict:
     componentes = list(mezcla.componentes.all())
     costos = [c.materia_prima.costo_kg for c in componentes]
-    costo = None
-    if ve_costos and componentes and None not in costos:
-        costo = sum(c.porcentaje * k for c, k in zip(componentes, costos)) / svc.CIEN
+    costo = svc.costo_composicion(componentes) if ve_costos else None
     return {
         "id": mezcla.id,
+        "general": mezcla.general_id,
         "codigo": mezcla.codigo,
         "nombre": mezcla.nombre,
         "nombre_completo": svc.nombre_completo(mezcla.nombre, componentes),
@@ -155,6 +188,32 @@ def mezcla_json(mezcla: Mezcla, ve_costos: bool, saldo=None, usos=None) -> dict:
         "kg_disponibles": svc.texto_kg(saldo or svc.CERO),
         "usos": (usos or {}).get("usos", 0),
         "kg_preparados": svc.texto_kg((usos or {}).get("kg") or svc.CERO),
+    }
+
+
+def general_json(general: MaterialGeneral, costos: dict, ve_costos: bool) -> dict:
+    oficial = costos[general.politica_costo]
+    return {
+        "id": general.id,
+        "nombre": general.nombre,
+        "politica_costo": general.politica_costo,
+        "costo_oficial": svc._texto(oficial if ve_costos else None, "0.0001"),
+        "costos": {p: svc._texto(costos[p] if ve_costos else None, "0.0001") for p in MaterialGeneral.Politica.values},
+    }
+
+
+def movimiento_materia_json(m: MovimientoMateria, saldo: Decimal, ve_costos: bool) -> dict:
+    return {
+        "id": m.id,
+        "fecha": m.fecha,
+        "tipo": m.tipo,
+        "tipo_label": m.get_tipo_display(),
+        "preparada": m.preparada and m.preparada.codigo,
+        "kg": svc.texto_kg(m.kg),
+        "saldo_kg": svc.texto_kg(saldo),
+        "costo_kg": svc._texto(m.costo_kg if ve_costos else None, "0.0001"),
+        "usuario": _usuario(m.usuario),
+        "observaciones": m.observaciones,
     }
 
 
@@ -200,6 +259,7 @@ def orden_json(orden: OrdenMezclado, ve_costos: bool) -> dict:
         "materiales": [
             {
                 "id": m.id,
+                "materia_prima": m.materia_prima_id,
                 "codigo": m.materia_prima.codigo,
                 "nombre": m.materia_prima.nombre,
                 "color": m.materia_prima.color,

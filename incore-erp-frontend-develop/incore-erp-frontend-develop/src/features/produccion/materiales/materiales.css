@@ -169,3 +169,39 @@
   display: block;
   color: var(--pid-muted-2);
 }
+
+.mat .mat-general td {
+  background: var(--pid-badge-open-bg);
+  font-weight: 700;
+}
+
+.mat-general .pid-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mat-general .pid-link svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mat-politica {
+  margin-left: 12px;
+  font-weight: 400;
+}
+
+.mat-politica .pid-select {
+  width: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+}
+
+.mat .mat-composicion {
+  padding-left: 28px;
+}
+
+.mat .pid-badge.rechazado {
+  background: color-mix(in srgb, var(--pid-red) 14%, transparent);
+  color: var(--pid-red);
+}

@@ -3,14 +3,14 @@ import { useState } from "react";
 
 import { LoadingState } from "@/components/ui/States";
 import { fmt } from "../programacion/programacion.model";
-import { materialesApi, useAccion, useOrdenes } from "./materiales.api";
+import { materialesApi, useAccion, useMaterias, useOrdenes } from "./materiales.api";
 import { CAPACIDAD_KG, ESTADO_ORDEN, fechaCorta, leerNumero, listaParaPesar } from "./materiales.model";
 import type { OrdenPreparada, Preparada } from "./materiales.types";
 import { Aviso, Campo } from "./partes";
 
 const kg = (n: number | string | null) => fmt(n, 3);
 
-function Carga({ orden, carga, gestiona }: { orden: OrdenPreparada; carga: Preparada; gestiona: boolean }) {
+function Carga({ orden, carga, gestiona, saldos }: { orden: OrdenPreparada; carga: Preparada; gestiona: boolean; saldos: Map<number, string | null> }) {
   const accion = useAccion();
   const [peso, setPeso] = useState("");
   const [observaciones, setObservaciones] = useState("");
@@ -18,6 +18,11 @@ function Carga({ orden, carga, gestiona }: { orden: OrdenPreparada; carga: Prepa
   const valor = leerNumero(peso);
   const excede = valor !== null && valor > CAPACIDAD_KG;
   const lista = listaParaPesar(orden, carga);
+  // Las materias que nunca se contaron no avisan: todavía no hay con qué comparar.
+  const cortos = pendiente ? orden.materiales.filter((m, i) => {
+    const saldo = saldos.get(m.materia_prima);
+    return saldo != null && Number(saldo) < Number(carga.kg_materiales[i]);
+  }) : [];
   const diferencia = pendiente ? (valor === null ? null : valor - Number(carga.kg_previstos)) : carga.diferencia;
 
   return (
@@ -45,6 +50,11 @@ function Carga({ orden, carga, gestiona }: { orden: OrdenPreparada; carga: Prepa
           </li>
         ))}
       </ul>
+      {cortos.length > 0 && (
+        <div className="pid-banner" role="note">
+          Stock insuficiente: {cortos.map(m => `${m.nombre} (hay ${kg(saldos.get(m.materia_prima) ?? null)} kg)`).join(", ")}. Puedes finalizar igual; el stock quedará en negativo hasta registrar el ingreso.
+        </div>
+      )}
       <div className="eje-datos">
         <div><small>Previsto</small>{kg(carga.kg_previstos)} kg</div>
         <div><small>Peso real</small>{carga.kg_reales ? `${kg(carga.kg_reales)} kg` : "—"}</div>
@@ -65,11 +75,13 @@ function Carga({ orden, carga, gestiona }: { orden: OrdenPreparada; carga: Prepa
 
 export function Ejecucion({ elegida, onElegir }: { elegida: number | null; onElegir: (id: number) => void }) {
   const q = useOrdenes();
+  const materias = useMaterias();
   const [todas, setTodas] = useState(false);
   if (q.isLoading) return <LoadingState message="Cargando preparadas…" />;
   const ordenes = q.data?.ordenes ?? [];
   const abiertas = ordenes.filter(o => o.estado === "programada" || o.estado === "parcial");
   const visibles = (todas ? ordenes : abiertas).slice().sort((a, b) => a.fecha_programada.localeCompare(b.fecha_programada) || a.id - b.id);
+  const saldos = new Map((materias.data?.materias_primas ?? []).map(m => [m.id, m.saldo_kg]));
   const orden = ordenes.find(o => o.id === elegida);
 
   return (
@@ -101,7 +113,7 @@ export function Ejecucion({ elegida, onElegir }: { elegida: number | null; onEle
           {orden ? (
             <>
               <div className="prg-card-head"><h2>{orden.numero} · {orden.mezcla.nombre_completo}</h2></div>
-              {orden.preparadas.map(p => <Carga key={p.id} orden={orden} carga={p} gestiona={Boolean(q.data?.puede_gestionar)} />)}
+              {orden.preparadas.map(p => <Carga key={p.id} orden={orden} carga={p} saldos={saldos} gestiona={Boolean(q.data?.puede_gestionar)} />)}
             </>
           ) : <p className="pid-empty">Elige una orden para alistar y pesar sus cargas.</p>}
         </section>

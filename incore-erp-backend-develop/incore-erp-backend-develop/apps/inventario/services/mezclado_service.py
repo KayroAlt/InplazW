@@ -2,13 +2,18 @@
 Materiales y mezclas: fórmulas, órdenes de preparada, ejecución y kardex.
 
 Reglas (prototipo INCORE V0.52, confirmadas por el negocio):
-- Una mezcla es una fórmula de materias primas en porcentajes que suman 100.
+- Tres niveles: material general («BD NEGRO C/REP»), composición (`Mezcla`, porcentajes que suman 100)
+  y componentes (materias primas). El costo oficial del general sale de sus composiciones activas
+  según su política: promedio, el más alto, el más bajo o el de la última preparada.
 - Cada preparada (carga de la mezcladora) lleva como máximo 250 kg: 600 kg son 250 + 250 + 100.
 - Solo se programa lo que falta: kg habilitados en la cola de Extrusión hasta la fecha,
   menos lo ya entregado, el saldo de la mezcla y las preparadas pendientes.
 - Para finalizar una preparada, todos sus materiales deben estar alistados. Se pesa solo el
   total; la diferencia con lo previsto se guarda y no se clasifica como merma.
-- El kardex es de mezclas. No se descuentan materias primas ni se registra lote de proveedor.
+- Finalizar una preparada descuenta los kg previstos de cada materia prima: son los alistados, y los
+  mismos con que se valoriza. Si no alcanza el stock no se detiene la preparada: el saldo queda negativo
+  hasta registrar el ingreso o el conteo. No se registra lote de proveedor.
+- Un ingreso con precio actualiza el costo de la materia prima por promedio ponderado.
 - Una entrega sale del saldo al emitirse y queda en tránsito hasta que el Operador confirma los kg
   recibidos. Lo que falte se guarda como diferencia con su motivo y vuelve a contar como necesidad.
 - El sobrante se devuelve con motivo; cuando Almacenes lo recibe vuelve al saldo de la mezcla,
@@ -32,9 +37,11 @@ from django.utils import timezone
 from apps.inventario.models import (
     DevolucionMezcla,
     MateriaPrima,
+    MaterialGeneral,
     Mezcla,
     MezclaComponente,
     MezclaDeOrden,
+    MovimientoMateria,
     MovimientoMezcla,
     OrdenMezclado,
     OrdenMezcladoMaterial,
@@ -180,6 +187,122 @@ def cambiar_costo(materia: MateriaPrima, costo: Decimal | None) -> int:
     return OrdenMezcladoMaterial.objects.filter(materia_prima=materia, costo_kg__isnull=True).update(costo_kg=costo)
 
 
+def saldos_materias(ids: Iterable[int] | None = None) -> dict[int, Decimal]:
+    """Kg por materia prima. Las que nunca tuvieron movimientos no aparecen."""
+    movimientos = MovimientoMateria.objects.order_by()
+    if ids is not None:
+        movimientos = movimientos.filter(materia_prima_id__in=ids)
+    return {f["materia_prima_id"]: f["total"] for f in movimientos.values("materia_prima_id").annotate(total=Sum("kg"))}
+
+
+def materias_comprometidas() -> dict[int, Decimal]:
+    """Kg por materia prima que descontarán las preparadas pendientes."""
+    kilos: dict[int, Decimal] = {}
+    pendientes = Preparada.objects.filter(estado=Preparada.Estado.PENDIENTE).select_related("orden").prefetch_related("orden__materiales")
+    for preparada in pendientes:
+        for material, kg in _materiales_de(preparada):
+            kilos[material.materia_prima_id] = kilos.get(material.materia_prima_id, CERO) + kg
+    return kilos
+
+
+def _materiales_de(preparada: Preparada) -> list[tuple[OrdenMezcladoMaterial, Decimal]]:
+    materiales = list(preparada.orden.materiales.all())
+    return list(zip(materiales, repartir(preparada.kg_previstos, [m.porcentaje for m in materiales])))
+
+
+@transaction.atomic
+def ingresar_materia(usuario, materia: MateriaPrima, kg: Decimal, costo: Decimal | None = None, observaciones: str = "") -> MovimientoMateria:
+    if costo is not None and not puede_cambiar_costos(usuario):
+        raise MezcladoError("Tu usuario no puede registrar precios. Guarda el ingreso sin precio.")
+    materia = MateriaPrima.objects.select_for_update().get(pk=materia.pk)
+    if costo is not None:
+        previo = max(saldos_materias([materia.id]).get(materia.id, CERO), CERO)
+        vigente = materia.costo_kg if previo and materia.costo_kg is not None else None
+        ponderado = costo if vigente is None else (previo * vigente + kg * costo) / (previo + kg)
+        cambiar_costo(materia, ponderado.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
+    return MovimientoMateria.objects.create(
+        materia_prima=materia, tipo=MovimientoMateria.Tipo.INGRESO, kg=kg, costo_kg=costo,
+        observaciones=observaciones, usuario=usuario,
+    )
+
+
+@transaction.atomic
+def contar_materia(usuario, materia: MateriaPrima, contado: Decimal, motivo: str) -> MovimientoMateria:
+    """Deja el saldo en lo contado físicamente. Sirve también para el saldo inicial."""
+    materia = MateriaPrima.objects.select_for_update().get(pk=materia.pk)
+    diferencia = contado - saldos_materias([materia.id]).get(materia.id, CERO)
+    if not diferencia:
+        raise MezcladoError("El saldo ya es ese.")
+    return MovimientoMateria.objects.create(
+        materia_prima=materia, tipo=MovimientoMateria.Tipo.AJUSTE, kg=diferencia, observaciones=motivo, usuario=usuario,
+    )
+
+
+def _descontar_materias(usuario, preparada: Preparada) -> None:
+    materiales = _materiales_de(preparada)
+    # Bloquea las materias para que un conteo simultáneo no calcule sobre un saldo viejo.
+    list(MateriaPrima.objects.select_for_update().filter(pk__in=[m.materia_prima_id for m, _ in materiales]).order_by("id"))
+    MovimientoMateria.objects.bulk_create(
+        MovimientoMateria(materia_prima_id=m.materia_prima_id, tipo=MovimientoMateria.Tipo.CONSUMO, kg=-kg,
+                          preparada=preparada, usuario=usuario)
+        for m, kg in materiales if kg > 0
+    )
+
+
+# ---------------------------------------------------------------------------
+# Materiales generales
+# ---------------------------------------------------------------------------
+
+def costo_composicion(componentes: Iterable[MezclaComponente]) -> Decimal | None:
+    """Bs por kg con los costos vigentes. None si falta el costo de alguna materia prima."""
+    componentes = list(componentes)
+    if not componentes or any(c.materia_prima.costo_kg is None for c in componentes):
+        return None
+    return sum((c.porcentaje * c.materia_prima.costo_kg for c in componentes), CERO) / CIEN
+
+
+def costos_generales(generales: Iterable[MaterialGeneral]) -> dict[int, dict[str, Decimal | None]]:
+    """Costo de cada material general según cada política.
+
+    Promedio, más alto y más bajo quedan vacíos mientras a una composición activa le falte costo:
+    calcularlos con una parte daría un valor engañoso.
+    """
+    Politica = MaterialGeneral.Politica
+    ultimas = (
+        Preparada.objects.filter(estado=Preparada.Estado.FINALIZADA)
+        .select_related("orden__mezcla").prefetch_related("orden__materiales")
+        .order_by("orden__mezcla__general_id", "-finalizada_en", "-id").distinct("orden__mezcla__general_id")
+    )
+    ultimo = {}
+    for p in ultimas:
+        importe = importe_preparada(p)
+        ultimo[p.orden.mezcla.general_id] = None if importe is None else importe / p.kg_previstos
+    resultado = {}
+    for general in generales:
+        costos = [costo_composicion(m.componentes.all()) for m in general.mezclas.all() if m.activo]
+        completos = bool(costos) and None not in costos
+        resultado[general.id] = {
+            Politica.PROMEDIO: sum(costos, CERO) / len(costos) if completos else None,
+            Politica.MAXIMO: max(costos) if completos else None,
+            Politica.MINIMO: min(costos) if completos else None,
+            Politica.ULTIMO: ultimo.get(general.id),
+        }
+    return resultado
+
+
+@transaction.atomic
+def renombrar_general(general: MaterialGeneral, nombre: str) -> MaterialGeneral:
+    """Cambia el nombre en todas sus composiciones. Las órdenes ya creadas conservan el suyo."""
+    general = MaterialGeneral.objects.select_for_update().get(pk=general.pk)
+    nombre = " ".join(nombre.split())
+    if MaterialGeneral.objects.filter(nombre__iexact=nombre).exclude(pk=general.pk).exists():
+        raise MezcladoError(f"Ya existe el material general {nombre}.")
+    general.nombre = nombre
+    general.save()
+    general.mezclas.update(nombre=nombre)
+    return general
+
+
 # ---------------------------------------------------------------------------
 # Mezclas
 # ---------------------------------------------------------------------------
@@ -200,7 +323,7 @@ def _validar_componentes(componentes: list[dict]) -> list[tuple[MateriaPrima, De
 def guardar_mezcla(usuario, datos: dict, mezcla: Mezcla | None = None) -> Mezcla:
     if mezcla:
         mezcla = Mezcla.objects.select_for_update().get(pk=mezcla.pk)
-    nombre = datos.get("nombre", mezcla.nombre if mezcla else "").strip()
+    nombre = " ".join(datos.get("nombre", mezcla.nombre if mezcla else "").split())
     repetida = Mezcla.objects.filter(nombre__iexact=nombre).exclude(pk=mezcla.pk if mezcla else None)
     filas = None
     if "componentes" in datos or mezcla is None:
@@ -216,14 +339,20 @@ def guardar_mezcla(usuario, datos: dict, mezcla: Mezcla | None = None) -> Mezcla
                 raise MezcladoError(f"Ya existe esa mezcla con la misma fórmula: {otra.codigo}.")
         if mezcla and nueva == actual:
             filas = None
+    general, _ = MaterialGeneral.objects.get_or_create(nombre__iexact=nombre, defaults={"nombre": nombre})
+    anterior = mezcla.general if mezcla else None
     if mezcla is None:
-        mezcla = Mezcla.objects.create(codigo=f"MZ-{_siguiente('mezcla'):04d}", nombre=nombre, creado_por=usuario)
+        mezcla = Mezcla.objects.create(
+            codigo=f"MZ-{_siguiente('mezcla'):04d}", general=general, nombre=general.nombre, creado_por=usuario,
+        )
     else:
-        mezcla.nombre = nombre
+        mezcla.general, mezcla.nombre = general, general.nombre
         mezcla.activo = datos.get("activo", mezcla.activo)
         if filas is not None:
             mezcla.version += 1
         mezcla.save()
+        if anterior != general and not anterior.mezclas.exists():
+            anterior.delete()
     if filas is not None:
         mezcla.componentes.all().delete()
         MezclaComponente.objects.bulk_create(
@@ -256,11 +385,10 @@ def _pendientes() -> dict[int, Decimal]:
 
 def importe_preparada(preparada: Preparada) -> Decimal | None:
     """Costo de los insumos previstos. None si falta el costo de alguno."""
-    materiales = list(preparada.orden.materiales.all())
-    if any(m.costo_kg is None for m in materiales):
+    materiales = _materiales_de(preparada)
+    if any(m.costo_kg is None for m, _ in materiales):
         return None
-    kilos = repartir(preparada.kg_previstos, [m.porcentaje for m in materiales])
-    return sum((kg * m.costo_kg for kg, m in zip(kilos, materiales)), CERO)
+    return sum((kg * m.costo_kg for m, kg in materiales), CERO)
 
 
 def movimientos_valorizados(mezcla_id: int | None = None) -> list[dict]:
@@ -583,6 +711,7 @@ def finalizar(usuario, preparada_id: int, kg_reales: Decimal, observaciones: str
         mezcla_id=preparada.orden.mezcla_id, tipo=Tipo.ENTRADA, referencia=preparada.codigo,
         kg=kg_reales, preparada=preparada, usuario=usuario, observaciones=observaciones,
     )
+    _descontar_materias(usuario, preparada)
     return preparada
 
 

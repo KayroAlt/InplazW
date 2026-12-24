@@ -3,8 +3,8 @@ import { useState } from "react";
 
 import { LoadingState } from "@/components/ui/States";
 import { fmt, num } from "../programacion/programacion.model";
-import { materialesApi, useAccion, useMezclas, useNecesidades, useOrdenes } from "./materiales.api";
-import { ESTADO_ORDEN, costoMezcla, describirCargas, dividirEnCargas, fechaCorta, leerNumero, repartir } from "./materiales.model";
+import { materialesApi, useAccion, useMaterias, useMezclas, useNecesidades, useOrdenes } from "./materiales.api";
+import { ESTADO_ORDEN, costoMezcla, describirCargas, dividirEnCargas, faltantes, fechaCorta, leerNumero, repartir } from "./materiales.model";
 import type { Mezcla, Necesidades, OrdenPreparada } from "./materiales.types";
 import { Aviso, Campo, PedirMotivo } from "./partes";
 
@@ -175,6 +175,7 @@ export function Ordenes({ onEjecutar }: { onEjecutar: (id: number) => void }) {
   const necesidades = useNecesidades(fecha);
   const mezclas = useMezclas();
   const ordenes = useOrdenes();
+  const materias = useMaterias();
   const accion = useAccion();
   const [guardadas, setGuardadas] = useState("");
 
@@ -189,6 +190,11 @@ export function Ordenes({ onEjecutar }: { onEjecutar: (id: number) => void }) {
     const error = !cantidad ? "Escribe los kg." : cantidad > faltante(l.mezcla) ? `Supera lo que falta preparar: ${kg(faltante(l.mezcla))} kg.` : "";
     return { ...l, cantidad, error, datos: catalogo.find(m => m.id === l.mezcla) };
   });
+  const pedido = new Map<number, number>();
+  for (const l of lineas) for (const c of l.datos?.componentes ?? []) {
+    pedido.set(c.materia_prima, (pedido.get(c.materia_prima) ?? 0) + ((l.cantidad ?? 0) * num(c.porcentaje)) / 100);
+  }
+  const falta = faltantes(materias.data?.materias_primas ?? [], pedido);
 
   const guardar = () =>
     accion.mutate(async () => {
@@ -237,6 +243,7 @@ export function Ordenes({ onEjecutar }: { onEjecutar: (id: number) => void }) {
               </article>
             );
           })}
+          {falta.length > 0 && <div className="pid-banner" role="note">No alcanza el stock de materia prima. Faltan: {falta.map(f => `${f.materia.nombre}, ${kg(f.kg)} kg`).join("; ")}.</div>}
           <button type="button" className="pid-btn blue" disabled={!lineas.length || lineas.some(l => l.error) || accion.isPending} onClick={guardar}>Guardar órdenes</button>
         </section>
       )}

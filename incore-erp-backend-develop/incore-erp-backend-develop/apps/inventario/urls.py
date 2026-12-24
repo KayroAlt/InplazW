@@ -14,6 +14,7 @@ from apps.inventario.mezclado_views import (
     DistribucionMezclaViewSet,
     KardexMezclaViewSet,
     MateriaPrimaMezcladoViewSet,
+    MaterialGeneralViewSet,
     MezclaViewSet,
     NecesidadesMezclaViewSet,
     OrdenMezcladoViewSet,
@@ -35,6 +36,7 @@ router.register(r"movimientos-inventario",MovimientoInventarioViewSet,basename="
 router.register(r"tesas", TesaViewSet, basename="tesa")
 router.register(r"disolventes", DisolventeViewSet, basename="disolvente")
 router.register(r"mezclado/materias-primas", MateriaPrimaMezcladoViewSet, basename="mezclado-materia-prima")
+router.register(r"mezclado/generales", MaterialGeneralViewSet, basename="mezclado-general")
 router.register(r"mezclado/mezclas", MezclaViewSet, basename="mezclado-mezcla")
 router.register(r"mezclado/necesidades", NecesidadesMezclaViewSet, basename="mezclado-necesidad")
 router.register(r"mezclado/ordenes", OrdenMezcladoViewSet, basename="mezclado-orden")
