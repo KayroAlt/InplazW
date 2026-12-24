@@ -67,6 +67,13 @@ export function Kardex({ orden, onElegir }: { orden: number | null; onElegir: (o
                     <td><b>{kg(a.saldo)}</b></td>
                   </tr>
                 ))}
+                {d.de_paso.map(a => (
+                  <tr key={a.area} className="pid-row">
+                    <td className="left"><b>{a.area}</b></td>
+                    <td colSpan={7} className="left">Fuera de la ruta</td>
+                    <td><b>{kg(a.saldo)}</b></td>
+                  </tr>
+                ))}
                 {d.almacenes && (
                   <tr className="pid-row">
                     <td className="left"><b>Almacenes</b></td>
@@ -83,6 +90,7 @@ export function Kardex({ orden, onElegir }: { orden: number | null; onElegir: (o
             </table>
           </section>
           {d.areas.map(a => <Lineas key={a.operacion} area={a.etapa} lineas={a.lineas} />)}
+          {d.de_paso.map(a => <Lineas key={a.area} area={`${a.area}, fuera de la ruta`} lineas={a.lineas} />)}
           {d.almacenes && <Lineas area="Almacenes" lineas={d.almacenes.lineas} />}
           <p className="prg-note">En {d.areas[0].etapa} entra lo que produce; su mezcla se controla en Materiales y mezclas. En las demás áreas entra lo que reciben, y el saldo incluye lo que falta procesar y lo ya producido que sigue ahí.</p>
         </>

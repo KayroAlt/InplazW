@@ -202,6 +202,20 @@ class EntregarWipInputSerializer(serializers.Serializer):
     kg = CantidadPositivaField()
     calidad_por = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
     observaciones = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    # Fuera de la ruta. Sin `destino`, va adonde indica la ruta.
+    destino = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
+    area_origen = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
+    sin_procesar = serializers.BooleanField(required=False, default=False)
+    motivo = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    kg_merma = CantidadPositivaField(required=False, allow_null=True, default=None)
+
+
+class MermaDePasoInputSerializer(serializers.Serializer):
+    operacion = serializers.IntegerField(min_value=1)
+    area_origen = serializers.IntegerField(min_value=1)
+    sin_procesar = serializers.BooleanField(required=False, default=False)
+    kg = CantidadPositivaField()
+    motivo = serializers.CharField(max_length=255)
 
 
 class RecibirWipInputSerializer(serializers.Serializer):

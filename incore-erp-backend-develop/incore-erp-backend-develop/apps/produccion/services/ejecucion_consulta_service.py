@@ -45,7 +45,7 @@ def _ordenes(ids):
             "mermas__usuario",
             "reaperturas__usuario",
             "reaperturas__control_calidad",
-            "entregas_emitidas",
+            "entregas_emitidas__area_destino",
             "entregas_recibidas",
             "paradas",
             Prefetch(
@@ -104,7 +104,7 @@ def _paso_etapa(operacion, control, es_primera, saldo):
     if operacion.estado == ProduccionOperacion.Estado.EN_PROCESO:
         return "producir"
     if operacion.estado == ProduccionOperacion.Estado.PENDIENTE:
-        if es_primera or saldo.recibido > 0:
+        if es_primera or saldo.material > 0:
             return "iniciar"
         return "recibir" if saldo.por_recibir > 0 else "esperar"
     return None if control and control.resultado == ControlCalidad.Resultado.APROBADO else "calidad"
@@ -137,6 +137,16 @@ def _wip_json(orden, operacion, control, destino, saldo):
         "por_entregar": prog._q(saldo.por_entregar),
         "puede_entregar": abierta and hay_kg and (control is None or aprobada),
         "requiere_visto_bueno": wip.EXIGE_VISTO_BUENO and not aprobada,
+        # Material de la etapa que está en otra área, fuera de la ruta.
+        "de_paso": [
+            {
+                "area": {"id": p.area.id, "nombre": p.area.nombre},
+                "sin_procesar": p.sin_procesar,
+                "kg": prog._q(p.kg),
+                "motivo": p.motivo,
+            }
+            for p in wip.pasos_de(operacion)
+        ],
     }
 
 

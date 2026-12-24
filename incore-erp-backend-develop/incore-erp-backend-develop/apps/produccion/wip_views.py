@@ -1,10 +1,10 @@
 """
-API de la pantalla WIP: /api/v1/produccion/wip/
+API de las pantallas WIP y NEPA: /api/v1/produccion/wip/
 
 Lectura: cualquier usuario autenticado. Entregar, recibir, devolver y aclarar: Operador o Jefe de
 Producción. La última etapa entrega a Almacenes (NEPA) con las mismas acciones.
 """
-from datetime import date
+from datetime import date, timedelta
 
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -18,10 +18,12 @@ from apps.produccion.serializers import (
     AclararDiferenciaInputSerializer,
     DevolverWipInputSerializer,
     EntregarWipInputSerializer,
+    MermaDePasoInputSerializer,
     RecibirWipInputSerializer,
 )
 from apps.produccion.services import wip_consulta_service as consulta
 from apps.produccion.services import wip_service as svc
+from apps.produccion.services.programacion_service import jornada_operativa
 
 
 def _validar(serializer, request) -> dict:
@@ -52,7 +54,7 @@ class WipViewSet(viewsets.ViewSet):
         return Response({"exito": True, "mensaje": mensaje(entrega), "entrega": entrega.id}, status=codigo)
 
     def list(self, request):
-        """Listo para entregar y en tránsito."""
+        """Listo para entregar, fuera de la ruta y en tránsito."""
         return Response(consulta.entregas(request.user))
 
     @action(detail=False, methods=["get"])
@@ -84,14 +86,45 @@ class WipViewSet(viewsets.ViewSet):
             raise NotFound("El ID no existe o no está en seguimiento productivo.")
         return Response(data)
 
+    @action(detail=False, methods=["get"], url_path="kardex-area")
+    def kardex_area(self, request):
+        """Entradas, salidas y saldo de un área entre dos fechas; por defecto, los últimos siete días."""
+        area = request.query_params.get("area", "")
+        if area and not area.isdigit():
+            raise ValidationError({"area": "Área no válida."})
+        hasta = _fecha(request, "hasta") or jornada_operativa()
+        desde = _fecha(request, "desde") or hasta - timedelta(days=6)
+        if desde > hasta:
+            raise ValidationError({"desde": "Debe ser anterior a «hasta»."})
+        if (hasta - desde).days >= consulta.DIAS_KARDEX:
+            raise ValidationError({"desde": "Elija un período de hasta un año."})
+        data = consulta.kardex_area(int(area) if area else None, desde, hasta)
+        if data is None:
+            raise NotFound("El área no existe o no recibe material por WIP.")
+        return Response(data)
+
     @action(detail=False, methods=["post"])
     def entregar(self, request):
         datos = _validar(EntregarWipInputSerializer, request)
         return self._ejecutar(
             lambda: svc.entregar(
                 request.user, datos["operacion"], datos["kg"], datos["calidad_por"], datos["observaciones"],
+                destino=datos["destino"], area_origen=datos["area_origen"], sin_procesar=datos["sin_procesar"],
+                motivo=datos["motivo"], kg_merma=datos["kg_merma"],
             ),
             lambda e: f"{e.numero}: {e.kg} kg en tránsito a {svc.nombre_destino(e)}.",
+            status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="merma-de-paso")
+    def merma_de_paso(self, request):
+        """Kg que se perdieron en un área fuera de la ruta."""
+        datos = _validar(MermaDePasoInputSerializer, request)
+        return self._ejecutar(
+            lambda: svc.registrar_merma_de_paso(
+                request.user, datos["operacion"], datos["area_origen"], datos["sin_procesar"], datos["kg"], datos["motivo"],
+            ),
+            lambda e: f"{e.numero}: {e.kg} kg de merma en {svc.nombre_origen(e)}.",
             status.HTTP_201_CREATED,
         )
 
@@ -108,7 +141,7 @@ class WipViewSet(viewsets.ViewSet):
         datos = _validar(DevolverWipInputSerializer, request)
         return self._ejecutar(
             lambda: svc.devolver(request.user, int(pk), datos["motivo"]),
-            lambda e: f"{e.numero}: los {e.kg} kg vuelven a {svc.nombre_etapa(e.operacion_origen)}.",
+            lambda e: f"{e.numero}: los {e.kg} kg vuelven a {svc.nombre_origen(e)}.",
         )
 
     @action(detail=True, methods=["post"])
@@ -117,5 +150,5 @@ class WipViewSet(viewsets.ViewSet):
         return self._ejecutar(
             lambda: svc.aclarar_diferencia(request.user, int(pk), datos["resultado"], datos["nota"]),
             lambda e: f"{e.numero}: {e.kg - e.kg_recibidos} kg "
-            + (f"vuelven a {svc.nombre_etapa(e.operacion_origen)}." if e.diferencia_estado == "retornada" else "dados de baja."),
+            + (f"vuelven a {svc.nombre_origen(e)}." if e.diferencia_estado == "retornada" else "dados de baja."),
         )

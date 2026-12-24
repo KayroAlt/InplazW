@@ -1,16 +1,28 @@
-/** Tipos de la API /produccion/wip/. Los kg llegan como texto con dos decimales. */
+/** Tipos de la API /produccion/wip/, que usan las pantallas WIP y NEPA. Los kg llegan como texto con dos decimales. */
 import type { IdBasico } from "../programacion/programacion.types";
 
-export type EstadoEntrega = "en_transito" | "recibida" | "devuelta";
+export type EstadoEntrega = "en_transito" | "recibida" | "devuelta" | "baja";
 /** Kg que faltaron en una NEPA; vacío si no faltó nada. */
 export type EstadoDiferencia = "" | "pendiente" | "retornada" | "baja";
+
+export interface Area {
+  id: number;
+  nombre: string;
+}
 
 /** Lo que una etapa tiene conforme y todavía no entregó. */
 export interface Listo {
   operacion: number;
   orden_produccion: { id: number; numero: string };
   origen: string;
+  /** Lo que sigue en la ruta. Vacío: hay que elegir entre `destinos`. */
   destino: string;
+  /** Otras áreas adonde se puede mover, con motivo. */
+  destinos?: Area[];
+  /** Área de paso de la que sale; null si sale de su propia etapa. */
+  area_origen?: number | null;
+  /** Recibido por la etapa y todavía sin trabajar. */
+  sin_procesar?: boolean;
   /** null solo hacia Almacenes, si el producto no tiene peso por unidad: se pesa al entregar. */
   kg: string | null;
   /** false cuando la etapa ya tiene la calidad final aprobada. */
@@ -26,6 +38,9 @@ export interface Entrega {
   destino: string;
   /** Entrega de producto terminado a Almacenes. */
   es_nepa: boolean;
+  sin_procesar: boolean;
+  /** Por qué se movió fuera de la ruta. */
+  motivo_desvio: string;
   kg: string;
   kg_recibidos: string | null;
   kg_diferencia: string | null;
@@ -46,9 +61,20 @@ export interface Entrega {
   diferencia_por: string;
 }
 
+export interface ListoArea extends Listo {
+  cliente: string;
+  producto: string;
+  /** Por qué está fuera de la ruta. */
+  motivo: string;
+}
+
 export interface Entregas {
   puede_ejecutar: boolean;
-  listos: Array<Listo & { cliente: string; producto: string }>;
+  listos: ListoArea[];
+  /** Material que está en un área fuera de su ruta. */
+  de_paso: ListoArea[];
+  /** Producto terminado y material sin trabajar, que también se pueden mover a otra área. */
+  otros: ListoArea[];
   en_transito: Entrega[];
 }
 
@@ -98,20 +124,49 @@ export interface AreaKardex {
   en_transito: string;
   por_procesar: string | null;
   saldo: string | null;
-  lineas: Array<{
-    fecha: string;
-    tipo: string;
-    referencia: string;
-    nota: string;
-    entrada: string | null;
-    salida: string | null;
-    sin_peso: boolean;
-    saldo: string | null;
-  }>;
+  lineas: LineaKardex[];
+}
+
+export interface LineaKardex {
+  fecha: string;
+  tipo: string;
+  referencia: string;
+  nota: string;
+  entrada: string | null;
+  salida: string | null;
+  sin_peso: boolean;
+  saldo: string | null;
+}
+
+interface TotalesKardex {
+  inicial: string;
+  entradas: string;
+  salidas: string;
+  saldo: string;
+  /** Hay registros en unidades sin peso, que no suman kg. */
+  sin_peso: boolean;
+}
+
+/** Entradas y salidas de un área entre dos fechas. */
+export interface KardexArea extends TotalesKardex {
+  areas: Area[];
+  area: Area | null;
+  desde: string;
+  hasta: string;
+  ids: Array<TotalesKardex & { orden_produccion: { id: number; numero: string }; producto: string; cliente: string }>;
+  lineas: Array<LineaKardex & { orden_produccion: { id: number; numero: string } }>;
+}
+
+export interface FiltroKardexArea {
+  area?: number;
+  desde?: string;
+  hasta?: string;
 }
 
 export interface KardexId extends IdBasico {
   areas: AreaKardex[];
+  /** Áreas fuera de la ruta por las que pasó. */
+  de_paso: Array<{ area: string; saldo: string | null; lineas: LineaKardex[] }>;
   /** Producto terminado aceptado; null si el ID no tiene ruta. */
   almacenes: Pick<AreaKardex, "lineas"> & { aceptado: string; por_recibir: string; por_aclarar: string } | null;
 }
@@ -121,4 +176,18 @@ export interface DatosEntrega {
   kg: string;
   calidad_por: string;
   observaciones: string;
+  /** Solo si no va adonde indica la ruta. */
+  destino?: number;
+  motivo?: string;
+  area_origen?: number;
+  sin_procesar?: boolean;
+  kg_merma?: string;
+}
+
+export interface DatosMermaDePaso {
+  operacion: number;
+  area_origen: number;
+  sin_procesar: boolean;
+  kg: string;
+  motivo: string;
 }

@@ -52,14 +52,14 @@ export function Nepa() {
           <tbody>
             {!d?.listos.length && <tr><td colSpan={6} className="pid-empty">No hay producto terminado por entregar.</td></tr>}
             {d?.listos.map(l => (
-              <tr key={l.operacion} className="pid-row">
+              <tr key={`${l.operacion}-${l.area_origen ?? ""}`} className="pid-row">
                 <td className="prg-prod"><b><Link className="pid-link" to={`/produccion/ejecucion?id=${l.orden_produccion.id}`}>{l.orden_produccion.numero}</Link></b>{l.pedido}</td>
                 <td className="prg-prod"><b>{l.producto || "Producto"}</b>{l.cliente}</td>
-                <td className="left">{l.origen}</td>
+                <td className="prg-prod"><b>{l.origen}</b>{l.area_origen ? "Fuera de la ruta" : ""}</td>
                 <td className="left"><Aceptado listo={l} /></td>
                 <td><b>{l.kg === null ? "Pesar" : kg(l.kg)}</b></td>
                 <td><div className="prg-actions">
-                  {d.puede_ejecutar && <button type="button" className="pid-btn blue" aria-label={`Entregar ${l.orden_produccion.numero}`} onClick={() => abrir({ tipo: "entregar", listo: l })}>Entregar</button>}
+                  {d.puede_ejecutar && <button type="button" className="pid-btn blue" aria-label={`Entregar ${l.orden_produccion.numero}${l.area_origen ? ` desde ${l.origen}` : ""}`} onClick={() => abrir({ tipo: "entregar", listo: l })}>Entregar</button>}
                 </div></td>
               </tr>
             ))}
