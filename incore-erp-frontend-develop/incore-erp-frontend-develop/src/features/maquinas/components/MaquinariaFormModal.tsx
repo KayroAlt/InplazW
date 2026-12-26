@@ -308,28 +308,6 @@ export default function MaquinariaFormModal({
     capacidadesRefilado,
   ]);
 
-  const updateEquipoField = <K extends keyof EquipoCreate>(
-    key: K,
-    value: EquipoCreate[K],
-  ) => {
-    setEquipo((current) => ({
-      ...current,
-      [key]: value,
-    }));
-  };
-
-  const updateProduccionField = <
-    K extends keyof Omit<MaquinariaCreate, "equipo">
-  >(
-    key: K,
-    value: Omit<MaquinariaCreate, "equipo">[K],
-  ) => {
-    setProduccion((current) => ({
-      ...current,
-      [key]: value,
-    }));
-  };
-
   const areaSeleccionada =
     areas.find((area) => area.id === produccion.area_produccion) ?? null;
 

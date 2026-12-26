@@ -246,7 +246,7 @@ class FotosTests(Base):
     def setUp(self):
         super().setUp()
         carpeta = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, carpeta)
+        self.addCleanup(shutil.rmtree, carpeta, ignore_errors=True)
         ajuste = override_settings(MEDIA_ROOT=carpeta)
         ajuste.enable()
         self.addCleanup(ajuste.disable)
@@ -258,7 +258,7 @@ class FotosTests(Base):
         r = self.importar(self.BOLSA, self.BOBINA, fotos={"A3": foto("blue"), "D2": foto("red")})
         self.assertEqual((r.data["nuevo"], r.data["fotos"], r.data["detalle"]), (2, 1, []))
         self.assertFalse(self.imagen("1234"))  # la de D2 está en otra columna
-        with PILImage.open(self.imagen("654321")) as guardada:
+        with self.imagen("654321").open("rb") as archivo, PILImage.open(archivo) as guardada:
             self.assertEqual((guardada.format, guardada.size), ("JPEG", (200, 200)))
             self.assertGreater(guardada.getpixel((5, 5))[2], 200)
 
@@ -286,7 +286,7 @@ class FotosTests(Base):
         r = self.subir(foto("blue", 2000))
         self.assertEqual((r.status_code, r.data["estado_homologacion"], r.data["numero_homologacion"]), (200, "homologado", "1234"))
         self.assertIn("/media/productos/", r.data["imagen"])
-        with PILImage.open(self.imagen("1234")) as guardada:
+        with self.imagen("1234").open("rb") as archivo, PILImage.open(archivo) as guardada:
             self.assertEqual(guardada.size, (1200, 1200))
         subida = self.imagen("1234").name
         r = self.importar(self.BOLSA, fotos={"A2": foto("green")})

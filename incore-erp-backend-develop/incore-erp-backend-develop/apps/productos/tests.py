@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APITestCase
 
@@ -36,13 +37,13 @@ class ProductoCreacionHomologacionTests(TestCase):
         serializer = ProductoSerializer(data={
             "categoria": self.categoria.pk,
             "nombre": "Bobina de prueba",
-            "unidad_medida": Producto.UnidadMedida.METRO,
+            "unidad_medida": Producto.UnidadMedida.ROLLOS,
         })
         serializer.is_valid(raise_exception=True)
 
         producto = serializer.save()
 
-        self.assertRegex(producto.codigo, r"^PROD-\d{8}-[A-F0-9]{10}$")
+        self.assertRegex(producto.codigo, r"^\d{6}$")
 
 
 class CrearProductoComercialWizardTests(APITestCase):
@@ -50,6 +51,9 @@ class CrearProductoComercialWizardTests(APITestCase):
         self.categoria = ProductoCategoria.objects.create(
             nombre="Bolsas wizard",
             descripcion="",
+        )
+        self.client.force_authenticate(
+            get_user_model().objects.create_superuser(username="wizard-test")
         )
 
     def crear_bobina(self, nombre, impresion, cara=None, **campos_impresion):
@@ -242,6 +246,7 @@ class CrearProductoComercialWizardTests(APITestCase):
                 "ancho_doblado": "20",
                 "ancho_desdoblado": "20",
                 "largo_doblado": "30",
+                "largo_desdoblado": "30",
                 "fuelle": False,
                 "tipo_troquel": "Plana",
                 "tipo_sello": "fondo",
@@ -281,6 +286,7 @@ class CrearProductoComercialWizardTests(APITestCase):
                 "ancho_doblado": "20",
                 "ancho_desdoblado": "20",
                 "largo_doblado": "30",
+                "largo_desdoblado": "30",
                 "fuelle": False,
                 "tipo_troquel": "Plana",
                 "tipo_sello": "fondo",

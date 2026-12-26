@@ -149,7 +149,7 @@ class HomologacionAntesDeProduccionTests(TestCase):
                 ),
                 producto_version=version,
                 especificacion_producto_solicitado_version=None,
-                ordenes_produccion=SimpleNamespace(exists=Mock(return_value=False)),
+                ordenes_produccion=Mock(exclude=Mock(return_value=[])),
                 cantidad=100,
             )
             evaluacion = SimpleNamespace(id=31, resultado="viable")
@@ -171,6 +171,7 @@ class HomologacionAntesDeProduccionTests(TestCase):
                     ),
                     patch.object(produccion_service.EvaluacionViabilidad.objects, "filter", return_value=evaluaciones),
                     patch.object(produccion_service, "obtener_siguiente_numero_ot", return_value="OT-00001"),
+                    patch("apps.produccion.services.lote_service.obtener_lote_para_crear_ot", return_value=(1, "L-1")),
                     patch.object(produccion_service.OrdenProduccion.objects, "create", return_value=orden),
                     patch.object(produccion_service.OrdenProduccionDetalle.objects, "create"),
                     patch.object(produccion_service,"_crear_parametros_iniciales_ot")

@@ -36,10 +36,10 @@ describe("AppRouter", () => {
     expect(screen.getByText(/Route count:/)).toBeDefined();
   });
 
-  it("funciona sin una estrategia de acceso", () => {
+  it("sin una estrategia externa, exige sesión en las rutas protegidas", () => {
     render(<AppRouter />);
 
-    expect(screen.getByText("Access result: not provided")).toBeDefined();
+    expect(screen.getByText("Access result: denied")).toBeDefined();
   });
 
   it("transmite canAccess al RouteRenderer", () => {

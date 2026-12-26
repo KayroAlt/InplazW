@@ -405,6 +405,11 @@ class EspecificacionBolsaSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+        # Se calculan siempre desde las medidas desdobladas (ver validate).
+        extra_kwargs = {
+            "ancho_doblado": {"required": False},
+            "largo_doblado": {"required": False},
+        }
 
 class EspecificacionBobinaSerializer(serializers.ModelSerializer):
     def validate(self, attrs):

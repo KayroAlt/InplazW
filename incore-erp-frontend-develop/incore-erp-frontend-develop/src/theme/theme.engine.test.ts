@@ -139,13 +139,13 @@ describe("theme.engine", () => {
     });
 
     it("devuelve el color por defecto cuando no existe almacenamiento", () => {
-      expect(getStoredColorTheme()).toBe("rose");
+      expect(getStoredColorTheme()).toBe("green");
     });
 
     it("devuelve el color por defecto cuando el valor almacenado es inválido", () => {
       localStorage.setItem("color-theme", "invalid");
 
-      expect(getStoredColorTheme()).toBe("rose");
+      expect(getStoredColorTheme()).toBe("green");
     });
   });
 

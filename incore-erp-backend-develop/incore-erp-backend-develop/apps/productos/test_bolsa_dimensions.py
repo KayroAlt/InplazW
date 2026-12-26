@@ -146,7 +146,7 @@ class PersistenciaAnchoDobladoTests(TestCase):
     def test_creacion_y_actualizacion_persisten_el_ancho_derivado(self):
         bolsa = EspecificacionBolsa.objects.create(
             producto_version=self.version, ancho_doblado=Decimal("999"),
-            ancho_desdoblado=Decimal("50"), largo_doblado=Decimal("60"),
+            ancho_desdoblado=Decimal("50"), largo_desdoblado=Decimal("60"),
             fuelle=True, fuelle_izquierdo=Decimal("5"), fuelle_derecho=Decimal("8"),
         )
         self.assertEqual(bolsa.ancho_doblado, Decimal("37"))
@@ -163,7 +163,7 @@ class PersistenciaAnchoDobladoTests(TestCase):
         from apps.productos.serializers import EspecificacionBolsaSerializer
         serializer = EspecificacionBolsaSerializer(data={
             "producto_version": self.version.pk,
-            "ancho_desdoblado": "50", "largo_doblado": "60",
+            "ancho_desdoblado": "50", "largo_desdoblado": "60",
             "fuelle": True, "fuelle_izquierdo": "5", "fuelle_derecho": "8",
         })
         self.assertTrue(serializer.is_valid(), serializer.errors)

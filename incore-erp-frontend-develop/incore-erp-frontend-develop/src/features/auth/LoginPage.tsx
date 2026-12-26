@@ -11,8 +11,8 @@ export default function LoginPage() {
   const login = useAuthStore(s => s.login);
   const sesionVencida = useAuthStore(s => s.sesionVencida);
 
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('Admin12345');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -212,19 +212,6 @@ export default function LoginPage() {
             </Button>
 
           </form>
-
-          {/* Demo accounts */}
-          <div className="mt-6 p-3 rounded-lg bg-accent border border-border text-xs text-accent-foreground">
-
-            <p className="font-medium mb-1">
-              Cuentas de demostración:
-            </p>
-
-            <p>carlos@inplaz.com · Supervisor</p>
-            <p>maria@inplaz.com · Comercial</p>
-            <p>roberto@inplaz.com · Administrador</p>
-
-          </div>
 
         </div>
       </div>
