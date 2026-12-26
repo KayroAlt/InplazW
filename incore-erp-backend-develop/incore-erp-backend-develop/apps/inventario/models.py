@@ -37,7 +37,7 @@ class MateriaPrima(models.Model):
     unidad_compra = models.CharField(max_length=30, blank=True, default="")
     unidad_venta = models.CharField(max_length=30, blank=True, default="")
     granel = models.CharField(max_length=30, blank=True, default="")
-    # Referencias del catálogo: no son existencias ni las mueve Mezclado.
+    # Lo que dice el Excel: el saldo vigente es la suma de `MovimientoMateria`.
     cantidad_referencia = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
     inventario_minimo = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
     inventario_maximo = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)

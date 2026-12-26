@@ -70,6 +70,14 @@ export interface ResultadoImportacion {
   nuevas: number;
   actualizadas: number;
   costos: number;
+  /** Materias primas que reciben la cantidad del Excel como saldo inicial. */
+  stock: number;
+  /** Ya tenían movimientos: su saldo no cambia. */
+  stock_conservado: number;
+  /** Su unidad no es el kilo: la cantidad no entra al stock. */
+  stock_otra_unidad: number;
+  mezclas_nuevas: number;
+  mezclas_actualizadas: number;
   costos_ignorados: boolean;
   errores: string[];
 }

@@ -319,6 +319,14 @@ def _validar_componentes(componentes: list[dict]) -> list[tuple[MateriaPrima, De
     return filas
 
 
+def _codigo_mezcla() -> str:
+    """El siguiente MZ-0001 libre: el Excel puede haber traído algunos."""
+    while True:
+        codigo = f"MZ-{_siguiente('mezcla'):04d}"
+        if not Mezcla.objects.filter(codigo=codigo).exists():
+            return codigo
+
+
 @transaction.atomic
 def guardar_mezcla(usuario, datos: dict, mezcla: Mezcla | None = None) -> Mezcla:
     if mezcla:
@@ -343,7 +351,8 @@ def guardar_mezcla(usuario, datos: dict, mezcla: Mezcla | None = None) -> Mezcla
     anterior = mezcla.general if mezcla else None
     if mezcla is None:
         mezcla = Mezcla.objects.create(
-            codigo=f"MZ-{_siguiente('mezcla'):04d}", general=general, nombre=general.nombre, creado_por=usuario,
+            codigo=datos.get("codigo") or _codigo_mezcla(), activo=datos.get("activo", True),
+            general=general, nombre=general.nombre, creado_por=usuario,
         )
     else:
         mezcla.general, mezcla.nombre = general, general.nombre

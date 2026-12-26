@@ -11,7 +11,7 @@ from django.test import SimpleTestCase
 from openpyxl import Workbook
 from rest_framework.test import APIClient
 
-from apps.inventario.models import MateriaPrima, MovimientoMezcla
+from apps.inventario.models import MateriaPrima, Mezcla, MovimientoMezcla
 from apps.inventario.services import mezclado_service as svc
 from apps.produccion.services import cola_trabajo_service as cola_svc
 from apps.produccion.test_programacion import LUNES, URL as CRONOGRAMAS, ProgramacionBase, momento, reloj
@@ -176,6 +176,55 @@ class MateriasPrimasTests(MezcladoBase):
         self.assertEqual(self._importar(admin, False, *filas).data["costos"], 2)
         nueva.refresh_from_db()
         self.assertEqual(nueva.costo_kg, Decimal("1044.5"))
+
+    def _libro(self, cantidad=500, porcentaje=60, segunda=70):
+        """Formato del Excel de la planta: encabezados numerados y hojas de mezclas."""
+        libro = Workbook()
+        hojas = [
+            (("CÓDIGO", "DESCRIPCIÓN1", "CATEGORIA2", "U/MEDIDA3", "Unidad Compra", "Costo", "Cantidad", "Granel", "Estado"), [
+                ("V1", "Virgen de prueba", "MATERIA PRIMA", "KILO", "KG", 12.5, cantidad, True, True),
+                ("R1", "Reciclado de prueba", "RECICLADOS", "KILO", "KG", 8, 0, True, True)]),
+            (("CÓDIGO MEZCLA", "MATERIAL RESULTANTE", "FAMILIA", "ESTADO"), [("MZ-0001", "PRUEBA C/REP", "BD", True)]),
+            (("CÓDIGO DOSIFICACIÓN", "CÓDIGO MEZCLA", "MATERIAL RESULTANTE", "COMPOSICIÓN", "ESTADO"), [
+                ("DS-0001", "MZ-0001", "PRUEBA C/REP", "REP40", True), ("DS-0002", "MZ-0001", "PRUEBA C/REP", "REP30", True)]),
+            (("CÓDIGO DOSIFICACIÓN", "COMPOSICIÓN", "ORDEN", "CÓDIGO MP", "PORCENTAJE (%)"), [
+                ("DS-0001", "REP40", 1, "V1", porcentaje), ("DS-0001", "REP40", 2, "R1", 40),
+                ("DS-0002", "REP30", 1, "V1", segunda), ("DS-0002", "REP30", 2, "R1", 30)]),
+        ]
+        libro.remove(libro.active)
+        for i, (encabezado, filas) in enumerate(hojas):
+            hoja = libro.create_sheet(f"Hoja {i}")
+            for fila in (encabezado, *filas):
+                hoja.append(fila)
+        salida = BytesIO()
+        libro.save(salida)
+        return SimpleUploadedFile("mp.xlsx", salida.getvalue())
+
+    def _importar_libro(self, simular=False, **datos):
+        r = self.api.post(f"{URL}materias-primas/importar/", {"archivo": self._libro(**datos), "simular": simular})
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.data
+
+    def test_importar_libro_con_stock_y_mezclas(self):
+        self.assertEqual(self._importar_libro(simular=True)["mezclas_nuevas"], 2)
+        self.assertFalse(MateriaPrima.objects.filter(codigo="V1").exists())
+        r = self._importar_libro()
+        self.assertEqual((r["nuevas"], r["stock"], r["mezclas_nuevas"], r["errores"]), (2, 1, 2, []))
+        virgen = MateriaPrima.objects.get(codigo="V1")
+        self.assertEqual((virgen.nombre, virgen.unidad_medida, virgen.unidad_compra, virgen.granel), ("Virgen de prueba", "KILO", "KG", "SI"))
+        self.assertEqual(svc.saldos_materias([virgen.id]), {virgen.id: Decimal("500")})
+        mezclas = Mezcla.objects.filter(general__nombre="PRUEBA C/REP").order_by("codigo")
+        self.assertEqual([(m.codigo, m.version, m.componentes.count()) for m in mezclas], [("DS-0001", 1, 2), ("DS-0002", 1, 2)])
+        # Repetirlo no duplica el stock ni sube la versión de las fórmulas iguales.
+        r = self._importar_libro(cantidad=900)
+        self.assertEqual((r["actualizadas"], r["stock"], r["stock_conservado"], r["mezclas_actualizadas"]), (2, 0, 1, 2))
+        self.assertEqual(svc.saldos_materias([virgen.id]), {virgen.id: Decimal("500")})
+        self.assertEqual({m.version for m in mezclas.all()}, {1})
+
+    def test_importar_mezcla_con_error_no_detiene_el_resto(self):
+        r = self._importar_libro(porcentaje=50)
+        self.assertEqual((r["nuevas"], r["mezclas_nuevas"]), (2, 1))
+        self.assertIn("DS-0001: Los porcentajes deben sumar 100 %", r["errores"][0])
 
     def test_importar_archivo_invalido(self):
         r = self.api.post(f"{URL}materias-primas/importar/", {"archivo": SimpleUploadedFile("mp.xlsx", b"no es excel")})
