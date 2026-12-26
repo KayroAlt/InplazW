@@ -1,5 +1,5 @@
-import { useApiMutation } from "../../hooks/use.api.mutation";
-import { useApiQuery } from "../../hooks/use.api.query";
+import { useApiMutation } from "../../../hooks/use.api.mutation";
+import { useApiQuery } from "../../../hooks/use.api.query";
 
 import type {
   CreateUserInput,

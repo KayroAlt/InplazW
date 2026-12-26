@@ -14,6 +14,8 @@ export default defineConfig({
 
   test: {
     environment: 'jsdom',
+    // Las pruebas no llaman al backend: no deben depender del .env de cada equipo.
+    env: { VITE_API_BASE_URL: 'http://localhost:8000/api/v1' },
     setupFiles: ['./src/test/setup.ts'],
   },
 });

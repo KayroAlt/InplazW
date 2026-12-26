@@ -20,7 +20,7 @@ class UsuarioMeEndpointTests(APITestCase):
             email="otro-usuario-test@example.com",
             password="Safe-test-password-123!",
         )
-        self.group = Group.objects.create(name="Jefe de Producción")
+        self.group = Group.objects.get_or_create(name="Jefe de Producción")[0]
         self.user.groups.add(self.group)
         content_type = ContentType.objects.get_for_model(get_user_model())
         self.permission = Permission.objects.create(

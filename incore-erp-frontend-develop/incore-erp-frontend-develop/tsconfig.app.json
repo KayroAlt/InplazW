@@ -24,5 +24,16 @@
     "noFallthroughCasesInSwitch": true
   },
 
-  "include": ["src"]
+  "include": ["src"],
+
+  // Pantallas de la plantilla original: ninguna ruta las usa y dependen de
+  // módulos que no existen (@/api, recharts...). Si se importan, se revisan.
+  "exclude": [
+    "src/features/despachos/DespachosPage.tsx",
+    "src/features/maquinas/pages/MaquinaDetallePage.tsx",
+    "src/features/produccion/ProduccionPage.tsx",
+    "src/features/reportes/ReportesPage.tsx",
+    "src/features/viabilidad/ViabilidadPage.tsx",
+    "src/pages/apps/adminPage/AdminPage.tsx"
+  ]
 }

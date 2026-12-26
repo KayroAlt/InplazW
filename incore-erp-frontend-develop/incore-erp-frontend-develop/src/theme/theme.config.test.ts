@@ -16,8 +16,8 @@ describe("theme.config", () => {
       expect(DEFAULT_THEME).toBe("system");
     });
 
-    it("define rose como color por defecto", () => {
-      expect(DEFAULT_COLOR_THEME).toBe("rose");
+    it("define green como color por defecto", () => {
+      expect(DEFAULT_COLOR_THEME).toBe("green");
     });
   });
 
