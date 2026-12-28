@@ -59,6 +59,11 @@ class DistribucionTests(MezcladoBase):
         self.assertEqual(self.consumo()["kg_consumo_real"], "0.000")
         self.assertEqual(self.devolver(10).status_code, 400)
 
+    def test_dice_si_extrusion_ya_termino(self):
+        self.assertFalse(self.consumo()["terminado"])
+        self.terminadas[self.o1.id] = {"Extrusión"}
+        self.assertTrue(self.consumo()["terminado"])
+
     def test_faltante_exige_motivo_y_vuelve_a_faltar(self):
         self.assertEqual(self.recibir("200.001").status_code, 400)
         self.assertIn("motivo", self.recibir(190).data["detail"])

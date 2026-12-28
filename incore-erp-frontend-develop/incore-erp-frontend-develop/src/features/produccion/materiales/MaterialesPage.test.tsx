@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock("@/api/api.config", () => ({ api }));
 
 import MaterialesPage from "./MaterialesPage";
-import { costoMezcla, describirCargas, dividirEnCargas, leerNumero, repartir } from "./materiales.model";
+import { costoMezcla, describirCargas, dividirEnCargas, leerKilos, leerNumero, leerVista, repartir } from "./materiales.model";
 
 const BASE = "/inventario/mezclado/";
 const JEFE = { puede_gestionar: true, puede_ver_costos: true, puede_cambiar_costos: false };
@@ -58,6 +58,8 @@ beforeEach(() => {
     "materias-primas/": { ...JEFE, materias_primas: [materia(1, "BD-C", "otro", "30.0000"), materia(2, "BD-RT", "R", null)] },
     "mezclas/": { ...JEFE, generales: [general], mezclas: [mezcla] },
     "ordenes/": { ...JEFE, capacidad_kg: "250.000", ordenes: [] },
+    "distribucion/": { ...JEFE, puede_recibir: false, puede_devolver: false, puede_recibir_devolucion: false, entregas: [], devoluciones: [], consumos: [] },
+    "/inventario/tintas/": { puede_pedir: false, puede_entregar: true, articulos: [], pedidos: [], devoluciones: [], movimientos: [] },
     "necesidades/": {
       fecha: "2026-12-22", hoy: "2026-12-22",
       ids: [{
@@ -73,7 +75,7 @@ describe("cálculo de preparadas", () => {
   it("divide en cargas de 250 kg", () => {
     expect(dividirEnCargas(600)).toEqual([250, 250, 100]);
     expect(dividirEnCargas(1000)).toEqual([250, 250, 250, 250]);
-    expect(describirCargas([250, 250, 100], String)).toBe("2 × 250 kg + 100 kg");
+    expect(describirCargas([250, 250, 100])).toBe("2 cargas de 250 kg y una de 100 kg");
   });
 
   it("reparte sin perder gramos", () => {
@@ -87,30 +89,63 @@ describe("cálculo de preparadas", () => {
     expect(leerNumero("12,5")).toBe(12.5);
     expect(leerNumero("1.000,5")).toBeNull();
   });
+
+  it("lee los miles con punto, como se muestran", () => {
+    expect(leerKilos("1.250")).toBe(1250);
+    expect(leerKilos("1.250,5")).toBe(1250.5);
+    expect(leerKilos("0.125")).toBe(0.125);
+    expect(leerKilos("12.5")).toBe(12.5);
+    expect(leerKilos("-3")).toBeNull();
+  });
+
+  it("lleva los enlaces de antes a su pestaña nueva", () => {
+    expect(["mezclas", "ordenes", "ejecucion", "distribucion", "kardex", "materias", "tintas", null].map(leerVista))
+      .toEqual(["recetas", "hoy", "hoy", "hoy", "hoy", "materias", "tintas", "hoy"]);
+  });
 });
 
 describe("MaterialesPage", () => {
-  it("muestra «—» sin costo y no ofrece cambiarlo al Jefe", async () => {
-    abrir("materias");
-    const fila = (await screen.findByText("BD-RT")).closest("tr")!;
-    expect(within(fila).getByText("—", { selector: "td:nth-child(9)" })).toBeInTheDocument();
-    expect(within(fila).getByRole("button", { name: "Editar BD-RT" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Costo de BD-RT" })).not.toBeInTheDocument();
-  });
+  const tarjeta = async (nombre: string) => within(await screen.findByRole("article", { name: nombre }));
+  const opcion = async (user: ReturnType<typeof userEvent.setup>, nombre: string) => {
+    await user.click(await screen.findByText("Más opciones"));
+    await user.click(screen.getByRole("button", { name: nombre }));
+  };
 
-  it("registra un ingreso sin precio y el saldo inicial", async () => {
+  it("muestra «—» sin costo y no ofrece cambiarlo al Jefe", async () => {
     const user = userEvent.setup();
     abrir("materias");
-    await user.click(await screen.findByRole("button", { name: "Ingreso de BD-C" }));
+    await opcion(user, "Precios por kg y tabla completa");
+    const fila = screen.getByText("BD-RT", { selector: "td" }).closest("tr")!;
+    expect(within(fila).getByText("—", { selector: "td:nth-child(9)" })).toBeInTheDocument();
+    expect(within(fila).getByRole("button", { name: "Ficha de BD-RT" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Precio de BD-RT" })).not.toBeInTheDocument();
+  });
+
+  it("anota una entrada sin precio y la primera cantidad", async () => {
+    const user = userEvent.setup();
+    abrir("materias");
+    await user.click(await screen.findByRole("button", { name: "Entró más Material BD-C" }));
     expect(screen.queryByLabelText(/^Precio/)).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("Cantidad que entra (kg)"), "500,5");
-    await user.click(screen.getByRole("button", { name: "Guardar ingreso" }));
-    expect(api.post).toHaveBeenCalledWith(`${BASE}materias-primas/1/ingreso/`, { kg: "500.5", costo_kg: null, observaciones: "" });
-    await user.click(await screen.findByRole("button", { name: "Contar BD-RT" }));
-    await user.type(screen.getByLabelText("Cantidad contada (kg)"), "0");
-    expect(screen.getByLabelText("Motivo")).toHaveValue("Saldo inicial");
-    await user.click(screen.getByRole("button", { name: "Guardar conteo" }));
+    await user.type(screen.getByLabelText(/¿Cuántos kg entraron/), "1.500,5");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(api.post).toHaveBeenCalledWith(`${BASE}materias-primas/1/ingreso/`, { kg: "1500.5", costo_kg: null, observaciones: "" });
+    await user.click(await screen.findByRole("button", { name: "Corregir cantidad de Material BD-RT" }));
+    await user.type(screen.getByLabelText(/Kg que contaste/), "0");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
     expect(api.post).toHaveBeenCalledWith(`${BASE}materias-primas/2/conteo/`, { kg_contados: "0", motivo: "Saldo inicial" });
+  });
+
+  it("corregir una cantidad ya contada exige el motivo", async () => {
+    const user = userEvent.setup();
+    respuestas["materias-primas/"] = { ...JEFE, materias_primas: [{ ...materia(1, "BD-C", "otro", null), saldo_kg: "400.000" }] };
+    abrir("materias");
+    await user.click(await screen.findByRole("button", { name: "Corregir cantidad de Material BD-C" }));
+    await user.type(screen.getByLabelText(/Kg que contaste/), "390");
+    expect(screen.getByText("Son 10 kg menos de lo que dice el sistema.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Se contó todo" }));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(api.post).toHaveBeenCalledWith(`${BASE}materias-primas/1/conteo/`, { kg_contados: "390", motivo: "Se contó todo" });
   });
 
   it("avisa lo que hay que reponer y lo que no alcanza para preparar", async () => {
@@ -118,48 +153,50 @@ describe("MaterialesPage", () => {
     const virgen = { ...materia(1, "BD-C", "otro", "30.0000"), saldo_kg: "400.000", comprometido_kg: "100.000", inventario_minimo: "350.000" };
     respuestas["materias-primas/"] = { ...JEFE, materias_primas: [virgen, materia(2, "BD-RT", "R", null)] };
     abrir("materias");
-    expect(await screen.findByText("Bajo el mínimo")).toBeInTheDocument();
+    expect(await screen.findByText("Queda poco")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Por reponer (1)" }));
-    expect(screen.queryByText("BD-RT")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Órdenes de preparada" }));
-    await user.click(await screen.findByRole("button", { name: "Añadir" }));
+    expect(screen.queryByRole("article", { name: "Material BD-RT" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Mezclas de hoy/ }));
     // 600 kg al 60 % son 360 y hay 300 libres. La otra materia nunca se contó: no avisa.
-    expect(screen.getByRole("note")).toHaveTextContent("Faltan: Material BD-C, 60,000 kg.");
+    expect((await tarjeta("BD NATURAL C/REP R40MB0")).getByRole("note")).toHaveTextContent("No alcanza: Material BD-C (hay 400 kg y faltan 60).");
   });
 
-  it("agrupa las composiciones y solo Costos cambia el costo oficial", async () => {
+  it("agrupa las recetas y solo Costos cambia el costo oficial", async () => {
     const user = userEvent.setup();
     abrir("mezclas");
     const boton = await screen.findByRole("button", { name: "BD NATURAL C/REP" });
-    expect(screen.queryByLabelText("Costo oficial de BD NATURAL C/REP")).not.toBeInTheDocument();
     expect(screen.getByText("BD NATURAL C/REP R40MB0")).toBeInTheDocument();
     await user.click(boton);
     expect(screen.queryByText("BD NATURAL C/REP R40MB0")).not.toBeInTheDocument();
+    await opcion(user, "Costo oficial y nombre de cada material");
+    expect(screen.queryByLabelText("Costo oficial de BD NATURAL C/REP")).not.toBeInTheDocument();
   });
 
   it("cambia cómo se calcula el costo oficial", async () => {
     const user = userEvent.setup();
     respuestas["mezclas/"] = { ...JEFE, puede_cambiar_costos: true, generales: [general], mezclas: [mezcla] };
-    abrir("mezclas");
-    await user.selectOptions(await screen.findByLabelText("Costo oficial de BD NATURAL C/REP"), "maximo");
+    abrir("recetas");
+    await opcion(user, "Costo oficial y nombre de cada material");
+    await user.selectOptions(screen.getByLabelText("Costo oficial de BD NATURAL C/REP"), "maximo");
     expect(api.post).toHaveBeenCalledWith(`${BASE}generales/4/politica/`, { politica_costo: "maximo" });
   });
 
-  it("solo guarda una mezcla que suma 100 %", async () => {
+  it("solo guarda una receta que suma 100 %", async () => {
     const user = userEvent.setup();
-    abrir("mezclas");
-    await user.click(await screen.findByRole("button", { name: "Nueva mezcla" }));
-    await user.type(screen.getByLabelText(/^Material general/), "BD NATURAL");
-    await screen.findByRole("option", { name: /BD-C/ });
-    await user.selectOptions(screen.getByLabelText("Materia prima 1"), "1");
-    await user.type(screen.getByLabelText("Porcentaje 1"), "60");
-    await user.click(screen.getByRole("button", { name: "Añadir materia prima" }));
-    await user.selectOptions(screen.getByLabelText("Materia prima 2"), "2");
-    await user.type(screen.getByLabelText("Porcentaje 2"), "39");
-    const guardar = screen.getByRole("button", { name: "Guardar mezcla" });
-    expect(guardar).toBeDisabled();
-    await user.clear(screen.getByLabelText("Porcentaje 2"));
-    await user.type(screen.getByLabelText("Porcentaje 2"), "40");
+    abrir("recetas");
+    await user.click(await screen.findByRole("button", { name: "Nueva receta" }));
+    await user.type(screen.getByLabelText(/^Material y color/), "BD NATURAL");
+    await user.click(await screen.findByRole("button", { name: /Material BD-C/ }));
+    await user.click(screen.getByRole("button", { name: /Material BD-RT/ }));
+    await user.type(screen.getByRole("textbox", { name: /Material BD-C/ }), "60");
+    const reciclado = screen.getByRole("textbox", { name: /Material BD-RT/ });
+    await user.type(reciclado, "39");
+    const guardar = screen.getByRole("button", { name: "Guardar receta" });
+    await user.click(guardar);
+    expect(screen.getByRole("alert")).toHaveTextContent("Los porcentajes deben sumar 100%.");
+    expect(api.post).not.toHaveBeenCalled();
+    await user.clear(reciclado);
+    await user.type(reciclado, "40");
     expect(screen.getByText("BD NATURAL R40MB0")).toBeInTheDocument();
     await user.click(guardar);
     expect(api.post).toHaveBeenCalledWith(`${BASE}mezclas/`, {
@@ -167,50 +204,57 @@ describe("MaterialesPage", () => {
     });
   });
 
-  it("programa lo que falta en cargas y no deja pasarse", async () => {
+  it("empieza a preparar lo que falta, en cargas, y no deja pasarse", async () => {
     const user = userEvent.setup();
-    api.post.mockResolvedValue({ ordenes: [{ numero: "A001" }] });
-    abrir("ordenes");
-    await user.click(await screen.findByRole("button", { name: "Añadir" }));
-    expect(screen.getByText("2 × 250 kg + 100 kg")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Prep. 3" })).toBeInTheDocument();
-    const kilos = screen.getByLabelText(/^Kg de/);
+    abrir("hoy");
+    const receta = await tarjeta("BD NATURAL C/REP R40MB0");
+    expect(receta.getByText("Para OT-00005. Falta preparar 600 kg: 2 cargas de 250 kg y una de 100 kg.")).toBeInTheDocument();
+    await user.click(receta.getByRole("button", { name: /^Preparar 600 kg/ }));
+    const kilos = screen.getByLabelText(/^Kg de mezcla/);
     await user.clear(kilos);
     await user.type(kilos, "601");
-    expect(screen.getByRole("button", { name: "Guardar órdenes" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Empezar" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Como máximo 600 kg.");
+    expect(api.post).not.toHaveBeenCalled();
     await user.clear(kilos);
     await user.type(kilos, "600");
-    await user.click(screen.getByRole("button", { name: "Guardar órdenes" }));
+    await user.click(screen.getByRole("button", { name: "Empezar" }));
     expect(api.post).toHaveBeenCalledWith(`${BASE}ordenes/`, { fecha: "2026-12-22", lineas: [{ mezcla: 7, kg: "600" }] });
-    expect(await screen.findByRole("status")).toHaveTextContent("A001");
   });
 
-  it("asigna la mezcla elegida al ID", async () => {
+  it("asigna la receta elegida al trabajo", async () => {
     const user = userEvent.setup();
     const necesidades = respuestas["necesidades/"] as { ids: object[] };
     respuestas["necesidades/"] = { ...necesidades, ids: [{ ...necesidades.ids[0], mezcla: null }], mezclas: [] };
     abrir("ordenes");
-    await user.selectOptions(await screen.findByLabelText("Mezcla de OT-00005"), "7");
+    await user.click(await screen.findByRole("button", { name: "Elegir receta OT-00005" }));
+    await user.click(screen.getByRole("button", { name: /BD NATURAL C\/REP R40MB0/ }));
+    await user.click(screen.getByRole("button", { name: "Usar esta receta" }));
     expect(api.post).toHaveBeenCalledWith(`${BASE}necesidades/asignar/`, { orden_produccion: 5, mezcla: 7 });
+    expect(await screen.findByRole("status")).toHaveTextContent("OT-00005 ya tiene receta");
   });
 
-  it("finaliza solo con todo alistado y hasta 250 kg", async () => {
+  it("termina la carga solo con todo marcado y hasta 250 kg", async () => {
     const user = userEvent.setup();
     respuestas["ordenes/"] = { ...JEFE, capacidad_kg: "250.000", ordenes: [orden([11])] };
-    abrir("ejecucion", "&orden=3");
-    await user.type(await screen.findByLabelText("Peso real (kg)"), "249,5");
-    const finalizar = screen.getByRole("button", { name: "Finalizar" });
-    expect(finalizar).toBeDisabled();
+    abrir("hoy");
+    await user.click((await tarjeta("BD NATURAL C/REP R40MB0")).getByRole("button", { name: /^Preparar carga 1/ }));
+    const peso = screen.getByLabelText(/¿Cuánto pesó en total/);
+    const terminar = screen.getByRole("button", { name: "Terminar esta mezcla" });
+    await user.type(peso, "249,5");
+    await user.click(terminar);
+    expect(screen.getByRole("alert")).toHaveTextContent("Falta marcar BD Recuperado natural.");
     respuestas["ordenes/"] = { ...JEFE, capacidad_kg: "250.000", ordenes: [orden([11, 12])] };
     await user.click(screen.getByRole("checkbox", { name: /BD Recuperado natural/ }));
     expect(api.post).toHaveBeenCalledWith(`${BASE}preparadas/21/alistar/`, { material: 12, listo: true });
-    expect(await screen.findByText("2/2 alistados")).toBeInTheDocument();
-    await user.clear(screen.getByLabelText("Peso real (kg)"));
-    await user.type(screen.getByLabelText("Peso real (kg)"), "251");
-    expect(screen.getByText("El máximo por preparada es 250 kg.")).toBeInTheDocument();
-    await user.clear(screen.getByLabelText("Peso real (kg)"));
-    await user.type(screen.getByLabelText("Peso real (kg)"), "249,5");
-    await user.click(finalizar);
+    await user.clear(peso);
+    await user.type(peso, "251");
+    await user.click(terminar);
+    expect(screen.getByRole("alert")).toHaveTextContent("Lo máximo por carga es 250 kg.");
+    expect(api.post).toHaveBeenCalledTimes(1);
+    await user.clear(peso);
+    await user.type(peso, "249,5");
+    await user.click(terminar);
     expect(api.post).toHaveBeenCalledWith(`${BASE}preparadas/21/finalizar/`, { kg_reales: "249.5", observaciones: "" });
   });
 });

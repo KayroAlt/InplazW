@@ -1,12 +1,5 @@
 /* Materiales y mezclas. Usa las variables y clases de ../pedidos-ids, ../programacion y ../ejecucion. */
 
-.mat-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
 .mat-bloque {
   margin-top: 12px;
 }
@@ -38,10 +31,6 @@
   text-align: left;
 }
 
-.mat-formula .pid-select {
-  width: 100%;
-}
-
 .mat-errores {
   max-height: 160px;
   margin: 6px 0 0;
@@ -49,105 +38,13 @@
   overflow-y: auto;
 }
 
-.mat-componentes span {
-  display: block;
-}
-
-.mat-select {
-  max-width: 360px;
-  min-height: 32px;
-  padding: 4px 8px;
-}
-
-.mat-linea {
-  margin-bottom: 12px;
-  padding: 12px;
-  border: 1px solid var(--pid-border);
-  border-radius: 8px;
-}
-
-.mat-linea header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.mat-linea header small {
-  display: block;
-  color: var(--pid-muted-2);
-}
-
 .mat-reparto .mat-total {
   background: var(--pid-badge-open-bg);
   font-weight: 700;
 }
 
-.mat-cols {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-}
-
-.mat-alistar {
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-
-.mat-alistar li + li {
-  border-top: 1px solid var(--pid-border-2);
-}
-
-.mat-alistar label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 2px;
-  cursor: pointer;
-}
-
-.mat-alistar input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--pid-blue);
-}
-
-.mat-alistar span {
-  flex: 1;
-}
-
-.mat-alistar small {
-  display: block;
-  color: var(--pid-muted-2);
-}
-
-.mat-pesar {
-  display: grid;
-  grid-template-columns: 130px minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: end;
-}
-
-.mat-pesar p {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
 .mat-resumen {
   align-self: center;
-}
-
-@media (max-width: 1100px) {
-  .mat-cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 560px) {
-  .mat-pesar {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .mat-archivo::file-selector-button {
@@ -170,38 +67,427 @@
   color: var(--pid-muted-2);
 }
 
-.mat .mat-general td {
-  background: var(--pid-badge-open-bg);
-  font-weight: 700;
-}
-
-.mat-general .pid-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.mat-general .pid-link svg {
-  width: 16px;
-  height: 16px;
-}
-
-.mat-politica {
-  margin-left: 12px;
-  font-weight: 400;
-}
-
-.mat-politica .pid-select {
-  width: auto;
-  min-height: 28px;
-  padding: 2px 8px;
-}
-
-.mat .mat-composicion {
-  padding-left: 28px;
-}
-
 .mat .pid-badge.rechazado {
   background: color-mix(in srgb, var(--pid-red) 14%, transparent);
   color: var(--pid-red);
+}
+
+/* ------------------------------------------------------- Pestañas y tarjetas */
+
+.mat.reg .pid-badge {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.mat-pestanas .dia-area {
+  flex: 0 1 220px;
+}
+
+.mat-tarjeta {
+  gap: 10px;
+  padding: 16px;
+}
+
+.mat-tarjeta.sel {
+  border-color: var(--pid-blue);
+  box-shadow: 0 0 0 1px var(--pid-blue);
+}
+
+.mat-nombre {
+  font-size: 18px;
+}
+
+.mat-detalle {
+  font-size: 15px;
+}
+
+.mat .mat-boton {
+  width: auto;
+  min-height: 48px;
+  padding-inline: 18px;
+  font-size: 16px;
+}
+
+.mat .mat-boton:not(.verde) {
+  border-color: var(--reg-verde);
+  color: var(--pid-badge-done);
+}
+
+.mat-enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 18px;
+}
+
+/* El texto del enlace queda alineado con el de la tarjeta. */
+.mat-enlaces:not(:has(.reg-boton)),
+.mat-izq {
+  margin-left: -4px;
+}
+
+.mat-enlaces:not(:has(.reg-boton)):last-child {
+  margin-block: -6px -8px;
+}
+
+.mat-enlaces:empty {
+  display: none;
+}
+
+.mat-izq {
+  justify-self: start;
+}
+
+.mat-hoy.dia-cols {
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 520px);
+}
+
+.mat-dos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px;
+}
+
+.mat-dos > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.mat-rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+/* --------------------------------------------------- Formulario en la tarjeta */
+
+.mat-formulario {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.mat-tarjeta .mat-formulario {
+  padding-top: 14px;
+  border-top: 1px solid var(--pid-divider);
+}
+
+.mat-tarjeta > .mat-formulario:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.mat .mat-formulario h3,
+.reg .mat-formulario h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.mat-formulario .dia-botones .reg-boton {
+  width: auto;
+  padding-inline: 22px;
+}
+
+.mat-kg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-weight: 600;
+}
+
+.mat-kg .pid-input[type="date"] {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.mat-pregunta {
+  font-weight: 600;
+}
+
+.mat-buscador {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mat .mat-buscar,
+.mat-buscador .pid-input,
+.mat-filtros :is(.pid-input, .pid-select) {
+  width: 100%;
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.mat-filtros .pid-input {
+  flex: 1 1 240px;
+  width: auto;
+}
+
+.mat-filtros .pid-select {
+  width: auto;
+}
+
+.mat-opcion {
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--pid-input-border);
+  border-radius: 12px;
+  background: var(--pid-card);
+  color: var(--pid-btn-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mat-opcion small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.mat-opcion.sel {
+  border-color: var(--reg-sel);
+  background: var(--reg-sel);
+  color: #fff;
+}
+
+.mat :is(.mat-opcion, .mat-abrir):focus-visible {
+  outline: 3px solid var(--pid-blue);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ Preparar cargas */
+
+.mat-cargas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mat-cargas span {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--pid-badge-neutral-bg);
+  color: var(--pid-badge-neutral);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mat-cargas .lista {
+  background: var(--pid-badge-done-bg);
+  color: var(--pid-badge-done);
+}
+
+.mat-cargas .sigue {
+  background: none;
+  color: var(--pid-badge-open);
+  box-shadow: inset 0 0 0 2px var(--pid-blue);
+}
+
+.mat-corto {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--pid-badge-pend-bg);
+  color: var(--pid-badge-pend);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.mat-materiales {
+  display: grid;
+  gap: 8px;
+}
+
+.mat-material {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 14px;
+  border: 1px solid var(--pid-input-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.mat-material.listo {
+  border-color: var(--reg-verde);
+  background: var(--pid-badge-done-bg);
+}
+
+.mat-material input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  accent-color: var(--reg-verde);
+}
+
+.mat-material span {
+  flex: 1;
+  min-width: 0;
+}
+
+.mat-material small {
+  display: block;
+  font-size: 14px;
+  color: var(--pid-muted-2);
+}
+
+.mat-material b {
+  font-size: 19px;
+  white-space: nowrap;
+}
+
+.mat-lista {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+/* ----------------------------------------------- Materias, recetas y tintas */
+
+.mat-hay {
+  font-size: 23px;
+}
+
+.mat-mal,
+.mat-hay.mal,
+.mat .dia-fila .mat-mal {
+  color: var(--pid-red);
+  font-weight: 600;
+}
+
+.mat-abrir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pid-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mat-abrir b {
+  font-size: 19px;
+}
+
+.mat-abrir small {
+  display: block;
+  font-size: 15px;
+  color: var(--pid-muted-2);
+}
+
+.mat-ver {
+  color: var(--pid-blue);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mat-receta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--pid-border-2);
+  border-radius: 12px;
+  background: var(--pid-panel-bg);
+}
+
+.mat-receta.sel {
+  border-color: var(--pid-blue);
+}
+
+.mat-componentes,
+.mat-lineas {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+}
+
+.mat-componentes li > span:first-child,
+.mat-lineas li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mat :is(.mat-componentes, .mat-lineas) small {
+  font-size: 14px;
+  color: var(--pid-muted-2);
+}
+
+.mat-componentes li {
+  display: grid;
+  gap: 4px;
+}
+
+.mat-lineas b {
+  white-space: nowrap;
+}
+
+.mat-fila-receta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.mat-fila-receta .mat-kg {
+  flex: 1;
+  justify-content: space-between;
+}
+
+.mat-suma {
+  font-weight: 700;
+  color: var(--pid-red);
+}
+
+.mat-suma.bien {
+  color: var(--pid-badge-done);
+}
+
+.mat-politica {
+  min-height: 32px;
+  padding: 2px 8px;
+}
+
+@media (max-width: 900px) {
+  .mat-hoy.dia-cols,
+  .mat-dos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mat-hoy.ver-trabajos > section:first-child,
+  .mat-hoy.ver-preparar > section:last-child {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .mat-pestanas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mat-formulario .dia-botones .reg-boton,
+  .mat .mat-boton.verde {
+    width: 100%;
+  }
 }

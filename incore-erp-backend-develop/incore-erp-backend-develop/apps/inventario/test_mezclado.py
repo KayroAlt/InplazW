@@ -263,7 +263,9 @@ class OrdenesTests(MezcladoBase):
     def test_programa_segun_la_cola(self):
         self.assertEqual(self.programar(10).status_code, 400)
         self.habilitar(self.o1, 200)
-        self.assertIsNone(self.necesidad()["ids"][0]["mezcla"])
+        pedido = self.necesidad()["ids"][0]
+        self.assertIsNone(pedido["mezcla"])
+        self.assertEqual(pedido["maquinas"], [self.ext1.codigo])
         self.assertEqual(self.asignar(self.o1).status_code, 200)
         self.assertEqual(self.necesidad()["mezclas"][0]["kg_por_preparar"], "200.000")
         excede = self.programar("200.001")

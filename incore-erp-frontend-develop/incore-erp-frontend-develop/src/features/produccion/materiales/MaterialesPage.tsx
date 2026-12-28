@@ -1,51 +1,57 @@
-/** Materiales y mezclas: materias primas, fórmulas, preparadas de hasta 250 kg y kardex de mezclas. */
+/** Materiales y mezclas: lo que falta para Extrusión hoy, las materias primas, las recetas y las tintas. */
 import { Link, useSearchParams } from "react-router-dom";
 
 import { TintasAlmacen } from "../tintas/TintasAlmacen";
-import { Distribucion } from "./Distribucion";
-import { Ejecucion } from "./Ejecucion";
-import { KardexMezclas } from "./Kardex";
+import { useTintasAlmacen } from "../tintas/tintas.api";
+import { useDistribucion, useMaterias, useMezclas, useNecesidades } from "./materiales.api";
+import { estadoStock, leerVista, type Vista } from "./materiales.model";
 import { MateriasPrimas } from "./MateriasPrimas";
-import { Mezclas } from "./Mezclas";
-import { Ordenes } from "./Ordenes";
-import { useMaterias } from "./materiales.api";
-import { VISTAS, rolMateriales, type Vista } from "./materiales.model";
+import { MezclasHoy } from "./MezclasHoy";
+import { contarEspera, trabajosMezcla } from "./mezclas-hoy.model";
+import { Recetas } from "./Recetas";
 import "../pedidos-ids/pedidos-ids.css";
 import "../programacion/programacion.css";
 import "../ejecucion/ejecucion.css";
+import "../registro/registro.css";
+import "../programacion/trabajos-dia.css";
 import "./materiales.css";
+
+/** «3 trabajos esperan». Sin datos todavía, «…». */
+const cuenta = (n: number | undefined, uno: string, varios: string, cero: string) => (n === undefined ? "…" : n === 0 ? cero : `${n} ${n === 1 ? uno : varios}`);
 
 export default function MaterialesPage() {
   const [params, setParams] = useSearchParams();
-  const { data } = useMaterias();
-  const vista: Vista = VISTAS.find(v => v.id === params.get("vista"))?.id ?? "materias";
-  const orden = Number(params.get("orden")) || null;
-  const ejecutar = (id: number) => setParams({ vista: "ejecucion", orden: String(id) });
+  const necesidades = useNecesidades().data;
+  const distribucion = useDistribucion().data;
+  const materias = useMaterias().data;
+  const mezclas = useMezclas().data;
+  const tintas = useTintasAlmacen().data;
+  const vista = leerVista(params.get("vista"));
+
+  const esperan = necesidades && distribucion && mezclas ? contarEspera(trabajosMezcla(necesidades, necesidades, distribucion, mezclas.mezclas)) : undefined;
+  const pestanas: Array<{ id: Vista; label: string; detalle: string }> = [
+    { id: "hoy", label: "Mezclas de hoy", detalle: cuenta(esperan, "trabajo espera", "trabajos esperan", "Todo entregado") },
+    { id: "materias", label: "Materias primas", detalle: cuenta(materias?.materias_primas.filter(m => estadoStock(m).reponer).length, "por reponer", "por reponer", "Nada por reponer") },
+    { id: "recetas", label: "Recetas", detalle: cuenta(mezclas?.mezclas.length, "guardada", "guardadas", "Ninguna todavía") },
+    { id: "tintas", label: "Tintas", detalle: cuenta(tintas?.pedidos.filter(p => p.estado === "pendiente").length, "pedido", "pedidos", "Sin pedidos") },
+  ];
 
   return (
-    <main className="pid prg mat mx-auto w-full max-w-[1600px]">
+    <main className="pid prg reg dia mat mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
-        <div>
-          <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">Materiales y mezclas</h1>
-          <p className="pid-subtitle">Fórmulas, preparadas de hasta 250 kg y saldo de cada mezcla</p>
-        </div>
-        <div className="pid-top-actions">
-          <span className="pid-chip">{rolMateriales(data)}</span>
-          <Link className="pid-btn" to="/produccion/cola">Trabajos del día</Link>
-        </div>
+        <h1 className="pid-title">Materiales y mezclas</h1>
+        <div className="pid-top-actions"><Link className="pid-btn" to="/produccion/cola">Trabajos del día</Link></div>
       </header>
-      <nav className="mat-tabs" aria-label="Materiales y mezclas">
-        {VISTAS.map(v => (
-          <button key={v.id} type="button" className={`pid-btn${v.id === vista ? " sel" : ""}`} aria-current={v.id === vista ? "page" : undefined} onClick={() => setParams({ vista: v.id })}>{v.label}</button>
+      <nav className="dia-areas mat-pestanas" aria-label="Materiales y mezclas">
+        {pestanas.map(p => (
+          <button key={p.id} type="button" className={`dia-area${p.id === vista ? " sel" : ""}`} aria-current={p.id === vista ? "page" : undefined} onClick={() => setParams({ vista: p.id })}>
+            {p.label}<small>{p.detalle}</small>
+          </button>
         ))}
       </nav>
+      {vista === "hoy" && <MezclasHoy inicial={params.get("vista") === "kardex" ? "kardex" : null} />}
       {vista === "materias" && <MateriasPrimas />}
-      {vista === "mezclas" && <Mezclas />}
-      {vista === "ordenes" && <Ordenes onEjecutar={ejecutar} />}
-      {vista === "ejecucion" && <Ejecucion elegida={orden} onElegir={ejecutar} />}
-      {vista === "distribucion" && <Distribucion />}
-      {vista === "kardex" && <KardexMezclas />}
+      {vista === "recetas" && <Recetas />}
       {vista === "tintas" && <TintasAlmacen />}
     </main>
   );

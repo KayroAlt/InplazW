@@ -1,3 +1,5 @@
+import type { ProductoRef } from "../programacion/programacion.types";
+
 export interface Permisos {
   puede_gestionar: boolean;
   puede_ver_costos: boolean;
@@ -116,7 +118,9 @@ export interface MezclaEntrada {
 export interface NecesidadId {
   orden_produccion: { id: number; numero: string; estado: string };
   pedido: { id: number; numero: string; cliente: string; fecha_entrega: string | null } | null;
-  producto: { nombre: string; medida: string; material: string } | null;
+  producto: ProductoRef | null;
+  /** Códigos de las máquinas donde está puesto hasta la fecha. */
+  maquinas?: string[];
   mezcla: number | null;
   kg_por_procesar: string;
   kg_entregados: string;
@@ -280,6 +284,8 @@ export interface ConsumoId {
   kg_registrado: string;
   /** Recibido que todavía se puede devolver. */
   kg_en_area: string;
+  /** Extrusión ya cerró el trabajo. */
+  terminado?: boolean;
 }
 
 export interface Distribucion extends Permisos {

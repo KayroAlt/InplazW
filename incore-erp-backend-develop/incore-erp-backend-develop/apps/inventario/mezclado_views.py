@@ -382,12 +382,17 @@ class DistribucionMezclaViewSet(MezcladoBase):
             Q(estado=DevolucionMezcla.Estado.PENDIENTE),
         )
         ids = {d.orden_produccion_id for d in (*entregas, *devoluciones)}
-        flujos = svc.flujo_por_id(ids, prog_svc.indice_cartera())
+        indice = prog_svc.indice_cartera()
+        flujos = svc.flujo_por_id(ids, indice)
+        terminados = {i for i in flujos if i in indice and indice[i].termino_en(svc.AREA_MEZCLA)}
         return Response({
             **svc.permisos(request.user),
             "entregas": [entrega_json(m) for m in entregas],
             "devoluciones": [devolucion_json(d) for d in devoluciones],
-            "consumos": [consumo_json(f) for f in sorted(flujos.values(), key=lambda f: f.orden_produccion.numero, reverse=True)],
+            "consumos": [
+                {**consumo_json(f), "terminado": f.orden_produccion.id in terminados}
+                for f in sorted(flujos.values(), key=lambda f: f.orden_produccion.numero, reverse=True)
+            ],
         })
 
     @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, RecepcionPermission])

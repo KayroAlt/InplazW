@@ -1,23 +1,21 @@
-/** Kardex de mezclas: existencias, movimientos y salida a un ID. */
+/** Entradas y salidas de mezcla: lo que hay preparado y cada movimiento. */
 import { useState } from "react";
 
 import { LoadingState } from "@/components/ui/States";
 import { fmt, num } from "../programacion/programacion.model";
-import { FormSalida } from "./FormSalida";
 import { materialesApi, useAccion, useKardex } from "./materiales.api";
-import { fechaHora } from "./materiales.model";
-import type { Existencia, FiltroKardex, Movimiento } from "./materiales.types";
+import { fechaHora, kilos } from "./materiales.model";
+import type { FiltroKardex, Movimiento } from "./materiales.types";
 import { Aviso, Campo, PedirMotivo } from "./partes";
 
-const kg = (n: number | string | null) => fmt(n, 3);
+const kg = (n: number | string | null) => (n === null ? "—" : kilos(n));
 
 export function KardexMezclas() {
   const [filtro, setFiltro] = useState<FiltroKardex>({});
-  const [salida, setSalida] = useState<Existencia | null>(null);
   const [anular, setAnular] = useState<Movimiento | null>(null);
   const accion = useAccion();
   const q = useKardex(filtro);
-  if (q.isLoading) return <LoadingState message="Cargando kardex…" />;
+  if (q.isLoading) return <LoadingState message="Cargando entradas y salidas…" />;
   const d = q.data;
   const veCostos = Boolean(d?.puede_ver_costos);
   const pagina = filtro.pagina ?? 1;
@@ -27,12 +25,12 @@ export function KardexMezclas() {
   return (
     <>
       <Aviso error={q.error} />
-      <section className="pid-card prg-card pid-scroll" aria-label="Existencias">
-        <div className="prg-card-head"><h2>Existencias por mezcla</h2></div>
+      <section className="pid-card prg-card pid-scroll" aria-label="Mezcla lista">
+        <div className="prg-card-head"><h2>Mezcla lista</h2></div>
         <table className="pid-table prg-table">
           <thead><tr><th className="left">Código</th><th className="left">Mezcla</th><th>Saldo kg</th>{veCostos && <><th>Bs/kg promedio</th><th>Saldo Bs</th></>}<th /></tr></thead>
           <tbody>
-            {!d?.existencias.length && <tr><td colSpan={6} className="pid-empty">Todavía no se finalizó ninguna preparada.</td></tr>}
+            {!d?.existencias.length && <tr><td colSpan={6} className="pid-empty">Todavía no se preparó ninguna mezcla.</td></tr>}
             {d?.existencias.map(e => (
               <tr key={e.mezcla.id} className="pid-row">
                 <td className="left"><b>{e.mezcla.codigo}</b></td>
@@ -42,7 +40,6 @@ export function KardexMezclas() {
                 <td>
                   <div className="prg-actions">
                     <button type="button" className="pid-btn mini" onClick={() => filtrar({ mezcla: e.mezcla.id })}>Ver movimientos</button>
-                    {d.puede_gestionar && num(e.saldo_kg) > 0 && <button type="button" className="pid-btn mini blue" aria-label={`Registrar salida de ${e.mezcla.codigo}`} onClick={() => setSalida(e)}>Registrar salida</button>}
                   </div>
                 </td>
               </tr>
@@ -52,7 +49,7 @@ export function KardexMezclas() {
       </section>
 
       <section className="pid-card prg-card mat-bloque" aria-label="Movimientos">
-        <div className="prg-card-head"><h2>Movimientos</h2></div>
+        <div className="prg-card-head"><h2>Entradas y salidas</h2></div>
         <div className="eje-filtros">
           <Campo label="Mezcla">
             <select className="pid-select" value={filtro.mezcla ?? ""} onChange={e => filtrar({ mezcla: Number(e.target.value) })}>
@@ -95,7 +92,6 @@ export function KardexMezclas() {
           </div>
         )}
       </section>
-      {salida && <FormSalida mezcla={salida.mezcla} saldo={num(salida.saldo_kg)} onCerrar={() => setSalida(null)} />}
       {anular && (
         <PedirMotivo
           titulo={`Anular ${anular.referencia}`}

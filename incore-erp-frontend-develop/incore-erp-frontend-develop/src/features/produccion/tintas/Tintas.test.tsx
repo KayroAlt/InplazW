@@ -104,21 +104,36 @@ describe("TintasEtapa", () => {
 });
 
 describe("TintasAlmacen", () => {
-  it("propone lo que alcanza con el saldo y exige motivo", async () => {
+  it("propone lo que alcanza con lo que hay y exige motivo", async () => {
     const user = abrir(almacen({ pedidos: [pedido()] }), <TintasAlmacen />);
     await user.click(await screen.findByRole("button", { name: "Entregar PT-00001" }));
-    await enfocado(/Cámara 1 · Azul proceso/);
-    expect(screen.getByLabelText(/Cámara 1 · Azul proceso/)).toHaveValue("5");
-    const entregar = screen.getByRole("button", { name: "Entregar a Flexografía" });
+    expect(screen.getByLabelText(/Azul proceso, cámara 1/)).toHaveValue("5");
+    const entregar = screen.getByRole("button", { name: "Entregar" });
     expect(entregar).toBeDisabled();
-    await user.type(screen.getByLabelText("Motivo de la diferencia"), "No alcanza");
+    await user.click(screen.getByRole("button", { name: "No hay más" }));
     await user.click(entregar);
-    await waitFor(() => expect(http.post).toHaveBeenCalledWith(`${BASE}pedidos/7/entregar/`, { lineas: [{ linea: 11, cantidad: "5" }, { linea: 12, cantidad: "8" }], motivo: "No alcanza" }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith(`${BASE}pedidos/7/entregar/`, { lineas: [{ linea: 11, cantidad: "5" }, { linea: 12, cantidad: "8" }], motivo: "No hay más" }));
   });
 
-  it("registra una tinta con su saldo y ajusta existencias", async () => {
+  it("no entrega más de lo pedido ni de lo que hay", async () => {
+    const user = abrir(almacen({ pedidos: [pedido()] }), <TintasAlmacen />);
+    await user.click(await screen.findByRole("button", { name: "Entregar PT-00001" }));
+    const tinta = screen.getByLabelText(/Azul proceso, cámara 1/);
+    await user.clear(tinta);
+    await user.type(tinta, "7");
+    await user.click(screen.getByRole("button", { name: "Entregar" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Solo hay 5 kg de Azul proceso.");
+    await user.clear(tinta);
+    await user.type(tinta, "8");
+    await user.click(screen.getByRole("button", { name: "Entregar" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Solo pidieron 7 kg de Azul proceso.");
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it("añade una tinta con lo que hay y corrige una cantidad", async () => {
     const user = abrir(almacen(), <TintasAlmacen />);
-    await user.click(await screen.findByRole("button", { name: "Tinta o solvente" }));
+    await user.click(await screen.findByText("Más opciones"));
+    await user.click(screen.getByRole("button", { name: "Añadir tinta o solvente" }));
     await enfocado("Tipo");
     await user.type(screen.getByLabelText("Nombre"), "Rojo cálido");
     expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
@@ -126,19 +141,19 @@ describe("TintasAlmacen", () => {
     await user.type(screen.getByLabelText("Saldo actual (kg)"), "12,5");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(http.post).toHaveBeenCalledWith(`${BASE}articulos/`, expect.objectContaining({ tipo: "tinta", nombre: "Rojo cálido", color: "Rojo", codigo: "", saldo: "12.5" })));
-    await user.click(await screen.findByRole("button", { name: "Ajustar Alcohol" }));
-    await enfocado("Cantidad contada (kg)");
-    await user.type(screen.getByLabelText("Cantidad contada (kg)"), "0");
-    await user.type(screen.getByLabelText("Motivo"), "Conteo");
-    await user.click(screen.getByRole("button", { name: "Guardar saldo" }));
-    await waitFor(() => expect(http.post).toHaveBeenCalledWith(`${BASE}articulos/solvente-2/ajuste/`, { contado: "0", motivo: "Conteo" }));
+    await user.click(await screen.findByRole("button", { name: "Corregir cantidad de Alcohol" }));
+    await user.type(screen.getByLabelText(/Lo que contaste/), "0");
+    await user.click(screen.getByRole("button", { name: "Se contó todo" }));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith(`${BASE}articulos/solvente-2/ajuste/`, { contado: "0", motivo: "Se contó todo" }));
   });
 
   it("solo muestra lo cerrado si se pide", async () => {
     const user = abrir(almacen({ puede_entregar: false, pedidos: [pedido({ estado: "recibido", estado_label: "Recibido" })] }), <TintasAlmacen />);
     expect(await screen.findByText("No hay pedidos por entregar.")).toBeInTheDocument();
-    await user.click(screen.getByLabelText("Ver también lo cerrado"));
+    await user.click(screen.getByText("Más opciones"));
+    await user.click(screen.getByRole("button", { name: "Todos los pedidos" }));
     expect(screen.getByText("PT-00001")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Entregar|Ingreso/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Entregar|Entró más/ })).not.toBeInTheDocument();
   });
 });
