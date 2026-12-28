@@ -423,6 +423,18 @@ class EjecucionTests(EjecucionBase):
         self.finalizar(otra)
         self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "Corregir"}, self.api).status_code, 200)
 
+    def test_avisa_que_la_maquina_esta_ocupada(self):
+        self.crear_ruta()
+        self.assertIsNone(self.ver()["operaciones"][0]["ocupada_por"])
+        otra, _ = self.en_proceso(self.crear_orden("OT-2", 100, "kilo", 100))
+        etapa = self.ver()["operaciones"][0]
+        self.assertEqual(etapa["ocupada_por"], "OT-2")
+        ocupadas = {a["codigo"]: a["ocupada_por"] for a in etapa["alternativas"]}
+        self.assertEqual((ocupadas.pop("EXT-02"), set(ocupadas.values())), ("OT-2", {None}))
+        self.extruir(otra, 10)
+        self.finalizar(otra)
+        self.assertIsNone(self.ver()["operaciones"][0]["ocupada_por"])
+
     def test_lectura_antes_de_la_ruta_y_bloqueo_comercial(self):
         OrdenProduccion.objects.filter(pk=self.orden.pk).update(estado_revision_comercial="pendiente")
         data = self.ver()
@@ -496,7 +508,7 @@ class MezclaRecibidaTests(EjecucionBase):
         # Lo no conforme ya está dentro de lo producido.
         self.assertEqual(self.merma(extrusion, 60, "producto_no_conforme").status_code, 200)
         r = self.producir(extrusion, "25.01")
-        self.assertEqual((r.status_code, "Solo quedan 25.00 kg de mezcla" in r.data["mensaje"]), (400, True))
+        self.assertEqual((r.status_code, "Solo quedan 25,00 kg de mezcla" in r.data["mensaje"]), (400, True))
         self.assertEqual(self.merma(extrusion, "25.01").status_code, 400)
         self.assertEqual(self.producir(extrusion, 25).status_code, 200)
         self.assertEqual(self.mezcla()["disponible"], "0.00")

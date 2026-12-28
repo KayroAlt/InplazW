@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { FormMerma } from "../ejecucion/components/Formularios";
 import { ejecucionApi } from "../ejecucion/ejecucion.api";
 import { useAccionEjecucion } from "../ejecucion/ejecucion.hooks";
+import { nombreProducto } from "../ejecucion/ejecucion.model";
 import type { Respuesta } from "../ejecucion/ejecucion.types";
 import { Ventana } from "../programacion/components/Reportes";
 import { fmt, mensajeError, num } from "../programacion/programacion.model";
@@ -56,7 +57,7 @@ function Datos({ hoja: h, onVolver }: { hoja: Hoja; onVolver: () => void }) {
         <b>{o.equipo.codigo}</b>
       </div>
       <div>
-        <h2>{[h.orden_produccion.numero, h.producto?.nombre ?? "Producto", h.producto?.medida].filter(Boolean).join(" · ")}</h2>
+        <h2>{[h.orden_produccion.numero, h.producto ? nombreProducto(h.producto) : "Producto"].join(" · ")}</h2>
         {h.pedido?.cliente && <p className="reg-nota">{h.pedido.cliente}</p>}
       </div>
       {h.fase?.objetivo_kg && (

@@ -46,7 +46,7 @@ def excel_productos(carpeta: Path) -> Path:
     bolsa = comun | {"categoria": "BOLSAS BAJA", "unidad": "BOLSA", "ancho": "40 cm", "largo": "60 cm", "troquel": "Tipo bolsa", "sello": "Fondo"}
     tintas = {"tipo_impresion": "Dimensionada", "diseno_colores": "ARTE; AZUL, ROJO", "num_colores": 2, "arte_a": "ARTE"}
     filas = [bolsa | {"codigo": 100 + n, "nombre": f"Bolsa lisa {n}"} for n in range(7)]
-    filas += [bolsa | tintas | {"codigo": 200 + n, "nombre": f"Bolsa impresa {n}"} for n in range(5)]
+    filas += [bolsa | tintas | {"codigo": 200 + n, "nombre": f"Bolsa impresa {n}"} for n in range(6)]
     filas += [comun | {"codigo": 300 + n, "nombre": f"Bobina {n}", "categoria": "ROLLOS BAJA", "unidad": "ROLLO",
                        "ancho": "60 cm", "largo": "400 Metros", "presentacion": "TUBULAR"} for n in range(2)]
     campos = list(encabezados)

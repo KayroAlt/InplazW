@@ -101,7 +101,7 @@ class TintasTests(RegistroBase):
     def test_sin_saldo_no_se_entrega_nada(self):
         p = self.pedir((1, self.alcohol, "8"), (1, self.azul, "12"), (2, self.azul, "12"))
         r = self.mover(p, "entregar", *[l["pedida"] for l in p["lineas"]], codigo=400)
-        self.assertIn("Saldo insuficiente de Azul proceso: hay 8.00 kg", str(r))
+        self.assertIn("Saldo insuficiente de Azul proceso: hay 8,00 kg", str(r))
         self.assertEqual((self.saldo(self.azul), self.saldo(self.alcohol)), ("20.00", "50.00"))
         self.assertEqual(PedidoTintas.objects.get().estado, "pendiente")
 

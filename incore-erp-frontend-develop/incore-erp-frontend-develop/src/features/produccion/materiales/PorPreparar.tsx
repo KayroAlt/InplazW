@@ -45,15 +45,17 @@ function Cuantos({ receta: r, mezcla, fecha, veCostos, onHecho, onCerrar }: {
   );
 }
 
-function Pesar({ actual, total, onHecho, onCerrar, onAnular }: {
+function Pesar({ actual, total, faltan, onHecho, onCerrar, onAnular }: {
   actual: CargaReceta;
   total: number;
+  /** Cargas sin terminar, contando esta. */
+  faltan: number;
   onHecho: (mensaje: string, sigue: boolean) => void;
   onCerrar: () => void;
   onAnular: () => void;
 }) {
   const { orden, carga, posicion } = actual;
-  const otra = posicion < total;
+  const otra = faltan > 1;
   const envio = useEnvio(mensaje => onHecho(mensaje, otra));
   const marcar = useEnvio(() => undefined);
   /** Lo que se acaba de tocar, mientras se guarda. */
@@ -73,13 +75,14 @@ function Pesar({ actual, total, onHecho, onCerrar, onAnular }: {
     }), "");
   };
   const guardar = () => {
-    const faltan = orden.materiales.filter(m => !listo(m.id));
-    if (faltan.length) return envio.setError(`Falta marcar ${lista(faltan.map(m => m.nombre))}.`);
+    const sinMarcar = orden.materiales.filter(m => !listo(m.id));
+    if (sinMarcar.length) return envio.setError(`Falta marcar ${lista(sinMarcar.map(m => m.nombre))}.`);
     if (!kg) return envio.setError("Escribe cuánto pesó.");
     if (kg > CAPACIDAD_KG) return envio.setError(`Lo máximo por carga es ${CAPACIDAD_KG} kg.`);
     envio.enviar(
       () => materialesApi.finalizar(carga.id, String(kg), nota.trim()),
-      otra ? `Carga ${posicion} guardada. Sigue la ${posicion + 1}.` : `Terminaste ${orden.mezcla.nombre_completo}. Ya se puede entregar.`,
+      // Sin decir el número de la siguiente: al completarse una orden, las cargas que quedan se vuelven a numerar.
+      otra ? `Carga guardada. ${faltan === 2 ? "Falta 1 más" : `Faltan ${faltan - 1} más`}.` : `Terminaste ${orden.mezcla.nombre_completo}. Ya se puede entregar.`,
     );
   };
   const diferencia = kg && kg <= CAPACIDAD_KG ? kg - previsto : 0;
@@ -170,7 +173,7 @@ export function PorPreparar({ recetas, mezclas, fecha, gestiona, veCostos, abier
           <Cuantos receta={r} mezcla={mezclas.find(m => m.id === r.mezcla)} fecha={fecha} veCostos={veCostos} onCerrar={cerrar} onHecho={mensaje => onHecho(mensaje, pesar)} />
         )}
         {gestiona && tipo === "carga" && r.siguiente && (
-          <Pesar key={r.siguiente.carga.id} actual={r.siguiente} total={r.cargas.length} onCerrar={cerrar} onAnular={() => onAbrir({ tipo: "anular", id })}
+          <Pesar key={r.siguiente.carga.id} actual={r.siguiente} total={r.cargas.length} faltan={r.cargas.filter(c => c.carga.estado === "pendiente").length} onCerrar={cerrar} onAnular={() => onAbrir({ tipo: "anular", id })}
             onHecho={(mensaje, sigue) => onHecho(mensaje, sigue ? pesar : undefined)} />
         )}
         {gestiona && tipo === "anular" && <Anular receta={r} onHecho={onHecho} onCerrar={cerrar} />}

@@ -18,8 +18,9 @@ Reglas (tomadas del prototipo INCORE V0.52, «Cola de trabajo»):
 - Una habilitación con saldo de una jornada anterior se muestra como
   «Arrastre» en las jornadas siguientes, sin pedir material de nuevo.
 - Retirar libera solo el saldo pendiente; lo hecho se conserva. Reprogramar
-  sustituye las habilitaciones de la versión anterior y cerrar la semana libera
-  todos los saldos.
+  sustituye las habilitaciones de la versión anterior: el saldo de los IDs que
+  siguen en la misma máquina pasa a la nueva, sin superar su plan; el de los demás
+  se vuelve a habilitar a mano. Cerrar la semana libera todos los saldos.
 - Cuando el área termina un ID con menos kg de los habilitados (scrap, merma), su saldo deja
   de contar. Si Calidad la rechaza y se reabre, el saldo vuelve.
 - Cumplimiento de la cola del día = lo conforme de la jornada ÷ lo que había en la cola: lo
@@ -43,6 +44,7 @@ from apps.produccion.models import (
     ResultadoProduccion,
     SecuenciaOrdenProduccion,
 )
+from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.programacion_service import (
     CERO,
     HORA_CORTE,
@@ -537,7 +539,7 @@ def habilitar(plan: PlanProduccion, usuario, jornada, lineas: list[dict],
             raise ProgramacionError(f"El ID {numero} no tiene máquina en el cronograma.", "lineas")
         if kg > c.saldo + TOLERANCIA:
             raise ProgramacionError(
-                f"{kg} kg supera el saldo habilitable del ID {numero} ({_q(c.saldo)} kg).", "lineas",
+                f"{cantidad_texto(kg)} kg supera el saldo habilitable del ID {numero} ({cantidad_texto(c.saldo)} kg).", "lineas",
             )
         creadas.append(HabilitacionJornada.objects.create(
             plan_produccion=plan,
@@ -550,6 +552,52 @@ def habilitar(plan: PlanProduccion, usuario, jornada, lineas: list[dict],
             creado_por=usuario if getattr(usuario, "is_authenticated", False) else None,
         ))
     return creadas
+
+
+def saldos_abiertos(plan: PlanProduccion) -> list[tuple[HabilitacionJornada, Decimal]]:
+    """Habilitaciones con kg por hacer, de la más antigua a la más reciente."""
+    todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan).order_by("jornada", "id"))
+    if not any(h.liberado_en is None for h in todas):
+        return []
+    indice = indice_cartera()
+    hechos = kg_hechos(plan, todas, indice)
+    terminados = ids_terminados(plan, {h.orden_produccion_id for h in todas}, indice)
+    saldos = [(h, _saldo(h, hechos[h.id], terminados)) for h in todas]
+    return [(h, saldo) for h, saldo in saldos if saldo > TOLERANCIA]
+
+
+def conservar(plan: PlanProduccion, usuario, saldos: list[tuple[HabilitacionJornada, Decimal]],
+              ahora: datetime | None = None) -> None:
+    """Tras reprogramar, vuelve a habilitar los saldos de los IDs que siguen en la misma máquina."""
+    if not saldos:
+        return
+    indice = indice_cartera()
+    todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan))
+    libres = {
+        (c.linea.orden_produccion_id, c.linea.equipo_id): c.saldo
+        for c in _candidatos(plan, indice, todas, kg_hechos(plan, todas, indice))
+    }
+    hoy = jornada_operativa(ahora)
+    for h, saldo in saldos:
+        clave = (h.orden_produccion_id, h.equipo_id)
+        kg = min(saldo, libres.get(clave, CERO)).quantize(Decimal("0.01"))
+        if kg <= TOLERANCIA:
+            continue
+        libres[clave] -= kg
+        HabilitacionJornada.objects.create(
+            plan_produccion=plan,
+            version=plan.version,
+            referencia=h.referencia,
+            # Las jornadas pasadas conservan su cumplimiento: lo que quedó por hacer cuenta desde hoy.
+            jornada=max(h.jornada, hoy),
+            orden_produccion_id=h.orden_produccion_id,
+            equipo_id=h.equipo_id,
+            kg_habilitados=kg,
+            creado_por=usuario if getattr(usuario, "is_authenticated", False) else None,
+            secuencia=h.secuencia,
+            secuencia_por_id=h.secuencia_por_id,
+            secuencia_en=h.secuencia_en,
+        )
 
 
 @transaction.atomic

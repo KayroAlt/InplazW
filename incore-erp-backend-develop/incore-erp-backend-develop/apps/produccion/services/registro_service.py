@@ -32,6 +32,7 @@ from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import ejecucion_produccion_service as acciones
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
+from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.pedidos_ids_service import _fase_key, _fuente_tecnica, es_unidad_kg
 from apps.viabilidad.services.refilado_service import ancho_bobina
 
@@ -419,7 +420,7 @@ def registrar_corte(operacion_id: int, usuario, datos: dict) -> CorteRefilado:
     netos = [_neto(salida) for salida in datos["salidas"]]
     scrap = datos["peso"].quantize(CENTESIMA, ROUND_HALF_UP) - sum(netos, CERO)
     if scrap < 0:
-        raise RegistroError(f"Las bobinas que salen pesan {prog._q(-scrap)} kg más que la que entró: revise los pesos.")
+        raise RegistroError(f"Las bobinas que salen pesan {cantidad_texto(-scrap)} kg más que la que entró: revise los pesos.")
     comun = _comun(operacion, usuario, {**datos, "scrap_kg": scrap})
     corte = CorteRefilado.objects.create(**comun, bobina=datos["bobina"], peso=datos["peso"])
     for salida, neto in zip(datos["salidas"], netos):
@@ -486,7 +487,7 @@ def _exigir_sin_entregar(operacion, kg: Decimal) -> None:
         raise RegistroError("Hay registros en unidades sin peso: no se puede comprobar si la pieza ya se entregó.")
     if kg > disponible:
         raise RegistroError(
-            f"Solo quedan {prog._q(disponible)} kg sin entregar en la etapa. Devuelva la entrega en WIP antes de anular."
+            f"Solo quedan {cantidad_texto(disponible)} kg sin entregar en la etapa. Devuelva la entrega en WIP antes de anular."
         )
 
 

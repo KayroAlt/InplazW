@@ -417,7 +417,7 @@ class _Carga:
         self._pedido("textil", [("A15", propio("DEMO-03"), 260, {})], self.avance(0.40), vence(15), hasta="rechazada")
         self._pedido("lacteos", [("A16", bolsa("lisa 6"), 380, {})], self.avance(0.55), vence(13))
         self._pedido("andina", [("A17", bobina("bobina 2"), 640, {})], self.avance(0.70), vence(16), hasta="confirmado")
-        self._pedido("trigal", [("A18", bolsa("lisa 7"), 310, {})], self.avance(0.80), vence(18), hasta="borrador")
+        self._pedido("trigal", [("A18", bolsa("impresa 6", True), 310, {})], self.avance(0.80), vence(18), hasta="borrador")
         self._ofertas_abiertas(bolsa, bobina)
 
     def _cambiar_diseno(self) -> None:

@@ -53,6 +53,7 @@ from apps.produccion.models import (
 from apps.calidad.models import ControlCalidad
 from apps.comercial.models import PedidoDetalle
 from apps.inventario.models import DevolucionMezcla, RecepcionMezcla
+from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.pedidos_ids_service import (
     FASE_ALMACENES,
     NOMBRE_ALMACENES,
@@ -904,7 +905,7 @@ def validar_lineas(
         if conservada and (previa.equipo_id != equipo_id or previa.cantidad_programada != cantidad):
             raise ProgramacionError(
                 f"Línea {n}: el ID {ctx.numero} ya terminó en {area.nombre}. Déjalo con su máquina y sus "
-                f"{_q(previa.cantidad_programada)} kg, o quítalo del programa.",
+                f"{cantidad_texto(previa.cantidad_programada)} kg, o quítalo del programa.",
                 "lineas",
             )
 
@@ -924,8 +925,8 @@ def validar_lineas(
             libre = max(saldo - reservado.get(orden_id, CERO), CERO) + conforme.get(orden_id, CERO)
             if cantidad > libre + TOLERANCIA:
                 raise ProgramacionError(
-                    f"Línea {n}: {cantidad} kg excede el saldo libre del ID {ctx.numero} en "
-                    f"{area.nombre} ({_q(libre)} kg).",
+                    f"Línea {n}: {cantidad_texto(cantidad)} kg excede el saldo libre del ID {ctx.numero} en "
+                    f"{area.nombre} ({cantidad_texto(libre)} kg).",
                     "lineas",
                 )
 
@@ -1122,6 +1123,10 @@ def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
         fecha_fin=plan.fecha_fin,
         lineas=_snapshot_lineas(plan),
     )
+    # La cola importa este módulo: aquí se importa al usarla.
+    from apps.produccion.services import cola_trabajo_service as cola
+
+    saldos = cola.saldos_abiertos(plan)
     _guardar_lineas(plan, validadas)
     liberar_habilitaciones(
         plan, HabilitacionJornada.Causa.REPROGRAMACION, usuario,
@@ -1134,6 +1139,7 @@ def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
         plan.observaciones = observaciones
         campos.append("observaciones")
     plan.save(update_fields=campos)
+    cola.conservar(plan, usuario, saldos, ahora)
     return plan
 
 
@@ -1725,9 +1731,15 @@ def evaluacion(plan: PlanProduccion, ahora: datetime | None = None) -> dict:
         if orden_id in conforme and l.get("kg_conformes") is not None:
             conforme[orden_id] = _dec(l["kg_conformes"]) or CERO
 
+    # De lo que una reprogramación sustituyó solo cuenta lo hecho: el resto se habilitó de nuevo o salió del plan.
+    from apps.produccion.services import cola_trabajo_service as cola
+
+    habilitaciones = list(HabilitacionJornada.objects.filter(plan_produccion=plan))
+    hechos_cola = cola.kg_hechos(plan, habilitaciones, indice)
     habilitado: dict[int, Decimal] = {}
-    for h in HabilitacionJornada.objects.filter(plan_produccion=plan).values("orden_produccion_id", "kg_habilitados"):
-        habilitado[h["orden_produccion_id"]] = habilitado.get(h["orden_produccion_id"], CERO) + h["kg_habilitados"]
+    for h in habilitaciones:
+        kg = hechos_cola[h.id] if h.causa_liberacion == HabilitacionJornada.Causa.REPROGRAMACION else h.kg_habilitados
+        habilitado[h.orden_produccion_id] = habilitado.get(h.orden_produccion_id, CERO) + kg
 
     equipos = {e.id: e for e in Equipo.objects.filter(id__in={f["equipo_id"] for f in filas.values() if f["equipo_id"]})}
     salida = []

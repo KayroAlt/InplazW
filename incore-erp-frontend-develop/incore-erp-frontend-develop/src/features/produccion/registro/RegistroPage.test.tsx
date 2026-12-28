@@ -27,7 +27,7 @@ const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, e
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
   paso: "producir", motivo_cierre: "", detenida: false, mezcla: null,
   wip: { destino: "Confección", a_almacenes: false, aceptado: "0", por_aclarar: "0", falta_entregar: true, recibido: null, por_recibir: "0", por_procesar: null, entregado: "0", en_transito: "0", por_entregar: "0", puede_entregar: false, requiere_visto_bueno: true, de_paso: [] },
-  id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "en_proceso", equipo: maquina(11, "EXT-01"), maquina_programada: null,
+  id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "en_proceso", equipo: maquina(11, "EXT-01"), maquina_programada: null, ocupada_por: null,
   iniciada_en: "2026-01-05T12:00:00Z", finalizada_en: null, unidad_sugerida: "kg", requiere_peso: false, registros: 0, kg_producidos: "0.00",
   unidades_producidas: null, kg_merma: "0.00", calidad_final: null, reaperturas: [], resultados: [], mermas: [], alternativas: [], ...extra,
 });
@@ -271,11 +271,17 @@ describe("RegistroPage", () => {
     expect(screen.getByRole("button", { name: "Iniciar en EXT-01" })).toBeDisabled();
   });
 
+  it("no deja iniciar mientras la máquina hace otro trabajo", async () => {
+    abrir(hoja(operacion({ estado: "pendiente", paso: "iniciar", ocupada_por: "OT-00006" })));
+    expect(await screen.findByText(/EXT-01 está haciendo OT-00006/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Iniciar en EXT-01" })).toBeDisabled();
+  });
+
   it("permite trabajar en otra máquina antes de iniciar", async () => {
     const user = userEvent.setup();
     abrir(hoja(operacion({
       estado: "pendiente", paso: "iniciar", maquina_programada: maquina(12, "EXT-02"),
-      alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true }, { ...maquina(12, "EXT-02"), recomendada: false }],
+      alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true, ocupada_por: null }, { ...maquina(12, "EXT-02"), recomendada: false, ocupada_por: null }],
     })));
     expect(await screen.findByText(/En el Plan semanal está en EXT-02/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cambiar máquina" }));

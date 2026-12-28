@@ -1,5 +1,5 @@
 import { normalizar, num } from "../programacion/programacion.model";
-import type { IdEjecucion, Operacion } from "./ejecucion.types";
+import type { IdEjecucion, Operacion, OperacionDetalle } from "./ejecucion.types";
 
 export type Grupo = "jefe" | "operador" | "almacenes" | "comercial" | "terminado";
 
@@ -39,6 +39,7 @@ export function tareaDeEtapa(o: Operacion, id: Pick<IdEjecucion, "bloqueo" | "re
         : { titulo: "Falta aceptar la orden", grupo: "comercial", quien: "Comercial" };
     }
     if (o.mezcla?.impide_iniciar) return num(o.mezcla.en_transito) > 0 ? operador("Falta recibir la mezcla", o.etapa) : jefe("Falta entregar la mezcla");
+    if (o.ocupada_por) return operador(`${o.equipo.codigo} está ocupada`, o.etapa);
     return operador(`${o.etapa} puede empezar`, o.etapa);
   }
   if (o.paso === "producir") {
@@ -54,6 +55,16 @@ export function tareaDeEtapa(o: Operacion, id: Pick<IdEjecucion, "bloqueo" | "re
   if (o.paso === "esperar") return operador(`${o.etapa} espera material`, o.etapa);
   if (o.wip.a_almacenes && !o.wip.falta_entregar && num(o.wip.en_transito) > 0) return almacenes("Falta que Almacenes reciba");
   return operador(`Falta entregar a ${o.wip.destino}`, o.etapa);
+}
+
+/** Por qué no puede empezar aunque ya tenga su material; null si su máquina está libre. */
+export const faltaMaquina = (o: Pick<Operacion, "equipo" | "ocupada_por">) =>
+  o.ocupada_por ? `${o.equipo.codigo} está haciendo ${o.ocupada_por}. Espera a que termine o usa otra máquina.` : null;
+
+/** Máquina en una lista para elegir: si es la recomendada y si está ocupada. */
+export function opcionMaquina(a: OperacionDetalle["alternativas"][number]) {
+  const notas = [a.recomendada && "recomendada", a.ocupada_por && `ocupada con ${a.ocupada_por}`].filter(Boolean);
+  return notas.length ? `${a.codigo} (${notas.join(", ")})` : a.codigo;
 }
 
 /** La etapa llegó a su objetivo y se puede terminar. */

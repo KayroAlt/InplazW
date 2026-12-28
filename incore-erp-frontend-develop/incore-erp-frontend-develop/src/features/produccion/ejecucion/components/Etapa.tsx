@@ -9,7 +9,7 @@ import { Motivos } from "../../registro/Motivos";
 import { DESPERDICIO, mayuscula, MOTIVOS_TERMINAR } from "../../registro/registro.model";
 import { FormEntregar } from "../../wip/Ventanas";
 import { ejecucionApi } from "../ejecucion.api";
-import { completa, fechaHora, leToca, tareaDeEtapa, TONO_GRUPO } from "../ejecucion.model";
+import { completa, faltaMaquina, fechaHora, leToca, tareaDeEtapa, TONO_GRUPO } from "../ejecucion.model";
 import type { IdEjecucionDetalle, OperacionDetalle, Respuesta } from "../ejecucion.types";
 import { FormCalidad, FormMerma, FormProduccion, FormReabrir } from "./Formularios";
 import { RecibirEnAlmacenes, RecibirEnEtapa } from "./Recibir";
@@ -30,6 +30,7 @@ function Requisitos({ id: d, operacion: o }: Pick<Props, "id" | "operacion">) {
   const lista: Array<[titulo: string, falta: string | null]> = [["Ruta aprobada", null], ["Orden aceptada y producto homologado", d.bloqueo]];
   if (o.mezcla) lista.push(["Mezcla recibida", o.mezcla.impide_iniciar]);
   if (!primera) lista.push([`Material recibido: ${fmt(o.wip.recibido, 2)} kg`, null]);
+  if (o.ocupada_por) lista.push(["Máquina libre", faltaMaquina(o)]);
   return (
     <ul className="reg-pasos">
       {lista.map(([titulo, falta]) => (
@@ -55,6 +56,9 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
   const enAlmacenes = o.wip.a_almacenes && num(o.wip.en_transito) > 0;
   const rechazada = o.calidad_final?.resultado === "rechazado";
   const reabierta = o.reaperturas[0];
+  const cambia = gestiona && o.alternativas.length > 1;
+  // Lo único que le falta es la máquina: cambiarla pasa a ser el botón principal.
+  const soloMaquina = Boolean(o.ocupada_por) && !d.bloqueo && !o.mezcla?.impide_iniciar;
 
   const enviar = async (fn: () => Promise<Respuesta>) => { if (await ejecutar(fn)) setPanel(null); };
   const hecho = (mensaje: string) => { setPanel(null); onHecho(mensaje); };
@@ -143,11 +147,13 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
                 ? <Link className="reg-boton azul" to={`/produccion/liberacion?id=${d.orden_produccion.id}`}>{d.revision_comercial === "aceptada" ? "Ir a homologar" : "Ir a aceptar la orden"}</Link>
                 : o.mezcla?.impide_iniciar
                   ? <Link className="reg-boton azul" to="/produccion/materiales?vista=distribucion">{num(o.mezcla.en_transito) > 0 ? "Ir a recibir la mezcla" : "Ir a Materiales y mezclas"}</Link>
-                  : ejecuta
-                    ? <button type="button" className="reg-boton verde" disabled={ocupado} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa} en {o.equipo.codigo}</button>
-                    : <p className="reg-nota">La inicia un Operador de Producción.</p>}
+                  : soloMaquina
+                    ? cambia && <button type="button" className="reg-boton azul" onClick={() => setPanel("maquina")}>Usar otra máquina</button>
+                    : ejecuta
+                      ? <button type="button" className="reg-boton verde" disabled={ocupado} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa} en {o.equipo.codigo}</button>
+                      : <p className="reg-nota">La inicia un Operador de Producción.</p>}
               {o.maquina_programada && <p className="reg-nota">En el Plan semanal está en {o.maquina_programada.codigo}. Lo que se haga en {o.equipo.codigo} también cuenta en Trabajos del día.</p>}
-              {gestiona && o.alternativas.length > 1 && <button type="button" className="reg-enlace" onClick={() => setPanel("maquina")}>Usar otra máquina</button>}
+              {cambia && !soloMaquina && <button type="button" className="reg-enlace" onClick={() => setPanel("maquina")}>Usar otra máquina</button>}
             </>
           )}
 

@@ -162,7 +162,15 @@ def _mezcla_json(operacion, flujo):
     }
 
 
-def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio, flujo):
+def maquinas_ocupadas():
+    """Máquina → número del ID que se está haciendo en ella. Cada máquina trabaja un ID a la vez."""
+    return dict(
+        ProduccionOperacion.objects.filter(estado=ProduccionOperacion.Estado.EN_PROCESO)
+        .values_list("equipo_id", "orden_ruta__orden_produccion__numero")
+    )
+
+
+def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio, flujo, ocupadas):
     paso = operacion.ruta_operacion.ruta_paso.nombre
     clave = _fase_key(paso)
     resultados = list(operacion.resultados_produccion.all())
@@ -185,6 +193,10 @@ def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio, flujo)
         # Solo cuando difiere de la que se usa.
         "maquina_programada": (
             prog._equipo_json(programada) if programada and programada.id != operacion.equipo_id else None
+        ),
+        # ID que se hace en su máquina: mientras siga, esta etapa no puede empezar.
+        "ocupada_por": (
+            ocupadas.get(operacion.equipo_id) if operacion.estado == ProduccionOperacion.Estado.PENDIENTE else None
         ),
         "detenida": any(p.fin is None for p in operacion.paradas.all()),
         "iniciada_en": operacion.fecha_inicio_real,
@@ -254,11 +266,11 @@ def _bloqueo(orden):
     )
 
 
-def _id_json(orden, ctx, lineas, flujo):
+def _id_json(orden, ctx, lineas, flujo, ocupadas):
     ruta = next(iter(orden.rutas.all()), None)
     etapas = list(ruta.operaciones.all()) if ruta else []
     operaciones = [
-        _operacion_json(orden, o, lineas, i == 0, etapas[i + 1] if i + 1 < len(etapas) else None, ctx.ratio_kg, flujo)
+        _operacion_json(orden, o, lineas, i == 0, etapas[i + 1] if i + 1 < len(etapas) else None, ctx.ratio_kg, flujo, ocupadas)
         for i, o in enumerate(etapas)
     ]
     paso, actual = _paso(orden, operaciones)
@@ -279,10 +291,11 @@ def listar(usuario):
     indice = prog.indice_cartera()
     lineas = prog.lineas_programadas(indice)
     flujos = mezclado.flujo_por_id(indice, indice)
+    ocupadas = maquinas_ocupadas()
     return {
         "puede_gestionar": puede_gestionar(usuario),
         "puede_ejecutar": puede_ejecutar(usuario),
-        "ids": [_id_json(orden, indice[orden.id], lineas, flujos.get(orden.id)) for orden in _ordenes(indice)],
+        "ids": [_id_json(orden, indice[orden.id], lineas, flujos.get(orden.id), ocupadas) for orden in _ordenes(indice)],
     }
 
 
@@ -293,7 +306,8 @@ def detalle(orden_id, usuario):
     if orden is None:
         return None
     lineas = prog.lineas_programadas([orden_id])
-    data = _id_json(orden, ctx, lineas, mezclado.flujo_por_id([orden_id], {orden_id: ctx}).get(orden_id))
+    ocupadas = maquinas_ocupadas()
+    data = _id_json(orden, ctx, lineas, mezclado.flujo_por_id([orden_id], {orden_id: ctx}).get(orden_id), ocupadas)
     ruta = next(iter(orden.rutas.all()), None)
     modelos = {o.id: o for o in ruta.operaciones.all()} if ruta else {}
     for fila in data["operaciones"]:
@@ -324,7 +338,7 @@ def detalle(orden_id, usuario):
             for m in operacion.mermas.all()
         ]
         fila["alternativas"] = [
-            {**prog._equipo_json(r.equipo), "recomendada": r.es_recomendada}
+            {**prog._equipo_json(r.equipo), "recomendada": r.es_recomendada, "ocupada_por": ocupadas.get(r.equipo_id)}
             for r in operacion.resultado_viabilidad.evaluacion_proceso.resultados_viabilidad
             .filter(resultado="viable").select_related("equipo").order_by("equipo__codigo")
         ] if operacion.estado == ProduccionOperacion.Estado.PENDIENTE else []
