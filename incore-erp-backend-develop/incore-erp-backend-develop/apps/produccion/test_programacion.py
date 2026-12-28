@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from apps.produccion.models import OrdenProduccion, PlanProduccion, PlanVersion
 from apps.produccion.services import programacion_service as svc
-from apps.recursos.models import AreaProduccion, Equipo, Maquinaria
+from apps.recursos.models import AreaProduccion, CapacidadExtrusion, Equipo, Maquinaria
 
 URL = "/api/v1/produccion/cronogramas/"
 LUNES = date(2026, 12, 21)
@@ -487,6 +487,35 @@ class LecturasTests(ProgramacionBase):
         self.assertEqual([t["cronograma"]["area"]["nombre"] for t in r.data["areas"]], ["Extrusión", "Flexografía"])
         self.assertEqual(r.data["resumen"]["kg_plan"], "300.00")
         self.assertEqual(r.data["resumen"]["ids"], 1)
+
+    def test_tablero_integral_dice_que_falta_programar_en_cada_area(self):
+        self.crear([self.linea(self.o1, kg="100")])
+        self.crear([self.linea(self.o2, kg="100")], fecha=LUNES + timedelta(days=7))
+        r = self.api.get(URL + "tablero-integral/", {"semana": "2026-12-21", "incluir_borradores": 1})
+        self.assertEqual([t["cronograma"]["estado"] for t in r.data["areas"]], ["borrador"])
+        cartera = {c["area"]: (c["kg_libres"], c["entregas_sin_programar"]) for c in r.data["cartera"]}
+        # OT-1 tiene 150 kg de saldo y 100 programados; OT-2 está entero en la semana siguiente.
+        self.assertEqual(cartera[self.ext.id], ("50.00", ["2026-12-26"]))
+        self.assertEqual(cartera[self.flex.id], ("200.00", ["2026-12-26"]))
+        self.assertEqual(len(cartera), AreaProduccion.objects.count())
+
+    def test_sin_kg_libres_no_quedan_entregas_por_programar(self):
+        self.crear([self.linea(self.o1, kg="150"), self.linea(self.o2, kg="100")])
+        r = self.api.get(URL + "tablero-integral/", {"semana": "2026-12-21"})
+        fila = next(c for c in r.data["cartera"] if c["area"] == self.ext.id)
+        self.assertEqual((fila["kg_libres"], fila["entregas_sin_programar"]), ("0.00", []))
+
+    def test_areas_da_los_kg_por_hora_de_cada_extrusora(self):
+        def capacidad(material, kg_h, ancho_max):
+            CapacidadExtrusion.objects.create(
+                maquinaria=self.ext1.maquinaria, material=material, ancho_min=5, ancho_max=ancho_max, micronaje_min=8,
+                micronaje_max=300, kg_h=kg_h, capas=3,
+            )
+        capacidad("PEAD", "45", 60)
+        capacidad("PEAD", "40", 120)
+        capacidad("PEBD", "55.5", 120)
+        maquinas = {m["codigo"]: m["kg_h"] for a in self.api.get(URL + "areas/").data["areas"] for m in a["maquinas"]}
+        self.assertEqual(maquinas, {"EXT-01": {"PEAD": "40.00", "PEBD": "55.50"}, "EXT-02": {}, "FLEX-01": {}})
 
     def test_calendario_y_areas(self):
         self.crear([self.linea(self.o1)])

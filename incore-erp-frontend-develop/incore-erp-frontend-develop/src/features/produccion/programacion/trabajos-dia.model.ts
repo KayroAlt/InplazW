@@ -1,6 +1,6 @@
 /** Qué dice la pantalla «Trabajos del día» en cada momento. Sin estado ni llamadas a la API. */
 import { nombreProducto } from "../ejecucion/ejecucion.model";
-import { DIAS_CORTOS, MESES, addDays, fmt, normalizar, num, parseIso } from "./programacion.model";
+import { DIAS_CORTOS, MESES, addDays, fmt, kgTexto, leerKg, normalizar, num, parseIso } from "./programacion.model";
 import type { DetalleDia, FaltaPoner, MaquinaDia, ResumenAreaDia, TrabajoDia, TrabajosDia } from "./programacion.types";
 
 export const MOTIVOS_QUITAR = ["Falta material", "Falla de la máquina", "Entró algo urgente"];
@@ -21,8 +21,7 @@ export function fechaTexto(fecha: string, hoy: string) {
 /** «hoy» o «el jueves». */
 export const enDia = (fecha: string, hoy: string) => (fecha === hoy ? "hoy" : `el ${DIAS[indiceDia(fecha)]}`);
 
-/** Kg sin ceros de más: «900», «1.234,5». */
-export const kgTexto = (kg: string | number) => fmt(kg, 2).replace(/,00$|(,\d)0$/, "$1");
+export { kgTexto, leerKg };
 
 /** Totales: sin decimales, para leerlos de un vistazo. */
 export const kgTotal = (kg: string | number) => fmt(kg, 0);
@@ -34,12 +33,6 @@ export const describir = ({ producto, pedido }: Pick<TrabajoDia, "producto" | "p
   producto: producto ? nombreProducto(producto).replace(/ (×|cm|µ)/g, "\u00a0$1").replace(/× /g, "×\u00a0") : "Producto",
   cliente: pedido?.cliente ?? "",
 });
-
-/** «1.234,5», «25,5» o «25.5» → número; null si no lo es. El punto con tres cifras detrás separa miles, como se muestran. */
-export function leerKg(texto: string): number | null {
-  const limpio = texto.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
-  return /^\d+(\.\d+)?$/.test(limpio) ? Number(limpio) : null;
-}
 
 /** Valida los kg escritos para cada trabajo del plan. Los que se dejan vacíos no se ponen. */
 export function lineasPoner(trabajos: FaltaPoner[], kg: Record<number, string>) {

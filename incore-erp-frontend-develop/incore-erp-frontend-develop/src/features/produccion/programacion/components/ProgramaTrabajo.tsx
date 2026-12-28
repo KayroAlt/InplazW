@@ -1,381 +1,231 @@
-import { Fragment, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, GripVertical, X } from "lucide-react";
+/** Programa de la semana por máquina. En edición, cada fila cambia sus kg, su máquina, su día y su orden. */
+import { useState, type DragEvent } from "react";
+import { ArrowDown, ArrowUp, X } from "lucide-react";
 
-import {
-  DIAS_CORTOS,
-  addDays,
-  fmt,
-  fmtBs,
-  fmtPct,
-  mover,
-  num,
-  parseIso,
-  type LineaBorrador,
-} from "../programacion.model";
-import type { GrupoMaquina, LineaTablero, Maquina } from "../programacion.types";
+import { addDays, fechaCorta, fmtPct, kgTexto, mover, num, type LineaBorrador } from "../programacion.model";
+import { cabenTexto, cargaDe, cargaTexto, detalleDe, entregaDe, excede, kgDe, type Punto } from "../plan-semanal.model";
+import type { GrupoMaquina, IdPendiente, LineaTablero, MaquinaArea } from "../programacion.types";
+import { Entrega } from "./Entrega";
 import { Rechazado } from "./Rechazado";
 
-/** Fila normalizada para mostrar (sale del tablero o del borrador en edición). */
+/** Datos que viajan al arrastrar: ID pendientes o una línea del programa. */
+export const ARRASTRE_IDS = "ids:";
+const ARRASTRE_LINEA = "linea:";
+const TERMINADO = "El área ya terminó con este ID: puedes conservarlo o quitarlo.";
+
+/** Fila normalizada: sale del tablero o del borrador en edición. */
 interface Fila {
   key: string;
   equipoId: number | null;
   numero: string;
-  pedido: string;
-  cliente: string;
-  producto: string;
-  medida: string;
-  material: string;
+  pedido: IdPendiente["pedido"];
+  producto: IdPendiente["producto"];
   fecha: string | null;
   plan: number;
   proc: number;
   conforme: number;
   saldo: number;
-  avancePlan: number | null;
-  avanceId: number | null;
-  importe: number | null;
-  /** Línea original del tablero (solo lectura). */
+  linea?: LineaBorrador;
   origen?: LineaTablero;
 }
 
-/** Datos que viajan al arrastrar: IDs pendientes o una línea del borrador. */
-export const ARRASTRE_IDS = "ids:";
-const ARRASTRE_LINEA = "linea:";
-const TERMINADO = "El área ya terminó con este ID: puedes conservarlo o quitarlo.";
+const filaDeTablero = (l: LineaTablero): Fila => ({
+  key: String(l.linea_id), equipoId: l.equipo?.id ?? null, numero: l.orden_produccion.numero, pedido: l.pedido, producto: l.producto,
+  fecha: l.fecha_programada, plan: num(l.kg_plan), proc: num(l.kg_procesados), conforme: num(l.kg_conformes), saldo: num(l.kg_saldo), origen: l,
+});
 
-function filaDeTablero(l: LineaTablero): Fila {
-  return {
-    origen: l,
-    key: String(l.linea_id),
-    equipoId: l.equipo?.id ?? null,
-    numero: l.orden_produccion.numero,
-    pedido: l.pedido?.numero ?? "—",
-    cliente: l.pedido?.cliente ?? "",
-    producto: l.producto?.nombre ?? "Producto",
-    medida: l.producto?.medida ?? "",
-    material: l.producto?.material ?? "",
-    fecha: l.fecha_programada,
-    plan: num(l.kg_plan),
-    proc: num(l.kg_procesados),
-    conforme: num(l.kg_conformes),
-    saldo: num(l.kg_saldo),
-    avancePlan: l.avance_plan,
-    avanceId: l.avance_id,
-    importe: l.importe_bs === null ? null : num(l.importe_bs),
-  };
-}
+const filaDeBorrador = (l: LineaBorrador): Fila => ({
+  key: l.key, equipoId: l.equipo, numero: l.numero, pedido: l.info.pedido, producto: l.info.producto, fecha: l.fecha,
+  plan: kgDe(l), proc: l.procesado, conforme: l.conforme, saldo: Math.max(kgDe(l) - l.conforme, 0), linea: l,
+});
 
-function filaDeBorrador(l: LineaBorrador): Fila {
-  const plan = num(String(l.cantidad).replace(",", "."));
-  return {
-    key: l.key,
-    equipoId: l.equipo,
-    numero: l.numero,
-    pedido: l.info.pedido?.numero ?? "—",
-    cliente: l.info.pedido?.cliente ?? "",
-    producto: l.info.producto?.nombre ?? "Producto",
-    medida: l.info.producto?.medida ?? "",
-    material: l.info.producto?.material ?? "",
-    fecha: l.fecha,
-    plan,
-    proc: l.procesado,
-    conforme: l.conforme,
-    saldo: Math.max(plan - l.conforme, 0),
-    avancePlan: plan > 0 ? Math.min(100, (Math.min(l.conforme, plan) / plan) * 100) : null,
-    avanceId: l.info.avance_id,
-    importe: l.info.importe_bs === null ? null : num(l.info.importe_bs),
-  };
-}
-
-function totales(filas: Fila[]) {
+const avance = (filas: Fila[]) => {
   const plan = filas.reduce((s, f) => s + f.plan, 0);
-  const conformePlan = filas.reduce((s, f) => s + Math.min(f.conforme, f.plan), 0);
-  return {
-    ids: new Set(filas.map(f => f.numero)).size,
-    plan,
-    proc: filas.reduce((s, f) => s + f.proc, 0),
-    saldo: filas.reduce((s, f) => s + f.saldo, 0),
-    cumplimiento: plan > 0 ? (conformePlan / plan) * 100 : null,
-    monto: filas.reduce((s, f) => s + (f.importe ?? 0), 0),
-  };
-}
+  return plan > 0 ? (filas.reduce((s, f) => s + Math.min(f.conforme, f.plan), 0) / plan) * 100 : null;
+};
+const suma = (filas: Fila[], campo: "plan" | "proc" | "saldo") => kgTexto(filas.reduce((s, f) => s + f[campo], 0));
 
-function diaCorto(iso: string) {
-  const d = parseIso(iso);
-  return `${DIAS_CORTOS[(d.getDay() + 6) % 7].toLowerCase()} ${d.getDate()}`;
-}
-
-function Barra({ value }: { value: number | null }) {
-  const pct = Math.max(0, Math.min(100, value ?? 0));
-  return (
-    <div className="pid-prog">
-      <div className="pid-track"><i className={pct >= 100 ? "done" : ""} style={{ width: `${pct}%` }} /></div>
-      <small>{value === null ? "—" : fmtPct(value)}</small>
-    </div>
-  );
-}
-
-interface ProgramaTrabajoProps {
-  maquinas: Maquina[];
-  /** Lectura: grupos del tablero. */
-  grupos?: GrupoMaquina[];
-  /** Edición: líneas del borrador. */
+export function ProgramaTrabajo({ maquinas, grupos, borrador, onChange, onSoltar, onAvance, lunes, hoy, puntos, cargando }: {
+  maquinas: MaquinaArea[];
+  grupos: GrupoMaquina[];
+  /** Con borrador se edita; sin él se muestran los grupos. */
   borrador?: LineaBorrador[];
-  onChange?: (borrador: LineaBorrador[]) => void;
-  /** Lunes de la semana (para elegir el día opcional). */
-  lunes?: string;
-  seleccionados?: number;
-  onAsignar?: (equipoId: number) => void;
-  titulo?: string;
-  compacto?: boolean;
-  acciones?: ReactNode;
-  /** Lectura: abre el reporte «Avance productivo» del ID. */
-  onAvance?: (linea: LineaTablero) => void;
-  /** Edición: IDs pendientes soltados sobre una máquina. */
-  onSoltar?: (ids: number[], equipoId: number) => void;
-}
-
-export function ProgramaTrabajo({
-  maquinas, grupos, borrador, onChange, lunes, seleccionados = 0, onAsignar, titulo = "Programa de trabajo", compacto = false, acciones,
-  onAvance, onSoltar,
-}: ProgramaTrabajoProps) {
-  const editando = Boolean(borrador && onChange);
-  const conAvance = !editando && Boolean(onAvance);
-  const [destinoArrastre, setDestinoArrastre] = useState<string | null>(null);
-  const filas: Fila[] = editando ? borrador!.map(filaDeBorrador) : (grupos ?? []).flatMap(g => g.lineas.map(filaDeTablero));
-  const [cerradas, setCerradas] = useState<Set<string>>(new Set());
-
-  const ids = maquinas.map(m => m.id);
-  const huerfanas = filas.filter(f => f.equipoId === null || !ids.includes(f.equipoId));
-  const bloques: Array<{ key: string; maquina: Maquina | null; filas: Fila[] }> = [
+  onChange: (borrador: LineaBorrador[]) => void;
+  /** ID pendientes soltados sobre una máquina. */
+  onSoltar: (ids: number[], equipoId: number) => void;
+  onAvance: (linea: LineaTablero) => void;
+  lunes: string;
+  hoy: string;
+  puntos: Punto[];
+  cargando: boolean;
+}) {
+  const [sobre, setSobre] = useState<string | null>(null);
+  const editando = Boolean(borrador);
+  const filas = borrador ? borrador.map(filaDeBorrador) : grupos.flatMap(g => g.lineas.map(filaDeTablero));
+  const sinMaquina = filas.filter(f => !maquinas.some(m => m.id === f.equipoId));
+  const bloques: Array<{ key: string; maquina: MaquinaArea | null; filas: Fila[] }> = [
     ...maquinas.map(m => ({ key: String(m.id), maquina: m, filas: filas.filter(f => f.equipoId === m.id) })),
-    ...(huerfanas.length ? [{ key: "sin", maquina: null, filas: huerfanas }] : []),
+    ...(sinMaquina.length ? [{ key: "sin", maquina: null, filas: sinMaquina }] : []),
   ];
+  const dias = Array.from({ length: 7 }, (_, i) => addDays(lunes, i));
+  const editar = (key: string, cambio: Partial<LineaBorrador>) => onChange(borrador!.map(l => (l.key === key ? { ...l, ...cambio } : l)));
+  const marcado = new Set(puntos.map(p => p.key));
 
-  const todasAbiertas = bloques.every(b => !cerradas.has(b.key));
-  const toggle = (key: string) => setCerradas(c => {
-    const n = new Set(c);
-    if (n.has(key)) n.delete(key);
-    else n.add(key);
-    return n;
-  });
-
-  const editar = (key: string, cambio: Partial<LineaBorrador>) =>
-    onChange?.(borrador!.map(l => (l.key === key ? { ...l, ...cambio } : l)));
-
-  const total = totales(filas);
-  const dias = lunes ? Array.from({ length: 7 }, (_, i) => addDays(lunes, i)) : [];
-
-  /** Cada máquina recibe IDs pendientes o líneas movidas desde otra máquina. */
-  const soltarEn = (bloque: { key: string; maquina: Maquina | null }) => (editando && bloque.maquina ? {
+  /** Cada máquina recibe ID pendientes o líneas movidas desde otra máquina. */
+  const soltarEn = (clave: string, maquina: MaquinaArea | null) => (editando && maquina ? {
     onDragOver: (e: DragEvent) => {
       e.preventDefault();
       // Debe coincidir con effectAllowed del origen o el navegador no dispara «drop».
       e.dataTransfer.dropEffect = e.dataTransfer.effectAllowed === "move" ? "move" : "copy";
-      if (destinoArrastre !== bloque.key) setDestinoArrastre(bloque.key);
+      if (sobre !== clave) setSobre(clave);
     },
     onDragLeave: (e: DragEvent) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDestinoArrastre(d => (d === bloque.key ? null : d));
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSobre(s => (s === clave ? null : s));
     },
     onDrop: (e: DragEvent) => {
       e.preventDefault();
-      setDestinoArrastre(null);
+      setSobre(null);
       const dato = e.dataTransfer.getData("text/plain");
-      const equipo = bloque.maquina!.id;
-      if (dato.startsWith(ARRASTRE_LINEA)) {
-        editar(dato.slice(ARRASTRE_LINEA.length), { equipo });
-      } else if (dato.startsWith(ARRASTRE_IDS)) {
-        const ids = dato.slice(ARRASTRE_IDS.length).split(",").map(Number).filter(Number.isFinite);
-        if (ids.length) onSoltar?.(ids, equipo);
+      if (dato.startsWith(ARRASTRE_LINEA)) editar(dato.slice(ARRASTRE_LINEA.length), { equipo: maquina.id });
+      if (dato.startsWith(ARRASTRE_IDS)) {
+        const ids = dato.slice(ARRASTRE_IDS.length).split(",").map(Number).filter(Boolean);
+        if (ids.length) onSoltar(ids, maquina.id);
       }
     },
   } : {});
-  const columnas = 7 + (editando || conAvance ? 1 : 0);
 
   return (
-    <section className={compacto ? "" : "pid-card prg-card"} aria-label={titulo}>
-      {!compacto && (
-        <div className="prg-card-head">
-          <h2>{titulo}</h2>
-          <div className="prg-row">
-            <button type="button" className="pid-btn mini" onClick={() => setCerradas(todasAbiertas ? new Set(bloques.map(b => b.key)) : new Set())}>
-              Expandir / contraer
-            </button>
-            {acciones}
-          </div>
-        </div>
-      )}
-      <div className="pid-scroll">
-        <table className="pid-table prg-table">
-          <thead>
-            <tr>
-              <th className="left">Máquina / ID</th>
-              <th className="left">Producto · cliente · medida · material</th>
-              <th>Plan kg</th>
-              <th>Proc. kg</th>
-              <th>Saldo kg</th>
-              <th className="left">Av. ID</th>
-              <th>Bs ID</th>
-              {(editando || conAvance) && <th>Acciones</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {bloques.map(bloque => {
-              const t = totales(bloque.filas);
-              const abierta = !cerradas.has(bloque.key);
+    <section className="pid-card pse-programa" aria-label="Programa por máquina">
+      <div className="pse-card-head">
+        <h2>Programa por máquina</h2>
+        {editando && <small>Arrastra un ID pendiente a su máquina o márcalo y asígnalo</small>}
+      </div>
+      {maquinas.length === 0 && <p className="pse-vacio">Esta área no tiene máquinas. Regístralas en «Máquinas y límites».</p>}
+      {cargando ? <p className="pse-vacio">Cargando…</p> : bloques.length > 0 && (
+        <div className="pid-scroll">
+          <table className={`pse-tabla${editando ? " edita" : ""}`}>
+            <thead>
+              <tr>
+                <th>ID / pedido</th>
+                <th>Producto · cliente</th>
+                <th>Entrega</th>
+                <th className="n">Plan kg</th>
+                {editando
+                  ? <><th>Máquina</th><th>Día</th><th className="n">Orden</th></>
+                  : <><th className="n">Hecho kg</th><th className="n">Saldo kg</th><th className="n">Avance</th></>}
+              </tr>
+            </thead>
+            {bloques.map(({ key, maquina, filas: suyas }) => {
+              const carga = maquina && cargaDe(maquina, suyas.map(f => ({ kg: f.plan, material: f.producto?.material })));
+              const llena = carga !== null && excede(carga);
               return (
-                <Fragment key={bloque.key}>
-                  <tr className={`prg-group${destinoArrastre === bloque.key ? " prg-drop-over" : ""}`} {...soltarEn(bloque)}>
-                    <td className="left" colSpan={2}>
-                      <span className="prg-group-name">
-                        <button type="button" className="pid-link" aria-expanded={abierta} onClick={() => toggle(bloque.key)}>
-                          {abierta ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {bloque.maquina ? bloque.maquina.codigo : "Sin máquina"}
-                        </button>
-                        <small>· {t.ids} ID</small>
-                        {editando && bloque.maquina && (
-                          <button
-                            type="button"
-                            className="prg-assign"
-                            disabled={!seleccionados}
-                            title={seleccionados ? `Asignar ${seleccionados} ID a ${bloque.maquina.codigo}` : "Marca IDs en la lista de pendientes"}
-                            aria-label={`Asignar selección a ${bloque.maquina.codigo}`}
-                            onClick={() => onAsignar?.(bloque.maquina!.id)}
-                          >
-                            <ArrowLeft />
-                          </button>
+                <tbody key={key} aria-label={maquina?.codigo ?? "Sin máquina"} className={sobre === key ? "sobre" : undefined} {...soltarEn(key, maquina)}>
+                  <tr className={`maq${llena ? " llena" : ""}`}>
+                    <th colSpan={3} scope="rowgroup">
+                      <span>
+                        <b>{maquina?.codigo ?? "Sin máquina"}</b>
+                        <small>{suyas.length ? `${suyas.length} ID` : "Libre"}</small>
+                        {carga?.dias != null && (
+                          <><i className="pse-carga"><i style={{ width: `${Math.min(100, (carga.dias / 7) * 100)}%` }} /></i><em>{cargaTexto(carga)}</em></>
                         )}
                       </span>
-                    </td>
-                    <td>{fmt(t.plan)}</td>
-                    <td>{fmt(t.proc)}</td>
-                    <td>{fmt(t.saldo)}</td>
-                    <td className="prg-av">{t.cumplimiento === null ? "—" : fmtPct(t.cumplimiento)}<small>plan</small></td>
-                    <td>{fmtBs(t.monto)}</td>
-                    {(editando || conAvance) && <td />}
+                    </th>
+                    <td className="n plan" data-t="Plan">{suma(suyas, "plan")}</td>
+                    {editando
+                      ? <td colSpan={3} className="n caben">{carga && cabenTexto(carga)}</td>
+                      : (
+                        <>
+                          <td className="n" data-t="Hecho">{suma(suyas, "proc")}</td>
+                          <td className="n" data-t="Saldo">{suma(suyas, "saldo")}</td>
+                          <td className="n" data-t="Avance">{fmtPct(avance(suyas))}</td>
+                        </>
+                      )}
                   </tr>
-                  {abierta && editando && bloque.maquina && bloque.filas.length === 0 && (
-                    <tr className={`prg-drop-empty${destinoArrastre === bloque.key ? " prg-drop-over" : ""}`} {...soltarEn(bloque)}>
-                      <td colSpan={columnas}>Arrastra IDs pendientes aquí o márcalos y pulsa ←</td>
-                    </tr>
-                  )}
-                  {abierta && bloque.filas.map((f, i) => {
-                    const linea = editando ? borrador!.find(l => l.key === f.key)! : null;
-                    const mismas = bloque.filas.length;
-                    return (
-                      <tr
-                        key={f.key}
-                        className={`pid-row${editando ? " prg-edit-row" : ""}${destinoArrastre === bloque.key ? " prg-drop-over" : ""}`}
-                        {...soltarEn(bloque)}
+                  {suyas.map((f, i) => (
+                    <tr key={f.key}>
+                      <td
+                        className={`id${f.linea && !f.linea.terminado ? " prg-draggable" : ""}`}
+                        draggable={f.linea && !f.linea.terminado ? true : undefined}
+                        title={f.linea && !f.linea.terminado ? "Arrástralo a otra máquina" : undefined}
+                        onDragStart={f.linea && (e => {
+                          e.dataTransfer.setData("text/plain", `${ARRASTRE_LINEA}${f.key}`);
+                          e.dataTransfer.effectAllowed = "move";
+                        })}
                       >
-                        <td className="prg-idcell">
-                          {editando && !linea!.terminado && (
-                            <span
-                              className="prg-grip"
-                              draggable
-                              title={`Arrastrar ${f.numero} a otra máquina`}
-                              onDragStart={e => {
-                                e.dataTransfer.setData("text/plain", `${ARRASTRE_LINEA}${f.key}`);
-                                e.dataTransfer.effectAllowed = "move";
-                              }}
-                            >
-                              <GripVertical aria-hidden="true" />
-                            </span>
-                          )}
-                          {i + 1}.
-                          <b>{f.numero}</b>
-                          <span>{f.pedido}</span>
-                        </td>
-                        <td className="prg-prod">
-                          <b>{f.producto}</b>
-                          {f.cliente && <>{f.cliente}<br /></>}
-                          {[f.medida, f.material.toUpperCase()].filter(Boolean).join(" · ") || "—"}
-                          {linea?.terminado && <><br />Área terminada</>}
-                          {!editando && f.fecha && <><br />Día: {diaCorto(f.fecha)}</>}
-                        </td>
-                        <td>
-                          {editando ? (
+                        {f.origen
+                          ? <button type="button" className="pid-link" aria-label={`Avance productivo de ${f.numero}`} onClick={() => onAvance(f.origen!)}>{f.numero}</button>
+                          : <b>{f.numero}</b>}
+                        <small>{f.pedido?.numero ?? "—"}</small>
+                      </td>
+                      <td className="prod">
+                        {f.producto?.nombre ?? "Producto"}
+                        <small>{detalleDe(f)}</small>
+                        {f.linea?.terminado && <small>Área terminada</small>}
+                        {!editando && f.fecha && <small>Para el {fechaCorta(f.fecha)}</small>}
+                      </td>
+                      <td className="entrega"><Entrega fecha={entregaDe(f)} hoy={hoy} lunes={lunes} /></td>
+                      {f.linea ? (
+                        <>
+                          <td className="kg">
                             <input
-                              className="pid-input prg-input-kg"
+                              className={`pid-input${marcado.has(`kg-${f.key}`) ? " mal" : ""}`}
                               inputMode="decimal"
-                              aria-label={`Kg plan del ID ${f.numero}`}
-                              value={linea!.cantidad}
-                              disabled={linea!.terminado}
-                              title={linea!.terminado ? TERMINADO : undefined}
+                              aria-label={`Kg de ${f.numero}`}
+                              aria-invalid={marcado.has(`kg-${f.key}`)}
+                              value={f.linea.cantidad}
+                              disabled={f.linea.terminado}
+                              title={f.linea.terminado ? TERMINADO : undefined}
                               onChange={e => editar(f.key, { cantidad: e.target.value })}
                             />
-                          ) : fmt(f.plan)}
-                        </td>
-                        <td className={f.plan > 0 && f.conforme >= f.plan ? "prg-good" : ""}>{fmt(f.proc)}<Rechazado kg={f.proc - f.conforme} /></td>
-                        <td>{fmt(f.saldo)}</td>
-                        <td className="prg-av">
-                          {conAvance && f.origen ? (
-                            <button type="button" className="prg-bar-btn" title="Ver avance productivo" onClick={() => onAvance!(f.origen!)}>
-                              <Barra value={f.avanceId} />
-                            </button>
-                          ) : <Barra value={f.avanceId} />}
-                          <small>Plan {fmtPct(f.avancePlan)}</small>
-                        </td>
-                        <td>{f.importe === null ? "—" : fmtBs(f.importe)}</td>
-                        {conAvance && (
-                          <td>
-                            {f.origen && (
-                              <button type="button" className="pid-btn mini" aria-label={`Avance productivo de ${f.numero}`} onClick={() => onAvance!(f.origen!)}>
-                                Avance productivo
-                              </button>
-                            )}
+                            {f.proc > 0 && <small>Hecho {kgTexto(f.proc)}</small>}
                           </td>
-                        )}
-                        {editando && <td>
-                          {editando ? (
-                            <div className="prg-actions">
-                              <button type="button" className="prg-icon-btn" aria-label={`Subir ${f.numero}`} disabled={i === 0} onClick={() => onChange!(mover(borrador!, f.key, -1))}><ArrowUp /></button>
-                              <button type="button" className="prg-icon-btn" aria-label={`Bajar ${f.numero}`} disabled={i === mismas - 1} onClick={() => onChange!(mover(borrador!, f.key, 1))}><ArrowDown /></button>
-                              <button type="button" className="prg-icon-btn danger" aria-label={`Quitar ${f.numero}`} onClick={() => onChange!(borrador!.filter(l => l.key !== f.key))}><X /></button>
-                              <select
-                                className="pid-select prg-input-sm"
-                                aria-label={`Máquina del ID ${f.numero}`}
-                                value={linea!.equipo}
-                                disabled={linea!.terminado}
-                                title={linea!.terminado ? TERMINADO : undefined}
-                                onChange={e => editar(f.key, { equipo: Number(e.target.value) })}
-                              >
-                                {maquinas.map(m => <option key={m.id} value={m.id}>{m.codigo}</option>)}
-                              </select>
-                              <select
-                                className="pid-select prg-input-sm"
-                                aria-label={`Día del ID ${f.numero}`}
-                                value={linea!.fecha ?? ""}
-                                onChange={e => editar(f.key, { fecha: e.target.value || null })}
-                              >
-                                <option value="">Semana</option>
-                                {dias.map(d => <option key={d} value={d}>{diaCorto(d)}</option>)}
-                              </select>
-                            </div>
-                          ) : null}
-                        </td>}
-                      </tr>
-                    );
-                  })}
-                </Fragment>
+                          <td className="maquina">
+                            <select
+                              className="pid-select"
+                              aria-label={`Máquina de ${f.numero}`}
+                              value={f.linea.equipo}
+                              disabled={f.linea.terminado}
+                              title={f.linea.terminado ? TERMINADO : undefined}
+                              onChange={e => editar(f.key, { equipo: Number(e.target.value) })}
+                            >
+                              {!maquina && <option value={f.linea.equipo}>Elegir</option>}
+                              {maquinas.map(m => <option key={m.id} value={m.id}>{m.codigo}</option>)}
+                            </select>
+                          </td>
+                          <td className="dia">
+                            <select
+                              className={`pid-select${marcado.has(`dia-${f.key}`) ? " ojo" : ""}`}
+                              aria-label={`Día de ${f.numero}`}
+                              value={f.fecha ?? ""}
+                              onChange={e => editar(f.key, { fecha: e.target.value || null })}
+                            >
+                              <option value="">Semana</option>
+                              {dias.map(d => <option key={d} value={d}>{fechaCorta(d).split(" ").slice(0, 2).join(" ")}</option>)}
+                            </select>
+                          </td>
+                          <td className="n orden">
+                            <span>
+                              <button type="button" className="pse-ico" aria-label={`Subir ${f.numero}`} disabled={i === 0} onClick={() => onChange(mover(borrador!, f.key, -1))}><ArrowUp /></button>
+                              <button type="button" className="pse-ico" aria-label={`Bajar ${f.numero}`} disabled={i === suyas.length - 1} onClick={() => onChange(mover(borrador!, f.key, 1))}><ArrowDown /></button>
+                              <button type="button" className="pse-ico quitar" aria-label={`Quitar ${f.numero}`} onClick={() => onChange(borrador!.filter(l => l.key !== f.key))}><X /></button>
+                            </span>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="n" data-t="Plan">{kgTexto(f.plan)}</td>
+                          <td className="n" data-t="Hecho">{kgTexto(f.proc)}<Rechazado kg={f.proc - f.conforme} /></td>
+                          <td className="n" data-t="Saldo">{kgTexto(f.saldo)}</td>
+                          <td className="n" data-t="Avance">{fmtPct(f.origen!.avance_plan)}</td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
               );
             })}
-            <tr className="prg-total">
-              <td className="left" colSpan={2}>TOTAL · {total.ids} ID únicos</td>
-              <td>{fmt(total.plan)}</td>
-              <td>{fmt(total.proc)}</td>
-              <td>{fmt(total.saldo)}</td>
-              <td className="prg-av">{total.cumplimiento === null ? "—" : fmtPct(total.cumplimiento)}<small>plan</small></td>
-              <td>{fmtBs(total.monto)}</td>
-              {(editando || conAvance) && <td />}
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      {!compacto && (
-        <p className="prg-note">
-          {editando ? "Arrastra un ID pendiente a una máquina, o una fila a otra máquina para moverla. " : ""}
-          Kg PROC.: producción registrada del ID en el área durante la semana (lunes 07:00 a lunes 07:00). Avance ID: ruta integral.
-          Monto ID: valor comercial prorrateado por la cantidad del ID.
-        </p>
+          </table>
+        </div>
       )}
     </section>
   );

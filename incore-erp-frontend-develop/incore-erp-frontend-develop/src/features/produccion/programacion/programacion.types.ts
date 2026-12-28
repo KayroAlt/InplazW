@@ -10,10 +10,15 @@ export interface Maquina {
   estado: string;
 }
 
+/** Máquina de un área con sus kg por hora según el material. Solo las extrusoras los tienen registrados. */
+export interface MaquinaArea extends Maquina {
+  kg_h?: Record<string, string>;
+}
+
 export interface AreaConMaquinas {
   id: number;
   nombre: string;
-  maquinas: Maquina[];
+  maquinas: MaquinaArea[];
 }
 
 export interface AreasResponse {
@@ -151,6 +156,8 @@ export interface TableroIntegral {
   semana: { fecha_inicio: string; fecha_fin: string; semana_iso: number };
   resumen: Totales;
   areas: Tablero[];
+  /** Lo que cada área tiene sin programar, tenga o no cronograma esa semana. */
+  cartera: Array<{ area: number; kg_libres: string; entregas_sin_programar: string[] }>;
 }
 
 /** Lo que el ID dejó sin terminar en su último cronograma cerrado del área. */

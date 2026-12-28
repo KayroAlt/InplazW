@@ -35,7 +35,7 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Min, Q
 from django.utils import timezone
 
 from apps.produccion.models import (
@@ -62,7 +62,7 @@ from apps.produccion.services.pedidos_ids_service import (
     _ruta_comercial,
     obtener_cartera_pedidos_ids,
 )
-from apps.recursos.models import AreaProduccion, Equipo
+from apps.recursos.models import AreaProduccion, CapacidadExtrusion, Equipo
 
 logger = logging.getLogger(__name__)
 
@@ -1388,22 +1388,29 @@ def _totales(lineas: list[dict]) -> dict:
 
 
 def resumen_area(area: AreaProduccion, indice: dict[int, ContextoId]) -> dict:
-    """Indicadores de cartera del área: IDs pendientes, kg pendientes y kg libres por asignar."""
+    """Indicadores de cartera del área: IDs pendientes, kg pendientes, kg libres por asignar y cuándo se entregan."""
     candidatos = [c for c in indice.values() if not c.cerrado and c.en_ruta(area.nombre)]
     saldos = {c.orden_id: c.saldo_area(area.nombre) for c in candidatos}
     con_saldo = [c for c in candidatos if saldos[c.orden_id] is None or saldos[c.orden_id] > TOLERANCIA]
     reservado = reservado_en_otros(area, [c.orden_id for c in con_saldo], indice)
     kg_objetivo = sum((c.kg_objetivo or CERO for c in con_saldo), CERO)
     kg_pendiente = sum((c.saldo_area(area.nombre) or CERO for c in con_saldo), CERO)
-    kg_libre = sum(
-        (max((c.saldo_area(area.nombre) or CERO) - reservado.get(c.orden_id, CERO), CERO) for c in con_saldo),
-        CERO,
-    )
+    libres = {
+        c.orden_id: max((c.saldo_area(area.nombre) or CERO) - reservado.get(c.orden_id, CERO), CERO) for c in con_saldo
+    }
+    # Sin peso por unidad no se conoce el saldo: cuenta mientras no esté en ningún cronograma.
+    sin_programar = [
+        c for c in con_saldo
+        if libres[c.orden_id] > TOLERANCIA or (saldos[c.orden_id] is None and not reservado.get(c.orden_id))
+    ]
     return {
         "ids_pendientes_area": len(con_saldo),
         "kg_objetivo_cartera": _q(kg_objetivo),
         "kg_pendientes_area": _q(kg_pendiente),
-        "kg_libres": _q(kg_libre),
+        "kg_libres": _q(sum(libres.values(), CERO)),
+        "entregas_sin_programar": sorted({
+            c.pedido["fecha_entrega"][:10] for c in sin_programar if c.pedido.get("fecha_entrega")
+        }),
     }
 
 
@@ -1478,11 +1485,20 @@ def tablero_integral(fecha: date, ahora: datetime | None = None, incluir_borrado
     todas = [l for t in areas for m in t["maquinas"] for l in m["lineas"]]
     resumen = _totales(todas)
     resumen["ids"] = len({l["orden_produccion"]["id"] for l in todas})
+    con_plan = {t["cronograma"]["area"]["id"]: t["resumen"] for t in areas}
+    cartera = []
+    for area in AreaProduccion.objects.order_by("nombre"):
+        datos = con_plan.get(area.id) or resumen_area(area, indice)
+        cartera.append({
+            "area": area.id, "kg_libres": datos["kg_libres"], "entregas_sin_programar": datos["entregas_sin_programar"],
+        })
     return {
         "semana": {"fecha_inicio": lunes.isoformat(), "fecha_fin": domingo.isoformat(),
                    "semana_iso": lunes.isocalendar()[1]},
         "resumen": resumen,
         "areas": areas,
+        # Lo que cada área tiene sin programar, también las que no tienen cronograma esa semana.
+        "cartera": cartera,
     }
 
 
@@ -1522,12 +1538,26 @@ def pendientes(area: AreaProduccion, plan: PlanProduccion | None = None, busqued
     return filas
 
 
+def velocidades_extrusion() -> dict[int, dict[str, str]]:
+    """Kg por hora de cada extrusora según el material. Con varios rangos de medidas vale el más lento."""
+    velocidades: dict[int, dict[str, str]] = {}
+    filas = (
+        CapacidadExtrusion.objects.filter(kg_h__gt=0)
+        .values_list("maquinaria__equipo_id", "material").annotate(kg_h=Min("kg_h"))
+    )
+    for equipo_id, material, kg_h in filas.order_by("material"):
+        velocidades.setdefault(equipo_id, {})[material] = _q(kg_h)
+    return velocidades
+
+
 def areas_con_maquinas() -> list[dict]:
+    """Áreas con sus máquinas. `kg_h` permite calcular su carga: solo las extrusoras lo tienen registrado."""
+    velocidades = velocidades_extrusion()
     return [
         {
             "id": area.id,
             "nombre": area.nombre,
-            "maquinas": [_equipo_json(e) for e in maquinas_del_area(area)],
+            "maquinas": [{**_equipo_json(e), "kg_h": velocidades.get(e.id, {})} for e in maquinas_del_area(area)],
         }
         for area in AreaProduccion.objects.order_by("nombre")
     ]

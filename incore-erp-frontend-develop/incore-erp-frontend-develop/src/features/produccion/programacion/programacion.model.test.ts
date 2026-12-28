@@ -14,11 +14,13 @@ import {
   semanaIso,
   semanasDelMes,
   tonoEstado,
+  type IdPorProgramar,
   type LineaBorrador,
 } from "./programacion.model";
-import type { CronogramaListado, IdPendiente, LineaTablero } from "./programacion.types";
+import type { CronogramaListado, LineaTablero } from "./programacion.types";
 
-const pendiente = (id: number, libre: string | null, saldo = "100"): IdPendiente => ({
+const pendiente = (id: number, libre: string | null): IdPorProgramar => ({
+  kg: libre === null ? null : Number(libre),
   orden_produccion: { id, numero: `OT-${id}`, estado: "aprobada_jefe" },
   pedido: { id: 1, numero: "PED-1", cliente: "Cliente", fecha_entrega: null },
   producto: { detalle_id: 1, nombre: "Bolsa", medida: "40×60", material: "BD", unidad: "kg" },
@@ -27,7 +29,7 @@ const pendiente = (id: number, libre: string | null, saldo = "100"): IdPendiente
   kg_objetivo: "100",
   sin_kg_objetivo: false,
   kg_hechos_area: "0",
-  kg_saldo_area: saldo,
+  kg_saldo_area: libre,
   kg_reservado_otros: "0",
   kg_libre: libre,
   en_cronograma: false,
@@ -68,11 +70,11 @@ describe("calendario", () => {
 });
 
 describe("borrador", () => {
-  it("asigna IDs con su kg libre y sin duplicar", () => {
-    let b: LineaBorrador[] = asignar([], [pendiente(1, "40"), pendiente(2, null, "75")], 9);
-    expect(b.map(l => [l.orden_produccion, l.equipo, l.cantidad])).toEqual([[1, 9, "40"], [2, 9, "75"]]);
+  it("asigna los kg sin programar y los suma si el ID ya está en el plan", () => {
+    let b: LineaBorrador[] = asignar([], [pendiente(1, "1200.5"), pendiente(2, null)], 9);
+    expect(b.map(l => [l.orden_produccion, l.equipo, l.cantidad])).toEqual([[1, 9, "1.200,5"], [2, 9, ""]]);
     b = asignar(b, [pendiente(1, "40"), pendiente(3, "10")], 8);
-    expect(b.map(l => l.orden_produccion)).toEqual([1, 2, 3]);
+    expect(b.map(l => [l.orden_produccion, l.equipo, l.cantidad])).toEqual([[1, 9, "1.240,5"], [2, 9, ""], [3, 8, "10"]]);
   });
 
   it("mueve dentro de la misma máquina y ordena posiciones por máquina al guardar", () => {
@@ -82,6 +84,7 @@ describe("borrador", () => {
     expect(movido.map(l => l.orden_produccion)).toEqual([3, 2, 1]);
     const guardar = lineasParaGuardar(movido, [{ id: 4, codigo: "EXT-01", nombre: "", estado: "" }, { id: 5, codigo: "EXT-02", nombre: "", estado: "" }]);
     expect(guardar.map(l => [l.orden_produccion, l.equipo, l.posicion])).toEqual([[2, 4, 1], [3, 5, 2], [1, 5, 3]]);
+    expect(lineasParaGuardar([{ ...b[0], cantidad: "1.200,5" }], [])[0].cantidad_programada).toBe("1200.50");
   });
 
   it("valida kg mayores que cero", () => {

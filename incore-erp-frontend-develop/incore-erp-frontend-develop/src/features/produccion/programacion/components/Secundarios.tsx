@@ -1,21 +1,25 @@
-/** Bloques secundarios de Programación: integral, consolidado, archivo y versión anterior. */
+/** Bloques secundarios de «Plan semanal»: todas las áreas, materiales, archivo y versiones. */
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
-import { ProgramaTrabajo } from "./ProgramaTrabajo";
 import { Rechazado } from "./Rechazado";
 import {
   addDays,
   consolidadoMateriales,
+  cronogramaDeSemana,
   etiquetaCronograma,
   fmt,
   fmtBs,
   fmtPct,
+  kgTexto,
   num,
   semanaIso,
+  tonoEstado,
 } from "../programacion.model";
+import { ESTADO_CORTO } from "../plan-semanal.model";
 import type {
   AreaConMaquinas,
+  Cronograma,
   CronogramaListado,
   LineaTablero,
   TableroIntegral,
@@ -24,73 +28,51 @@ import type {
 
 /* ------------------------------------------------------------------ */
 
-export function IntegralTabla({ integral, areas, onCargar, onAvance }: {
-  integral: TableroIntegral | undefined;
+export function TodasLasAreas({ areas, integral, lista, lunes, onAbrir }: {
   areas: AreaConMaquinas[];
-  onCargar: (areaId: number) => void;
-  onAvance?: (linea: LineaTablero) => void;
+  integral: TableroIntegral | undefined;
+  lista: CronogramaListado[];
+  lunes: string;
+  onAbrir: (areaId: number) => void;
 }) {
-  const [abiertas, setAbiertas] = useState<Set<number>>(new Set());
-  const toggle = (id: number) => setAbiertas(s => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id);
-    else n.add(id);
-    return n;
-  });
   return (
-    <section className="pid-card prg-card" aria-label="Cronograma integral">
-      <div className="prg-card-head"><h2>Cronograma integral · Área → máquina → ID</h2></div>
+    <section className="pid-card pse-programa" aria-label="Todas las áreas">
+      <div className="pse-card-head"><h2>Todas las áreas</h2></div>
       <div className="pid-scroll">
-        <table className="pid-table prg-table">
+        <table className="pse-tabla areas">
           <thead>
             <tr>
-              <th className="left">Área</th>
-              <th className="left">Cronograma / versión</th>
-              <th className="left">Estado</th>
-              <th>ID</th>
-              <th>Kg plan</th>
-              <th>Kg procesados</th>
-              <th>Kg saldo</th>
-              <th>Cumplimiento</th>
-              <th>Bs ID</th>
+              <th>Área</th>
+              <th>Cronograma</th>
+              <th>Estado</th>
+              <th className="n">ID</th>
+              <th className="n">Plan kg</th>
+              <th className="n">Hecho kg</th>
+              <th className="n">Saldo kg</th>
+              <th className="n">Cumplimiento</th>
+              <th className="n">Sin programar kg</th>
+              <th />
             </tr>
           </thead>
           <tbody>
-            {areas.map(area => {
-              const t = integral?.areas.find(a => a.cronograma.area?.id === area.id);
-              const abierta = abiertas.has(area.id);
+            {areas.map(a => {
+              const c = cronogramaDeSemana(lista, a.id, lunes);
+              const t = integral?.areas.find(x => x.cronograma.area?.id === a.id)?.totales;
               return (
-                <Fragment key={area.id}>
-                  <tr className="prg-group">
-                    <td className="left">
-                      <button type="button" className="pid-link" aria-expanded={abierta} disabled={!t} onClick={() => toggle(area.id)}>
-                        {t ? (abierta ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null} {area.nombre}
-                      </button>
-                    </td>
-                    <td className="left">
-                      {t ? (
-                        <span className="prg-row">
-                          {etiquetaCronograma(t.cronograma)}
-                          <button type="button" className="pid-btn mini" onClick={() => onCargar(area.id)}>Cargar</button>
-                        </span>
-                      ) : <span className="prg-chip none">Sin cronograma publicado</span>}
-                    </td>
-                    <td className="left">{t?.cronograma.estado_visual_label ?? "—"}</td>
-                    <td>{t?.totales.ids ?? 0}</td>
-                    <td>{fmt(t?.totales.kg_plan ?? 0)}</td>
-                    <td>{fmt(t?.totales.kg_procesados ?? 0)}</td>
-                    <td>{fmt(t?.totales.kg_saldo ?? 0)}</td>
-                    <td>{fmtPct(t?.totales.cumplimiento ?? null)}</td>
-                    <td>{fmtBs(t?.totales.monto_bs ?? 0)}</td>
-                  </tr>
-                  {t && abierta && (
-                    <tr>
-                      <td colSpan={9} className="pid-panel-cell">
-                        <ProgramaTrabajo maquinas={area.maquinas} grupos={t.maquinas} compacto onAvance={onAvance} />
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
+                <tr key={a.id}>
+                  <td className="id"><b>{a.nombre}</b></td>
+                  <td className="prod">{c ? etiquetaCronograma(c) : "—"}</td>
+                  <td className="entrega">
+                    <span className={`prg-chip ${c ? tonoEstado(c.estado_visual) : "none"}`}>{c ? ESTADO_CORTO[c.estado_visual] : "Sin plan"}</span>
+                  </td>
+                  <td className="n" data-t="ID">{t?.ids ?? 0}</td>
+                  <td className="n" data-t="Plan">{kgTexto(t?.kg_plan ?? 0)}</td>
+                  <td className="n" data-t="Hecho">{kgTexto(t?.kg_procesados ?? 0)}</td>
+                  <td className="n" data-t="Saldo">{kgTexto(t?.kg_saldo ?? 0)}</td>
+                  <td className="n" data-t="Cumplim.">{fmtPct(t?.cumplimiento)}</td>
+                  <td className="n" data-t="Sin progr.">{kgTexto(integral?.cartera.find(x => x.area === a.id)?.kg_libres ?? 0)}</td>
+                  <td className="n abrir"><button type="button" className="pid-btn" aria-label={`Abrir ${a.nombre}`} onClick={() => onAbrir(a.id)}>Abrir</button></td>
+                </tr>
               );
             })}
           </tbody>
@@ -119,8 +101,7 @@ export function ConsolidadoMateriales({ lineas, onAvance }: { lineas: LineaTable
     return n;
   });
   return (
-    <section className="pid-card prg-card" aria-label="Consolidado de materiales" style={{ marginBottom: 12 }}>
-      <div className="prg-card-head"><h2>Consolidado de materiales</h2></div>
+    <>
       <div className="pid-scroll">
         <table className="pid-table prg-table">
           <thead>
@@ -190,7 +171,7 @@ export function ConsolidadoMateriales({ lineas, onAvance }: { lineas: LineaTable
         </table>
       </div>
       <p className="prg-note">Material comercial · previsión del programa, no abastecimiento técnico.</p>
-    </section>
+    </>
   );
 }
 
@@ -216,8 +197,7 @@ export function ArchivoCronogramas({ lista, areas, semana, onCargar, onVer, onCo
     && (!q || [c.numero, c.fecha_inicio, c.fecha_fin, c.semana_iso, c.estado_visual_label].join(" ").toLowerCase().includes(q)));
   const iso = semanaIso(semana);
   return (
-    <section className="pid-card prg-card" aria-label="Archivo de cronogramas y versiones" style={{ marginBottom: 12 }}>
-      <div className="prg-card-head"><h2>Archivo de cronogramas y versiones</h2></div>
+    <>
       <div className="prg-row" style={{ marginBottom: 6 }}>
         <select className="pid-select" aria-label="Alcance" value={alcance} onChange={e => setAlcance(e.target.value as "semana" | "mes")}>
           <option value="semana">Semana seleccionada</option>
@@ -227,7 +207,7 @@ export function ArchivoCronogramas({ lista, areas, semana, onCargar, onVer, onCo
           <option value="">Todas las áreas</option>
           {areas.map(a => <option key={a.id} value={a.id}>{a.nombre}</option>)}
         </select>
-        <input className="pid-input" style={{ flex: 1 }} type="search" placeholder="Buscar cronograma, semana o fecha" aria-label="Buscar cronograma" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
+        <input className="pid-input" style={{ flex: 1, textAlign: "left" }} type="search" placeholder="Buscar cronograma, semana o fecha" aria-label="Buscar cronograma" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
       </div>
       <p className="prg-note" style={{ margin: "0 0 6px" }}>
         {alcance === "semana" ? `Semana seleccionada · Semana ${iso.semana} · ${iso.anio}` : "Cronogramas del mes visible"}
@@ -263,7 +243,7 @@ export function ArchivoCronogramas({ lista, areas, semana, onCargar, onVer, onCo
                 <td className="left">{c.estado_visual_label}{c.motivo_ultimo_cambio ? <small style={{ display: "block", color: "var(--pid-muted-2)" }}>{c.motivo_ultimo_cambio}</small> : null}</td>
                 <td>
                   <span className="prg-row" style={{ justifyContent: "flex-end" }}>
-                    <button type="button" className="pid-btn mini" onClick={() => onCargar(c)}>Cargar</button>
+                    <button type="button" className="pid-btn mini" onClick={() => onCargar(c)}>Abrir</button>
                     <button type="button" className="pid-btn mini" aria-label={`Ver cronograma N° ${c.numero}`} onClick={() => onVer(c)}>Ver cronograma</button>
                     {c.estado !== "borrador" && (
                       <>
@@ -278,51 +258,52 @@ export function ArchivoCronogramas({ lista, areas, semana, onCargar, onVer, onCo
           </tbody>
         </table>
       </div>
-    </section>
+    </>
   );
 }
 
 /* ------------------------------------------------------------------ */
 
-export function VersionAnterior({ version, onVolver }: { version: VersionCronograma; onVolver: () => void }) {
-  const total = version.lineas.reduce((s, l) => s + num(l.cantidad_programada), 0);
+export function VersionesCronograma({ cronograma, versiones, cargando, onVer }: {
+  cronograma: Cronograma;
+  versiones: VersionCronograma[];
+  cargando: boolean;
+  onVer: (version: number | null) => void;
+}) {
   return (
-    <section className="pid-card prg-card" aria-label={`Versión V${version.version}`}>
-      <div className="prg-card-head">
-        <h2>Versión V{version.version} · sustituida</h2>
-        <button type="button" className="pid-btn mini" onClick={onVolver}>Volver a la versión vigente</button>
-      </div>
-      <div className="pid-banner">
-        Reprogramada el {new Date(version.fecha).toLocaleString("es-BO")}{version.usuario ? ` por ${version.usuario}` : ""}. Motivo: {version.motivo}
-      </div>
-      <div className="pid-scroll">
-        <table className="pid-table prg-table">
-          <thead>
-            <tr>
-              <th className="left">#</th>
-              <th className="left">ID</th>
-              <th className="left">Máquina</th>
-              <th className="left">Día</th>
-              <th>Plan kg</th>
+    <div className="pid-scroll">
+      <table className="pid-table prg-table">
+        <thead>
+          <tr>
+            <th className="left">Versión</th>
+            <th className="left">Cambiada el</th>
+            <th className="left">Por</th>
+            <th className="left">Motivo del cambio</th>
+            <th>ID</th>
+            <th>Plan kg</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="pid-row">
+            <td className="left"><b>V{cronograma.version}</b></td>
+            <td className="left" colSpan={5}>{cronograma.estado_visual_label}, la que vale</td>
+            <td><button type="button" className="pid-btn mini" aria-label={`Ver V${cronograma.version}`} onClick={() => onVer(null)}>Ver</button></td>
+          </tr>
+          {cargando && <tr><td colSpan={7} className="pid-empty">Cargando…</td></tr>}
+          {versiones.map(v => (
+            <tr key={v.version} className="pid-row">
+              <td className="left"><b>V{v.version}</b></td>
+              <td className="left">{new Date(v.fecha).toLocaleString("es-BO", { timeZone: "America/La_Paz" })}</td>
+              <td className="left">{v.usuario ?? "—"}</td>
+              <td className="left">{v.motivo || "—"}</td>
+              <td>{v.lineas.length}</td>
+              <td>{kgTexto(v.lineas.reduce((t, l) => t + num(l.cantidad_programada), 0))}</td>
+              <td><button type="button" className="pid-btn mini" aria-label={`Ver V${v.version}`} onClick={() => onVer(v.version)}>Ver</button></td>
             </tr>
-          </thead>
-          <tbody>
-            {version.lineas.map(l => (
-              <tr key={`${l.orden_produccion}-${l.posicion}`} className="pid-row">
-                <td className="left">{l.posicion}</td>
-                <td className="left"><b>{l.numero}</b></td>
-                <td className="left">{l.equipo_codigo ?? "—"}</td>
-                <td className="left">{l.fecha_programada ?? "Semana"}</td>
-                <td>{fmt(l.cantidad_programada)}</td>
-              </tr>
-            ))}
-            <tr className="prg-total">
-              <td className="left" colSpan={4}>TOTAL · {version.lineas.length} ID</td>
-              <td>{fmt(total)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

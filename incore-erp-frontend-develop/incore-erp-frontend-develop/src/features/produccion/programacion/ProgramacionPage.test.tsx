@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AreasResponse, ColaTrabajo, CronogramaListado, DocumentoCronograma, EvaluacionCronograma, IdPendiente, Tablero } from "./programacion.types";
@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
 vi.mock("./programacion.api", () => ({ programacionApi: api }));
 
 import ProgramacionPage from "./ProgramacionPage";
-import { lunesDe, toIso } from "./programacion.model";
+import { addDays, fechaCorta, lunesDe, toIso } from "./programacion.model";
 
 const HOY = toIso(new Date());
 const LUNES = lunesDe(HOY);
@@ -93,9 +93,18 @@ const trabajo = {
   arrastre: false, posicion: 1, puede_retirar: true, creado_por: "jefe", creado_en: HOY, liberado_en: null, motivo_liberacion: "",
 };
 
+const Ruta = () => { const l = useLocation(); return <i data-testid="ruta">{l.pathname + l.search}</i>; };
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter><ProgramacionPage /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><MemoryRouter><ProgramacionPage /><Ruta /></MemoryRouter></QueryClientProvider>);
+}
+
+const plan = () => screen.findByRole("region", { name: "Plan elegido" });
+/** La cola de cada cronograma se abre desde el archivo. */
+async function abrirCola(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Archivo de cronogramas" }));
+  await user.click(await screen.findByRole("button", { name: "Ver cola N° 100" }));
+  return screen.findByRole("document", { name: "Cola de trabajo" });
 }
 
 describe("ProgramacionPage", () => {
@@ -105,15 +114,123 @@ describe("ProgramacionPage", () => {
     api.listar.mockResolvedValue([]);
     api.pendientes.mockResolvedValue([pendiente(1, "OT-1", "120"), pendiente(2, "OT-2", "80")]);
     api.historial.mockResolvedValue([]);
-    api.integral.mockResolvedValue({ semana: { fecha_inicio: LUNES, fecha_fin: LUNES, semana_iso: 52 }, resumen: tablero(cronograma("publicado", "vigente")).totales, areas: [] });
+    api.integral.mockResolvedValue({ semana: { fecha_inicio: LUNES, fecha_fin: LUNES, semana_iso: 52 }, resumen: tablero(cronograma("publicado", "vigente")).totales, areas: [], cartera: [] });
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
-  it("ordena las pestañas según el proceso y abre Extrusión", async () => {
+  it("ordena las áreas según el proceso y abre Extrusión en la semana actual", async () => {
     renderPage();
-    const tabs = await screen.findAllByRole("button", { name: /Integral|Extrusión|Flexografía|Confección/ });
-    expect(tabs.slice(0, 4).map(t => t.textContent?.trim())).toEqual(["Integral", "Extrusión", "Flexografía", "Confección"]);
-    expect(await screen.findByText("Sin cronograma registrado")).toBeInTheDocument();
+    const areas = await screen.findByRole("navigation", { name: "Área" });
+    expect(within(areas).getAllByRole("button").map(t => t.textContent)).toEqual(["Extrusión", "Flexografía", "Confección", "Todas"]);
+    expect(within(areas).getByRole("button", { name: "Extrusión" })).toHaveAttribute("aria-pressed", "true");
+    expect(await plan()).toHaveTextContent("Sin plan");
+    expect(await plan()).toHaveTextContent(`${fechaCorta(LUNES)} al ${fechaCorta(addDays(LUNES, 6))} · corte ${fechaCorta(addDays(LUNES, 7))}, 07:00`);
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeDisabled();
+  });
+
+  it("el calendario muestra el estado de cada semana y las entregas sin programar", async () => {
+    const user = userEvent.setup();
+    api.listar.mockResolvedValue([cronograma("borrador", "borrador")]);
+    api.tablero.mockResolvedValue(tablero(cronograma("borrador", "borrador")));
+    api.pendientes.mockResolvedValue([
+      { ...pendiente(1, "OT-1", "120"), pedido: { id: 1, numero: "PED-1", cliente: "C", fecha_entrega: `${HOY}T12:00:00+00:00` } }, pendiente(7, "OT-7", "60"),
+    ]);
+    renderPage();
+    const calendario = await screen.findByRole("region", { name: "Calendario" });
+    expect(await within(calendario).findByText("N° 100 · Borrador")).toBeInTheDocument();
+    expect(await within(calendario).findByRole("img", { name: "Entrega sin programar" })).toBeInTheDocument();
+    // Los 60 kg que le faltan a OT-7 ya están en el borrador: no es pendiente.
+    expect(await screen.findByRole("heading", { name: "ID pendientes (1)" })).toBeInTheDocument();
+    // Mirar otro mes no cambia la semana elegida ni su cronograma.
+    await user.click(within(calendario).getByRole("button", { name: "Mes siguiente" }));
+    await user.click(within(calendario).getByRole("button", { name: "Mes siguiente" }));
+    expect(await plan()).toHaveTextContent("Cronograma N° 100 · V0");
+  });
+
+  it("calcula la carga de la extrusora y resuelve el aviso con un clic", async () => {
+    const user = userEvent.setup();
+    const datos = areas();
+    datos.areas[1].maquinas = maquinas.map(m => ({ ...m, kg_h: { PEBD: "10.00" } }));
+    api.areas.mockResolvedValue(datos);
+    api.pendientes.mockResolvedValue([pendiente(1, "OT-1", "1440"), pendiente(2, "OT-2", "480")]);
+    renderPage();
+    await user.click(await screen.findByLabelText("Marcar OT-1"));
+    await user.click(screen.getByLabelText("Marcar OT-2"));
+    await user.click(screen.getByRole("button", { name: "Asignar" }));
+    const ext1 = screen.getByRole("rowgroup", { name: "EXT-01" });
+    expect(ext1).toHaveTextContent("8,0 de 7 días");
+    expect(ext1).toHaveTextContent("Excede 240 kg");
+    expect(await plan()).toHaveTextContent("1 punto por revisar");
+    // Solo avisa: se puede publicar igual.
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Pasar OT-2 a EXT-02" }));
+    expect(ext1).toHaveTextContent("6,0 de 7 días");
+    expect(screen.getByLabelText("Máquina de OT-2")).toHaveValue("12");
+    expect(await plan()).toHaveTextContent("Nada por revisar.");
+  });
+
+  it("no deja publicar más kg que el saldo y ofrece corregirlo", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByLabelText("Marcar OT-1"));
+    await user.click(screen.getByRole("button", { name: "Asignar" }));
+    await user.clear(screen.getByLabelText("Kg de OT-1"));
+    await user.type(screen.getByLabelText("Kg de OT-1"), "1.200");
+    expect(await plan()).toHaveTextContent("OT-1 · 1.200 kg supera su saldo de 120 kg");
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Usar 120 kg" }));
+    expect(screen.getByLabelText("Kg de OT-1")).toHaveValue("120");
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeEnabled();
+  });
+
+  it("«Todas» resume cada área y abre la que se elija", async () => {
+    const user = userEvent.setup();
+    const c = cronograma("publicado", "vigente");
+    api.listar.mockResolvedValue([c]);
+    api.tablero.mockResolvedValue(tablero(c));
+    api.integral.mockResolvedValue({
+      semana: { fecha_inicio: LUNES, fecha_fin: LUNES, semana_iso: 52 }, resumen: tablero(c).totales, areas: [tablero(c)],
+      cartera: [{ area: 1, kg_libres: "160.00", entregas_sin_programar: [HOY] }, { area: 2, kg_libres: "50.00", entregas_sin_programar: [] }],
+    });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Todas" }));
+    const tabla = await screen.findByRole("region", { name: "Todas las áreas" });
+    const fila = (area: string) => within(tabla).getByText(area).closest("tr")!;
+    await waitFor(() => expect(fila("Extrusión")).toHaveTextContent("N° 100 · V0Publicado1100406040,0%160"));
+    expect(fila("Flexografía")).toHaveTextContent("—Sin plan0000—50");
+    expect(await plan()).toHaveTextContent("1 de 3 áreas publicadas");
+    expect(await plan()).toHaveTextContent("Sin programar kg210");
+    expect(screen.getByRole("img", { name: "Entrega sin programar" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Abrir Extrusión" }));
+    expect(await screen.findByRole("region", { name: "Programa por máquina" })).toBeInTheDocument();
+  });
+
+  it("con el plan publicado lleva a Trabajos del día de su área", async () => {
+    const user = userEvent.setup();
+    const c = cronograma("publicado", "vigente");
+    api.listar.mockResolvedValue([c]);
+    api.tablero.mockResolvedValue(tablero(c));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Trabajos del día" }));
+    expect(screen.getByTestId("ruta")).toHaveTextContent("/produccion/cola?area=1");
+  });
+
+  it("muestra las versiones y abre la que se elija", async () => {
+    const user = userEvent.setup();
+    const c = { ...cronograma("publicado", "vigente"), version: 1, motivo_ultimo_cambio: "Falla en EXT-01" };
+    api.listar.mockResolvedValue([c]);
+    api.tablero.mockResolvedValue(tablero(c));
+    api.historial.mockResolvedValue([{
+      version: 0, motivo: "Falla en EXT-01", usuario: "Jefe", fecha: `${HOY}T15:00:00+00:00`, fecha_inicio: LUNES, fecha_fin: null,
+      lineas: [{ orden_produccion: 7, numero: "OT-7", equipo: 11, equipo_codigo: "EXT-01", cantidad_programada: "90.00", fecha_programada: null, posicion: 1 }],
+    }]);
+    api.documento.mockResolvedValue(documentoDe(c));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Versiones" }));
+    const versiones = await screen.findByRole("document", { name: "Versiones del cronograma N° 100" });
+    expect((await within(versiones).findByText("V0")).closest("tr")).toHaveTextContent("JefeFalla en EXT-01190");
+    await user.click(within(versiones).getByRole("button", { name: "Ver V0" }));
+    await waitFor(() => expect(api.documento).toHaveBeenCalledWith(50, 0));
   });
 
   it("al reprogramar, un ID terminado se conserva sin poder cambiarlo", async () => {
@@ -127,8 +244,8 @@ describe("ProgramacionPage", () => {
     const boton = await screen.findByRole("button", { name: "Reprogramar" });
     await waitFor(() => expect(boton).toBeEnabled());
     await user.click(boton);
-    expect(screen.getByLabelText("Kg plan del ID OT-7")).toBeDisabled();
-    expect(screen.getByLabelText("Máquina del ID OT-7")).toBeDisabled();
+    expect(screen.getByLabelText("Kg de OT-7")).toBeDisabled();
+    expect(screen.getByLabelText("Máquina de OT-7")).toBeDisabled();
     expect(screen.getByLabelText("Quitar OT-7")).toBeEnabled();
     expect(screen.getByText(/Área terminada/)).toBeInTheDocument();
   });
@@ -138,18 +255,19 @@ describe("ProgramacionPage", () => {
     api.crear.mockResolvedValue(tablero({ ...cronograma("borrador", "borrador"), id: 77 }));
     api.publicar.mockResolvedValue(tablero({ ...cronograma("publicado", "vigente"), id: 77 }));
     renderPage();
-    await user.click(await screen.findByLabelText("Seleccionar OT-1"));
-    await user.click(screen.getByLabelText("Seleccionar OT-2"));
-    await user.click(screen.getByRole("button", { name: "Asignar selección a EXT-02" }));
-    await user.clear(screen.getByLabelText("Kg plan del ID OT-1"));
-    await user.type(screen.getByLabelText("Kg plan del ID OT-1"), "100");
+    await user.click(await screen.findByLabelText("Marcar OT-1"));
+    await user.click(screen.getByLabelText("Marcar OT-2"));
+    await user.selectOptions(screen.getByLabelText("Máquina para los ID marcados"), "12");
+    await user.click(screen.getByRole("button", { name: "Asignar" }));
+    await user.clear(screen.getByLabelText("Kg de OT-1"));
+    await user.type(screen.getByLabelText("Kg de OT-1"), "100");
     await user.click(screen.getByRole("button", { name: /^Publicar$/ }));
     await waitFor(() => expect(api.publicar).toHaveBeenCalledWith(77));
     expect(api.crear).toHaveBeenCalledWith({
       area_produccion: 1, fecha_inicio: LUNES,
       lineas: [
-        { orden_produccion: 1, equipo: 12, cantidad_programada: "100", fecha_programada: null, posicion: 1 },
-        { orden_produccion: 2, equipo: 12, cantidad_programada: "80", fecha_programada: null, posicion: 2 },
+        { orden_produccion: 1, equipo: 12, cantidad_programada: "100.00", fecha_programada: null, posicion: 1 },
+        { orden_produccion: 2, equipo: 12, cantidad_programada: "80.00", fecha_programada: null, posicion: 2 },
       ],
     });
     expect(await screen.findByText(/publicado\./)).toBeInTheDocument();
@@ -167,15 +285,15 @@ describe("ProgramacionPage", () => {
     ]);
     renderPage();
     const aviso = await screen.findByRole("note");
-    expect(aviso).toHaveTextContent("Ya estaba en tu cronograma anterior: 2 ID sin terminar · 90,0 kg");
-    expect(screen.getByText(/Ya estaba en el N° 99 · faltan 40,0 kg/)).toBeInTheDocument();
-    expect(screen.getByText(/Ya estaba en el N° 99 · sin empezar, 50,0 kg/)).toBeInTheDocument();
-    await user.click(within(aviso).getByRole("button", { name: "Añadir saldos al programa" }));
-    expect(screen.getByLabelText("Kg plan del ID OT-1")).toHaveValue("40");
-    expect(screen.getByLabelText("Máquina del ID OT-1")).toHaveValue("12");
-    // Su máquina ya no está en el área: va a la máquina destino.
-    expect(screen.getByLabelText("Máquina del ID OT-2")).toHaveValue("11");
-    expect(screen.queryByLabelText("Kg plan del ID OT-3")).not.toBeInTheDocument();
+    expect(aviso).toHaveTextContent("2 saldos de la semana 51 · 90 kg");
+    expect(screen.getByText(/Saldo sem\. 51 · EXT-02 · 40 kg/)).toBeInTheDocument();
+    expect(screen.getByText(/Saldo sem\. 51 · sin máquina · 50 kg/)).toBeInTheDocument();
+    await user.click(within(aviso).getByRole("button", { name: "Añadir a su máquina" }));
+    expect(screen.getByLabelText("Kg de OT-1")).toHaveValue("40");
+    expect(screen.getByLabelText("Máquina de OT-1")).toHaveValue("12");
+    // Su máquina ya no está en el área: va a la que tiene menos carga.
+    expect(screen.getByLabelText("Máquina de OT-2")).toHaveValue("11");
+    expect(screen.queryByLabelText("Kg de OT-3")).not.toBeInTheDocument();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
@@ -183,7 +301,8 @@ describe("ProgramacionPage", () => {
     const user = userEvent.setup();
     api.crear.mockRejectedValue({ details: { detail: "Línea 1: excede el saldo libre del ID OT-1." } });
     renderPage();
-    await user.click(await screen.findByLabelText("Añadir OT-1"));
+    await user.click(await screen.findByLabelText("Marcar OT-1"));
+    await user.click(screen.getByRole("button", { name: "Asignar" }));
     await user.click(screen.getByRole("button", { name: "Guardar borrador" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("excede el saldo libre");
   });
@@ -193,13 +312,14 @@ describe("ProgramacionPage", () => {
     const vigente = cronograma("publicado", "vigente");
     api.listar.mockResolvedValue([vigente]);
     api.tablero.mockResolvedValue(tablero(vigente));
+    api.pendientes.mockResolvedValue([pendiente(7, "OT-7", "60")]);
     api.reprogramar.mockResolvedValue(tablero({ ...vigente, version: 1 }));
     renderPage();
     await user.click(await screen.findByRole("button", { name: /^Reprogramar$/ }));
-    await user.click(screen.getByRole("button", { name: "Guardar nueva versión" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("motivo");
-    await user.type(screen.getByPlaceholderText("Motivo del cambio"), "Falla en EXT-01");
-    await user.click(screen.getByRole("button", { name: "Guardar nueva versión" }));
+    const guardar = screen.getByRole("button", { name: "Guardar V1" });
+    expect(guardar).toBeDisabled();
+    await user.type(screen.getByLabelText("Motivo del cambio"), "Falla en EXT-01");
+    await user.click(guardar);
     await waitFor(() => expect(api.reprogramar).toHaveBeenCalledWith(50, expect.objectContaining({ motivo: "Falla en EXT-01" })));
   });
 
@@ -210,7 +330,7 @@ describe("ProgramacionPage", () => {
     api.tablero.mockResolvedValue(tablero(vigente));
     renderPage();
     expect(await screen.findByText(/Modo consulta/)).toBeInTheDocument();
-    await screen.findByText("OT-7", { selector: "b" });
+    await screen.findByRole("button", { name: "Avance productivo de OT-7" });
     expect(screen.queryByRole("button", { name: /^Reprogramar$/ })).not.toBeInTheDocument();
     const pendientes = screen.getByRole("region", { name: "ID pendientes" });
     expect(within(pendientes).queryAllByRole("checkbox")).toHaveLength(0);
@@ -256,8 +376,7 @@ describe("ProgramacionPage", () => {
     api.cola.mockResolvedValue(colaDe(vigente));
     api.habilitar.mockResolvedValue({ ...colaDe(vigente, { trabajos: [trabajo] }), mensaje: "Jornada habilitada: 1 trabajo(s) en COLA-00001." });
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Cola de trabajo" }));
-    const cola = await screen.findByRole("document", { name: "Cola de trabajo" });
+    const cola = await abrirCola(user);
     const kg = await within(cola).findByLabelText("Kg a habilitar de OT-7");
     await user.type(kg, "70");
     await user.click(within(cola).getByRole("button", { name: "Habilitar jornada" }));
@@ -278,8 +397,7 @@ describe("ProgramacionPage", () => {
     api.cola.mockResolvedValue(colaDe(vigente, { trabajos: [trabajo] }));
     api.retirarHabilitacion.mockResolvedValue({ ...colaDe(vigente), mensaje: "Saldo de COLA-00001 retirado. Lo hecho se conserva." });
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Cola de trabajo" }));
-    const cola = await screen.findByRole("document", { name: "Cola de trabajo" });
+    const cola = await abrirCola(user);
     await user.click(await within(cola).findByRole("button", { name: "Retirar saldo" }));
     await user.click(within(cola).getByRole("button", { name: "Confirmar" }));
     expect(await within(cola).findByRole("alert")).toHaveTextContent("motivo");
@@ -296,8 +414,7 @@ describe("ProgramacionPage", () => {
     api.tablero.mockResolvedValue(tablero(vigente));
     api.cola.mockResolvedValue(colaDe(vigente, { trabajos: [trabajo] }));
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Cola de trabajo" }));
-    const cola = await screen.findByRole("document", { name: "Cola de trabajo" });
+    const cola = await abrirCola(user);
     expect(await within(cola).findByText(/solo el Jefe de Producción habilita/)).toBeInTheDocument();
     expect(within(cola).queryByLabelText("Kg a habilitar de OT-7")).not.toBeInTheDocument();
     expect(within(cola).queryByRole("button", { name: "Retirar saldo" })).not.toBeInTheDocument();
@@ -330,7 +447,7 @@ describe("ProgramacionPage", () => {
 
   it("arrastrar un ID pendiente a una máquina lo añade al programa", async () => {
     renderPage();
-    const fila = (await screen.findByLabelText("Seleccionar OT-2")).closest("tr")!;
+    const fila = (await screen.findByLabelText("Marcar OT-2")).closest("tr")!;
     const datos: Record<string, string> = {};
     const dataTransfer = {
       setData: (k: string, v: string) => { datos[k] = v; },
@@ -339,10 +456,10 @@ describe("ProgramacionPage", () => {
     };
     fireEvent.dragStart(fila, { dataTransfer });
     expect(datos["text/plain"]).toBe("ids:2");
-    const destino = screen.getByText("EXT-02", { selector: "button" }).closest("tr")!;
+    const destino = screen.getByRole("rowgroup", { name: "EXT-02" });
     fireEvent.dragOver(destino, { dataTransfer });
     fireEvent.drop(destino, { dataTransfer });
-    expect(await screen.findByLabelText("Kg plan del ID OT-2")).toHaveValue("80");
-    expect(screen.getByLabelText("Máquina del ID OT-2")).toHaveValue("12");
+    expect(await screen.findByLabelText("Kg de OT-2")).toHaveValue("80");
+    expect(screen.getByLabelText("Máquina de OT-2")).toHaveValue("12");
   });
 });

@@ -9,57 +9,53 @@ interface CalendarioSemanasProps {
   semanas: SemanaCalendario[];
   hoy: string;
   seleccion: string;
+  /** Días con entregas que todavía no están en ningún cronograma. */
+  entregas: Set<string>;
   onMes: (delta: -1 | 1) => void;
   onSelect: (lunes: string) => void;
   celda: (semana: SemanaCalendario) => ReactNode;
 }
 
-export function CalendarioSemanas({ anio, mes, semanas, hoy, seleccion, onMes, onSelect, celda }: CalendarioSemanasProps) {
+export function CalendarioSemanas({ anio, mes, semanas, hoy, seleccion, entregas, onMes, onSelect, celda }: CalendarioSemanasProps) {
   return (
-    <section className="prg-cal" aria-label="Calendario de cronogramas">
-      <div className="prg-cal-head">
-        <button type="button" className="prg-cal-nav" aria-label="Mes anterior" onClick={() => onMes(-1)}><ChevronLeft /></button>
-        <h3>{tituloMes(anio, mes)}</h3>
-        <button type="button" className="prg-cal-nav" aria-label="Mes siguiente" onClick={() => onMes(1)}><ChevronRight /></button>
+    <section className="pid-card pse-cal" aria-label="Calendario">
+      <div className="pse-cal-head">
+        <button type="button" className="pse-ico" aria-label="Mes anterior" onClick={() => onMes(-1)}><ChevronLeft /></button>
+        <h2>{tituloMes(anio, mes)}</h2>
+        <button type="button" className="pse-ico" aria-label="Mes siguiente" onClick={() => onMes(1)}><ChevronRight /></button>
       </div>
       <table>
         <thead>
           <tr>
-            <th>SEM.</th>
-            {DIAS_CORTOS.map(d => <th key={d}>{d}</th>)}
-            <th>CRONOGRAMA</th>
+            <th className="sem">Sem.</th>
+            {DIAS_CORTOS.map(d => <th key={d} abbr={d}>{d.charAt(0)}</th>)}
+            <th className="plan">Plan</th>
           </tr>
         </thead>
         <tbody>
-          {semanas.map(s => {
-            const actual = hoy >= s.lunes && hoy <= s.domingo;
-            const sel = s.lunes === seleccion;
-            return (
-              <tr
-                key={s.lunes}
-                className={`prg-week${actual ? " now" : ""}${sel ? " sel" : ""}`}
-                onClick={() => onSelect(s.lunes)}
-                aria-selected={sel}
-                aria-label={`Semana ${s.semana}, del ${s.lunes} al ${s.domingo}`}
-              >
-                <td>
-                  <div className="prg-weeknum">{s.semana}{actual && <small>Actual</small>}</div>
+          {semanas.map(s => (
+            <tr key={s.lunes} className={s.lunes === seleccion ? "sel" : undefined} onClick={() => onSelect(s.lunes)}>
+              <td>
+                <button type="button" aria-pressed={s.lunes === seleccion} aria-label={`Semana ${s.semana}, del ${s.lunes} al ${s.domingo}`}>
+                  {s.semana}
+                </button>
+              </td>
+              {s.dias.map(d => (
+                <td key={d.iso}>
+                  <span className={`pse-dia${d.delMes ? "" : " fuera"}${d.iso === hoy ? " hoy" : ""}`}>
+                    {d.dia}
+                    {entregas.has(d.iso) && <i role="img" aria-label="Entrega sin programar" title="Entrega sin programar" />}
+                  </span>
                 </td>
-                {s.dias.map(d => (
-                  <td key={d.iso} className={`prg-day${d.delMes ? "" : " out"}${d.iso === hoy ? " today" : ""}`}>{d.dia}</td>
-                ))}
-                <td>{celda(s)}</td>
-              </tr>
-            );
-          })}
+              ))}
+              <td className="plan">{celda(s)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
-      <div className="prg-legend">
-        <span><i className="pub" />Publicado</span>
-        <span><i className="draft" />Borrador</span>
-        <span><i className="closed" />Cerrado</span>
-        <span><i className="now" />Semana actual</span>
-        <span><i className="sel" />Selección</span>
+      <div className="pse-leyenda" aria-hidden="true">
+        <span><i className="hoy" />Hoy</span>
+        <span><i className="entrega" />Entrega sin programar</span>
       </div>
     </section>
   );
