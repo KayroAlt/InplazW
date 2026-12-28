@@ -120,6 +120,7 @@ class WipViewSet(viewsets.ViewSet):
                 request.user, datos["operacion"], datos["kg"], datos["calidad_por"], datos["observaciones"],
                 destino=datos["destino"], area_origen=datos["area_origen"], sin_procesar=datos["sin_procesar"],
                 motivo=datos["motivo"], kg_merma=datos["kg_merma"], bultos=datos["bultos"],
+                bobinas=datos["bobinas"],
             ),
             lambda e: f"{e.numero}: {cantidad_texto(e.kg)} kg en tránsito a {svc.nombre_destino(e)}.",
             status.HTTP_201_CREATED,
@@ -141,7 +142,7 @@ class WipViewSet(viewsets.ViewSet):
     def recibir(self, request, pk=None):
         datos = _validar(RecibirWipInputSerializer, request)
         return self._ejecutar(
-            lambda: svc.recibir(request.user, int(pk), datos["kg"], datos["motivo"]),
+            lambda: svc.recibir(request.user, int(pk), datos["kg"], datos["motivo"], datos["bobinas"]),
             lambda e: f"{e.numero}: {cantidad_texto(e.kg_recibidos)} kg recibidos en {svc.nombre_destino(e)}.",
         )
 

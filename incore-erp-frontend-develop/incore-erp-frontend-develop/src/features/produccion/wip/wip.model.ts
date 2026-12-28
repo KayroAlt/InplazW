@@ -1,7 +1,7 @@
 /** Lógica de la pantalla WIP: textos de un traspaso y fechas de La Paz. */
 import { addDays, normalizar } from "../programacion/programacion.model";
 import { kilos } from "../materiales/materiales.model";
-import type { Entrega, LineaKardex } from "./wip.types";
+import type { Bobina, BobinaEntregada, Entrega, LineaKardex } from "./wip.types";
 
 export type Vista = "pasar" | "area" | "comprobantes" | "comprobante" | "recorrido";
 
@@ -24,6 +24,28 @@ export function textoBultos(e: Pick<Entrega, "bultos" | "origen">): string {
   if (e.bultos === null) return "";
   const unidad = unidadBultos(e.origen);
   return `${e.bultos} ${e.bultos === 1 ? unidad.slice(0, -1) : unidad}`;
+}
+
+export const unaBobina = (origen: string) => (unidadBultos(origen) === "paquetes" ? "Paquete" : "Bobina");
+
+export const sumaBobinas = (bobinas: Bobina[]) => Math.round(bobinas.reduce((s, b) => s + Number(b.kg) * 100, 0)) / 100;
+
+/** «Bobina 1» o «Bobinas 1, 2 y 4»; vacío si no hay. */
+export function textoBobinas(bobinas: Bobina[] | undefined, origen: string): string {
+  if (!bobinas?.length) return "";
+  const numeros = bobinas.map(b => b.numero);
+  const nombre = unaBobina(origen);
+  return numeros.length === 1 ? `${nombre} ${numeros[0]}` : `${nombre}s ${numeros.slice(0, -1).join(", ")} y ${numeros.at(-1)}`;
+}
+
+/** Las que pasaron, con su peso si caben, y las que faltaron al recibir. */
+export function detalleBobinas(bobinas: BobinaEntregada[] | undefined, origen: string): string {
+  if (!bobinas?.length) return "";
+  const nombre = unaBobina(origen);
+  const todas = bobinas.length > 12 ? textoBobinas(bobinas, origen)
+    : `${nombre}${bobinas.length > 1 ? "s" : ""} ${bobinas.map(b => `${b.numero} (${kilos(b.kg)} kg)`).join(", ")}`;
+  const faltan = bobinas.filter(b => !b.llego);
+  return faltan.length ? `${todas}. No ${faltan.length > 1 ? "llegaron" : "llegó"}: ${faltan.map(b => b.numero).join(", ")}` : todas;
 }
 
 export const mismaArea = (a: string, b: string) => normalizar(a) === normalizar(b);

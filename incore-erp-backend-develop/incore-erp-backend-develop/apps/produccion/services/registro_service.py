@@ -28,6 +28,7 @@ from apps.produccion.models import (
     RegistroPieza,
 )
 from apps.produccion.serializers import InsumoFlexografiaSerializer
+from apps.produccion.services import bobinas_service as ubicacion
 from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import ejecucion_produccion_service as acciones
 from apps.produccion.services import programacion_service as prog
@@ -187,20 +188,34 @@ def camaras_de_la_ot(orden) -> list[InsumoFlexografia]:
 
 
 def _bobinas_disponibles(operacion) -> list[dict]:
-    """Bobinas que pesó la etapa anterior, para no volver a escribir su número y su peso."""
+    """
+    Bobinas que llegaron a la etapa, para no volver a escribir su número y su peso.
+
+    De un lugar que entregó por kilos no se sabe cuáles salieron: se ofrecen todas las suyas.
+    """
     anterior = wip._anterior(operacion)
     if anterior is None:
         return []
-    usadas = set(
-        operacion.piezas.filter(anulada_en__isnull=True).exclude(bobina_entrada="").values_list("bobina_entrada", flat=True)
-    )
-    for entradas in (operacion.bobinas_confeccionadas, operacion.cortes):
-        usadas |= set(entradas.filter(anulada_en__isnull=True).values_list("bobina", flat=True))
+    lugares = ubicacion.ubicar([operacion.orden_ruta.orden_produccion_id])
+    ctx = prog.indice_cartera().get(operacion.orden_ruta.orden_produccion_id)
+    saldo = wip.saldo_etapa(anterior, wip._anterior(anterior) is None, ctx.ratio_kg if ctx else None)
+    kg_en = {(anterior.id, None, False): saldo.por_entregar}
+    for etapa, sin_procesar in ((anterior, False), (operacion, True)):
+        for paso in wip.pasos_de(etapa):
+            if paso.sin_procesar == sin_procesar:
+                kg_en[(etapa.id, paso.area.id, sin_procesar)] = paso.kg
+    bobinas = list(lugares.get((operacion.id, None, True), []))
+    for lugar, piezas in lugares.items():
+        # Lo que está de paso y va hacia esta etapa: de la anterior, o suyo sin trabajar.
+        hacia_aqui = lugar == (anterior.id, None, False) or (
+            lugar[1] is not None and (lugar[0], lugar[2]) in ((anterior.id, False), (operacion.id, True))
+        )
+        if hacia_aqui and not ubicacion.identificables(piezas, kg_en.get(lugar, CERO)):
+            bobinas += piezas
+    usadas = ubicacion.usadas(operacion)
     return [
-        # Flexografía conserva el número con el que la bobina salió de Extrusión.
         {"bobina": numero, "peso": str(p.peso_neto), "usada": numero in usadas}
-        for p in anterior.piezas.filter(anulada_en__isnull=True, conforme=True).order_by("numero")
-        for numero in [p.bobina_entrada or str(p.numero)]
+        for p in sorted(bobinas, key=lambda p: (p.numero, p.id)) for numero in [ubicacion.numero(p)]
     ]
 
 
@@ -493,6 +508,9 @@ def _exigir_sin_entregar(operacion, kg: Decimal) -> None:
 
 
 def _quitar_pieza(operacion, pieza: RegistroPieza, usuario, motivo: str) -> None:
+    entrega = ubicacion.entrega_que_la_tiene(pieza)
+    if entrega:
+        raise RegistroError(f"{pieza.codigo} ya se entregó en {entrega.numero}. Devuelva la entrega en WIP antes de anular.")
     cantidad, lote = pieza.resultado.cantidad, pieza.resultado.lote
     _anular(pieza, usuario, motivo, "no_conforme", "resultado")
     lote.bobinas.all().delete()

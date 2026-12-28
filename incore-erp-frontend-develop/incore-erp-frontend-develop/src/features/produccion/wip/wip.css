@@ -479,3 +479,36 @@
     width: 100%;
   }
 }
+
+/* ------------------------------------------------------- Bobinas de una entrega */
+
+.wip-bobinas-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 6px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.wip-bobinas .reg-check {
+  padding: 4px 12px;
+  border: 1px solid var(--pid-input-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.wip-bobinas .reg-check.sel {
+  border-color: var(--reg-sel);
+}
+
+.wip-siguen {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--prg-info-bg);
+}
+
+.wip-bobinas .wip-bobinas-total {
+  margin: 10px 0 0;
+  font-size: 18px;
+}

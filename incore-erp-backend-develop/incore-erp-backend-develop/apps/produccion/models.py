@@ -1185,6 +1185,23 @@ class EntregaProduccion(models.Model):
         return f"{self.numero} - {self.kg} kg"
 
 
+class BobinaEntregada(models.Model):
+    """Bobina o paquete que va en una entrega. Una entrega por kilos no tiene ninguna."""
+
+    entrega = models.ForeignKey("produccion.EntregaProduccion",on_delete=models.CASCADE,related_name="bobinas",)
+    pieza = models.ForeignKey("produccion.RegistroPieza",on_delete=models.PROTECT,related_name="entregas",)
+    llego = models.BooleanField(default=True,help_text="Falso si faltó al recibir la entrega")
+
+    class Meta:
+        db_table = "bobina_entregada"
+        verbose_name = "Bobina entregada"
+        verbose_name_plural = "Bobinas entregadas"
+        constraints = [models.UniqueConstraint(fields=["entrega","pieza"],name="bobina_entregada_una_vez")]
+
+    def __str__(self):
+        return f"{self.entrega} - {self.pieza}"
+
+
 class ParametrosExtrusionOT(models.Model):
     """Configuración planificada de fabricación para Extrusión en una OT."""
     orden_produccion = models.OneToOneField(

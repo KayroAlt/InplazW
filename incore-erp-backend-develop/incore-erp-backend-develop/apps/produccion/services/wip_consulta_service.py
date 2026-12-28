@@ -16,6 +16,7 @@ from apps.produccion.models import (
     ProduccionOperacion,
 )
 from apps.produccion.permisos import puede_ejecutar
+from apps.produccion.services import bobinas_service as piezas
 from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
@@ -35,7 +36,7 @@ def _entregas():
         "operacion_origen__ruta_operacion__ruta_paso",
         "operacion_destino__ruta_operacion__ruta_paso",
         "area_origen", "area_destino", "entregada_por", "cerrada_por", "diferencia_por",
-    )
+    ).prefetch_related("bobinas__pieza")
 
 
 def entrega_json(e: EntregaProduccion, indice: dict) -> dict:
@@ -55,6 +56,7 @@ def entrega_json(e: EntregaProduccion, indice: dict) -> dict:
         "motivo_desvio": e.motivo_desvio,
         "kg": prog._q(e.kg),
         "bultos": e.bultos,
+        "bobinas": piezas.de_entrega(e),
         "kg_recibidos": prog._q(e.kg_recibidos),
         "kg_diferencia": prog._q(diferencia) if diferencia else None,
         "estado": e.estado,
@@ -134,6 +136,21 @@ def _con_destinos(listo: dict, areas) -> dict:
     }
 
 
+def _con_bobinas(filas: list[dict]) -> list[dict]:
+    """Agrega las bobinas que hay para entregar en cada fila. Vacío: se entrega por kilos."""
+    lugares = piezas.ubicar({f["orden_produccion"]["id"] for f in filas})
+    sin_trabajar = [f["operacion"] for f in filas if f["sin_procesar"] and f["area_origen"] is None]
+    operaciones = ProduccionOperacion.objects.in_bulk(sin_trabajar)
+    for f in filas:
+        if f["sin_procesar"] and f["area_origen"] is None:
+            aqui = piezas.sin_usar(operaciones[f["operacion"]], lugares)
+        else:
+            aqui = lugares.get((f["operacion"], f["area_origen"], f["sin_procesar"]), [])
+        kg = None if f["kg"] is None else Decimal(f["kg"])
+        f["bobinas"] = [piezas.pieza_json(p) for p in piezas.identificables(aqui, kg)]
+    return filas
+
+
 def _en_transito(es_nepa: bool) -> list[dict]:
     qs = _entregas().filter(ES_NEPA if es_nepa else ~ES_NEPA, estado=Estado.EN_TRANSITO)
     return _entregas_json(qs.order_by("entregada_en", "id"))
@@ -165,6 +182,7 @@ def entregas(usuario) -> dict:
                     **_listo_json(fila, operacion), "destino": "", "kg": datos["por_procesar"],
                     "requiere_visto_bueno": False, "sin_procesar": True,
                 }, areas))
+    _con_bobinas(listos + de_paso + otros)
     return {
         "puede_ejecutar": puede_ejecutar(usuario),
         "areas": [{"id": a.id, "nombre": a.nombre} for a in areas],
@@ -354,11 +372,12 @@ def _traspaso(e: EntregaProduccion, kg: Decimal) -> dict:
     return {
         "entrega": e.id, "numero": e.numero, "kg": prog._q(kg), "estado": e.estado, "es_nepa": e.es_nepa,
         "es_apertura": e.es_apertura, "origen": wip.nombre_origen(e), "destino": wip.nombre_destino(e),
+        "bobinas": piezas.de_entrega(e),
         "kg_diferencia": prog._q(e.kg - e.kg_recibidos) if e.kg_recibidos is not None and e.kg_recibidos < e.kg else None,
     }
 
 
-def _parada(area: str, saldo: str | None, recibio, entrego, produjo=(), perdio=(), de_paso=False) -> dict:
+def _parada(area: str, saldo: str | None, recibio, entrego, produjo=(), perdio=(), de_paso=False, quedan=()) -> dict:
     """Un área en el recorrido de un ID: lo que recibió, lo que produjo y lo que entregó, por separado."""
     total = lambda kilos: None if None in kilos else prog._q(sum(kilos, wip.CERO))  # noqa: E731
     salio = [e for e in entrego if e.estado != Estado.DEVUELTA]
@@ -375,10 +394,12 @@ def _parada(area: str, saldo: str | None, recibio, entrego, produjo=(), perdio=(
         # Lo que faltó al recibir una NEPA y volvió a la etapa no cuenta como entregado.
         "kg_entrego": total([wip.kg_entregados(e) for e in salio]),
         "entrego": [_traspaso(e, e.kg) for e in entrego],
+        # Las que produjo, o están de paso, y siguen en el área.
+        "quedan": [piezas.pieza_json(p) for p in quedan],
     }
 
 
-def _parada_etapa(operacion, es_primera: bool, saldo: str | None, ratio) -> dict:
+def _parada_etapa(operacion, es_primera: bool, saldo: str | None, ratio, quedan) -> dict:
     def tipo(m) -> str:
         nombre = m.get_clasificacion_display() or "Merma"
         # En la primera etapa se pierde mezcla: no sale de los kg producidos.
@@ -390,6 +411,7 @@ def _parada_etapa(operacion, es_primera: bool, saldo: str | None, ratio) -> dict
         produjo=[(_lote(r), wip.kg_de(r, ratio)) for r in sorted(operacion.resultados_produccion.all(), key=lambda r: r.created_at)],
         perdio=[(tipo(m), wip.kg_de(m, ratio)) for m in sorted(operacion.mermas.all(), key=lambda m: m.fecha_merma)],
         entrego=sorted((e for e in operacion.entregas_emitidas.all() if e.area_origen_id is None), key=lambda e: e.entregada_en),
+        quedan=quedan,
     )
 
 
@@ -410,6 +432,7 @@ def kardex(orden_id: int) -> dict | None:
         return None
     ruta = next(iter(orden.rutas.all()), None)
     areas, paradas, almacenes, entregas = [], [], None, []
+    lugares = piezas.ubicar([orden_id])
     for i, operacion in enumerate(ruta.operaciones.all() if ruta else []):
         saldo = wip.saldo_etapa(operacion, i == 0, ctx.ratio_kg)
         lineas = _con_saldo(_filas(operacion, i == 0, ctx.ratio_kg))
@@ -428,7 +451,10 @@ def kardex(orden_id: int) -> dict | None:
             "saldo": lineas[-1]["saldo"] if lineas else "0.00",
             "lineas": lineas,
         })
-        paradas.append(_parada_etapa(operacion, i == 0, areas[-1]["saldo"], ctx.ratio_kg))
+        paradas.append(_parada_etapa(
+            operacion, i == 0, areas[-1]["saldo"], ctx.ratio_kg,
+            piezas.identificables(lugares.get((operacion.id, None, False), []), saldo.por_entregar),
+        ))
         almacenes = _almacenes(operacion, saldo)  # Queda el de la última etapa.
     de_paso, paradas_de_paso = [], []
     for area in {e.area_destino_id: e.area_destino for e in entregas if e.area_destino_id}.values():
@@ -458,7 +484,7 @@ def _operaciones_por_area(areas) -> dict[int, list[tuple[ProduccionOperacion, bo
         area = next((a for a in areas if prog.coincide_area(a.nombre, paso)), None)
         if area:
             area_de[operacion_id] = area.id
-    entregas = _entregas()
+    entregas = _entregas().prefetch_related(None)  # Sin sus bobinas: aquí solo cuentan los kg.
     operaciones = vigentes.filter(id__in=area_de).select_related("orden_ruta").prefetch_related(
         "resultados_produccion__lote", "mermas",
         Prefetch("entregas_recibidas", queryset=entregas), Prefetch("entregas_emitidas", queryset=entregas),

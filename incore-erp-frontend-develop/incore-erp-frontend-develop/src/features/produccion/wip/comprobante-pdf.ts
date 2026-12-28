@@ -68,7 +68,8 @@ export function pdfComprobante(e: Comprobante): jsPDF {
     texto(valor, M + parte * i + 4, 82, 17, { negrita: true, ancho: parte - 8 });
   });
   const notas = [c.motivo, c.observaciones && `Nota: ${c.observaciones}`].filter(Boolean).join(". ");
-  if (notas) texto(notas, M, 93, 11, { lineas: 2 });
+  if (c.bobinas) texto(c.bobinas, M, 92, 11, { negrita: true, lineas: 2 });
+  if (notas) texto(notas, M, c.bobinas ? 102 : 93, c.bobinas ? 10 : 11, { lineas: 2 });
 
   const firma = (UTIL - 12) / 2;
   c.personas.forEach((p, i) => {

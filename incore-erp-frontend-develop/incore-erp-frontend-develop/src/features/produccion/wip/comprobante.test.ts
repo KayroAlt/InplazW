@@ -29,6 +29,15 @@ describe("Comprobante", () => {
     expect([c.pesos, c.personas.length, c.sigue]).toEqual([[["Merma", "50 kg"]], 1, "Motivo: corte de orillas"]);
   });
 
+  it("dice qué bobinas pasaron y cuál faltó", () => {
+    const bobinas = [{ id: 1, numero: "1", kg: "104.00", llego: true }, { id: 2, numero: "2", kg: "103.38", llego: false }];
+    expect(datosComprobante({ ...traspaso, bobinas }).bobinas).toBe("Bobinas 1 (104 kg), 2 (103,38 kg). No llegó: 2");
+    expect(datosComprobante(traspaso).bobinas).toBe("");
+    const muchas = Array.from({ length: 30 }, (_, i) => ({ id: i, numero: String(i + 1), kg: "100.00", llego: true }));
+    expect(datosComprobante({ ...traspaso, bobinas: muchas }).bobinas).toMatch(/^Bobinas 1, 2, .* 29 y 30$/);
+    expect(pdfComprobante({ ...traspaso, bobinas: muchas, observaciones: "Con cuidado" }).getNumberOfPages()).toBe(1);
+  });
+
   it("entra en una sola media hoja carta aunque los textos sean largos", () => {
     const largo = "Producto con un nombre muy largo que ocupa varias líneas ".repeat(4);
     const doc = pdfComprobante({ ...traspaso, producto: largo, estado: "recibida", kg_recibidos: "48.00", kg_diferencia: "2.00", motivo: largo, observaciones: largo });

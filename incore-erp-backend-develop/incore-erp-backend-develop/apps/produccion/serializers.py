@@ -213,6 +213,8 @@ class EntregarWipInputSerializer(serializers.Serializer):
     motivo = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
     bultos = serializers.IntegerField(min_value=1, max_value=99999, required=False, allow_null=True, default=None)
     kg_merma = CantidadPositivaField(required=False, allow_null=True, default=None)
+    # Piezas que se entregan. Vacío: se entrega por kilos.
+    bobinas = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=1000, required=False, default=list)
 
 
 class MermaDePasoInputSerializer(serializers.Serializer):
@@ -226,6 +228,8 @@ class MermaDePasoInputSerializer(serializers.Serializer):
 class RecibirWipInputSerializer(serializers.Serializer):
     kg = CantidadPositivaField()
     motivo = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    # Las que llegaron, si faltó alguna. Vacío: llegaron todas.
+    bobinas = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=1000, required=False, default=list)
 
 
 class DevolverWipInputSerializer(serializers.Serializer):

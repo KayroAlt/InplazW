@@ -1,5 +1,5 @@
 /** Lo que dice un comprobante, igual en pantalla y en papel. */
-import { conKg, estadoTraspaso, fechaCompleta, textoBultos, unidadBultos } from "./wip.model";
+import { conKg, detalleBobinas, estadoTraspaso, fechaCompleta, textoBultos, unidadBultos } from "./wip.model";
 import type { Comprobante } from "./wip.types";
 
 const minuscula = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
@@ -42,6 +42,8 @@ export function datosComprobante(e: Comprobante) {
     ]) as Array<[string, string]>,
     falta: Boolean(e.kg_diferencia),
     motivo: e.motivo && `${e.estado === "devuelta" ? "Motivo de la devolución" : "Motivo de la diferencia"}: ${minuscula(e.motivo)}`,
+    bobinas: detalleBobinas(e.bobinas, e.origen),
+    faltanBobinas: Boolean(e.bobinas?.some(b => !b.llego)),
     observaciones: e.observaciones,
     personas,
   };

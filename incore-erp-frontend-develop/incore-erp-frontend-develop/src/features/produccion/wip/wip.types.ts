@@ -10,6 +10,13 @@ export interface Area {
   nombre: string;
 }
 
+/** Una bobina o un paquete pesado. */
+export interface Bobina {
+  id: number;
+  numero: string;
+  kg: string;
+}
+
 /** Lo que una etapa tiene conforme y todavía no entregó. */
 export interface Listo {
   operacion: number;
@@ -27,6 +34,13 @@ export interface Listo {
   kg: string | null;
   /** false cuando la etapa ya tiene la calidad final aprobada. */
   requiere_visto_bueno: boolean;
+  /** Las que hay para elegir. Vacío: se entrega por kilos. */
+  bobinas?: Bobina[];
+}
+
+export interface BobinaEntregada extends Bobina {
+  /** false en las que faltaron al recibir. */
+  llego: boolean;
 }
 
 export interface Entrega {
@@ -45,6 +59,8 @@ export interface Entrega {
   kg: string;
   /** Rollos o paquetes; null si no se anotó. */
   bultos: number | null;
+  /** Las que van. Vacío: se entregó por kilos. */
+  bobinas?: BobinaEntregada[];
   kg_recibidos: string | null;
   kg_diferencia: string | null;
   estado: EstadoEntrega;
@@ -195,6 +211,7 @@ export interface Traspaso {
   es_apertura: boolean;
   origen: string;
   destino: string;
+  bobinas?: BobinaEntregada[];
 }
 
 /** Un área en el recorrido de un ID. Los totales son null si hay registros en unidades sin peso. */
@@ -211,6 +228,8 @@ export interface Parada {
   perdio: Array<{ tipo: string; kg: string | null }>;
   kg_entrego: string | null;
   entrego: Traspaso[];
+  /** Bobinas que siguen en el área, listas para entregar. */
+  quedan?: Bobina[];
 }
 
 export interface KardexId extends IdBasico {
@@ -228,6 +247,7 @@ export interface DatosEntrega {
   calidad_por: string;
   observaciones: string;
   bultos?: number;
+  bobinas?: number[];
   /** Solo si no va adonde indica la ruta. */
   destino?: number;
   motivo?: string;

@@ -67,7 +67,7 @@ function Traspasos({ area }: { area: AreaReporte }) {
                 <tr>
                   <td colSpan={5} className="rep-comprobante">
                     {c.personas.map(p => <p key={p.papel}>{p.papel}: <b>{p.nombre}</b>{p.fecha && `, ${p.fecha}`}</p>)}
-                    {[c.sigue, c.motivo, c.observaciones && `Nota: ${c.observaciones}`].filter(Boolean).map(t => <p key={t}>{t}</p>)}
+                    {[c.bobinas, c.sigue, c.motivo, c.observaciones && `Nota: ${c.observaciones}`].filter(Boolean).map(t => <p key={t}>{t}</p>)}
                     <Link className="pid-link" to={`/produccion/wip?vista=comprobante&wip=${e.id}`}>Abrir el comprobante para imprimirlo</Link>
                   </td>
                 </tr>
