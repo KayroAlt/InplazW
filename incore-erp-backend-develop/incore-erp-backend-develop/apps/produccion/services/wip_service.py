@@ -50,9 +50,12 @@ class WipError(ValueError):
 # Cálculo
 # ---------------------------------------------------------------------------
 
-def nombre_etapa(operacion) -> str:
-    paso = operacion.ruta_operacion.ruta_paso.nombre
+def nombre_paso(paso: str) -> str:
     return prog.NOMBRES_FASE.get(_fase_key(paso), paso)
+
+
+def nombre_etapa(operacion) -> str:
+    return nombre_paso(operacion.ruta_operacion.ruta_paso.nombre)
 
 
 def nombre_origen(entrega: EntregaProduccion) -> str:
@@ -248,6 +251,18 @@ def control_final(operacion) -> ControlCalidad | None:
     return None if control and operacion.reaperturas.filter(control_calidad=control).exists() else control
 
 
+def sigue_despues(entrega: EntregaProduccion) -> str:
+    """A dónde va el material después de su destino. Vacío si el destino es Almacenes o una merma."""
+    if entrega.operacion_destino_id:
+        siguiente = destino_de(entrega.operacion_destino)
+    elif entrega.area_destino_id:
+        # De paso: vuelve a la etapa que lo tiene a cargo o sigue por la ruta.
+        siguiente = entrega.operacion_origen if entrega.sin_procesar else destino_de(entrega.operacion_origen)
+    else:
+        return ""
+    return nombre_etapa(siguiente) if siguiente else ALMACENES
+
+
 # ---------------------------------------------------------------------------
 # Reglas que usa Ejecución
 # ---------------------------------------------------------------------------
@@ -394,7 +409,7 @@ def _crear_merma(usuario, operacion, area, sin_procesar: bool, kg: Decimal, moti
 @transaction.atomic
 def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", observaciones: str = "", *,
              destino: int | None = None, area_origen: int | None = None, sin_procesar: bool = False,
-             motivo: str = "", kg_merma: Decimal | None = None) -> EntregaProduccion:
+             motivo: str = "", kg_merma: Decimal | None = None, bultos: int | None = None) -> EntregaProduccion:
     """Saca kg de una etapa, o del área de paso `area_origen`, hacia la ruta o hacia el área `destino`."""
     orden, operacion = _bloquear_operacion(operacion_id)
     desde = _area(area_origen) if area_origen else None
@@ -434,7 +449,7 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
     return EntregaProduccion.objects.create(
         numero=_siguiente_numero(hacia.es_nepa), operacion_origen=operacion, operacion_destino=hacia.etapa,
         area_origen=desde, area_destino=hacia.area, sin_procesar=sin_procesar, motivo_desvio=motivo, kg=kg,
-        calidad_por=calidad_por, observaciones=observaciones, entregada_por=usuario,
+        bultos=bultos, calidad_por=calidad_por, observaciones=observaciones, entregada_por=usuario,
     )
 
 

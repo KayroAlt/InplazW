@@ -1,0 +1,48 @@
+/** Lo que dice un comprobante, igual en pantalla y en papel. */
+import { conKg, estadoTraspaso, fechaCompleta, textoBultos, unidadBultos } from "./wip.model";
+import type { Comprobante } from "./wip.types";
+
+const minuscula = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
+export interface Persona {
+  papel: string;
+  nombre: string;
+  fecha: string;
+}
+
+export function datosComprobante(e: Comprobante) {
+  const merma = e.estado === "baja";
+  const cerrada = e.cerrada_en ? fechaCompleta(e.cerrada_en) : "";
+  const recibe = { en_transito: "Recibe", recibida: "Recibió", devuelta: "Devolvió", baja: "" }[e.estado];
+  const personas: Persona[] = [
+    { papel: `${merma ? "Anotó" : "Entregó"}, ${e.origen}`, nombre: e.es_apertura ? "Saldo de apertura" : e.entregada_por, fecha: fechaCompleta(e.entregada_en) },
+  ];
+  if (!merma) personas.push({ papel: `${recibe}, ${e.destino}`, nombre: e.cerrada_por || (e.es_apertura ? "Saldo de apertura" : "Falta que lo reciban"), fecha: cerrada });
+
+  const sigue = e.motivo_desvio ? `${merma ? "Motivo" : "Fuera de la ruta"}: ${minuscula(e.motivo_desvio)}`
+    : e.sigue === "Almacenes" ? "Es la última área, después sale por NEPA"
+      : e.sigue && `Después va a ${e.sigue}`;
+  return {
+    titulo: e.es_nepa ? "Entrega a Almacenes" : merma ? "Comprobante de merma" : "Comprobante de traspaso entre áreas",
+    numero: e.numero,
+    estado: estadoTraspaso(e),
+    origen: e.origen,
+    destino: e.destino,
+    sigue,
+    datos: [
+      ["ID", e.orden_produccion.numero],
+      ["Producto", e.producto || "Sin nombre"],
+      [unidadBultos(e.origen) === "rollos" ? "Rollos" : "Paquetes", textoBultos(e) || "Sin anotar"],
+      ["Visto bueno de Calidad", e.calidad_por || (e.motivo_desvio ? "No hace falta, va fuera de la ruta" : "Sin anotar")],
+    ] as Array<[string, string]>,
+    pesos: (merma ? [["Merma", conKg(e.kg)]] : [
+      ["Entregado", conKg(e.kg)],
+      ["Recibido", e.estado === "en_transito" ? "Falta" : e.estado === "devuelta" ? "0 kg" : conKg(e.kg_recibidos)],
+      ["Diferencia", e.estado !== "recibida" ? "—" : e.kg_diferencia ? `${conKg(e.kg_diferencia)} menos` : "Ninguna"],
+    ]) as Array<[string, string]>,
+    falta: Boolean(e.kg_diferencia),
+    motivo: e.motivo && `${e.estado === "devuelta" ? "Motivo de la devolución" : "Motivo de la diferencia"}: ${minuscula(e.motivo)}`,
+    observaciones: e.observaciones,
+    personas,
+  };
+}

@@ -52,11 +52,18 @@ class WipViewSet(viewsets.ViewSet):
             entrega = fn()
         except svc.WipError as error:
             return Response({"exito": False, "mensaje": str(error)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({"exito": True, "mensaje": mensaje(entrega), "entrega": entrega.id}, status=codigo)
+        return Response({"exito": True, "mensaje": mensaje(entrega), "entrega": entrega.id, "numero": entrega.numero}, status=codigo)
 
     def list(self, request):
         """Listo para entregar, fuera de la ruta y en tránsito."""
         return Response(consulta.entregas(request.user))
+
+    def retrieve(self, request, pk=None):
+        """Comprobante de una entrega: qué se entregó, qué se recibió y quiénes respondieron por ello."""
+        data = consulta.comprobante(int(pk))
+        if data is None:
+            raise NotFound("El comprobante no existe.")
+        return Response(data)
 
     @action(detail=False, methods=["get"])
     def nepa(self, request):
@@ -78,6 +85,7 @@ class WipViewSet(viewsets.ViewSet):
         return Response(consulta.movimientos(
             estado, _fecha(request, "desde"), _fecha(request, "hasta"),
             request.query_params.get("busqueda", "").strip(), pagina, tipo,
+            con_diferencia=request.query_params.get("con_diferencia") == "1",
         ))
 
     @action(detail=False, methods=["get"], url_path=r"kardex/(?P<orden_id>\d+)")
@@ -111,7 +119,7 @@ class WipViewSet(viewsets.ViewSet):
             lambda: svc.entregar(
                 request.user, datos["operacion"], datos["kg"], datos["calidad_por"], datos["observaciones"],
                 destino=datos["destino"], area_origen=datos["area_origen"], sin_procesar=datos["sin_procesar"],
-                motivo=datos["motivo"], kg_merma=datos["kg_merma"],
+                motivo=datos["motivo"], kg_merma=datos["kg_merma"], bultos=datos["bultos"],
             ),
             lambda e: f"{e.numero}: {cantidad_texto(e.kg)} kg en tránsito a {svc.nombre_destino(e)}.",
             status.HTTP_201_CREATED,

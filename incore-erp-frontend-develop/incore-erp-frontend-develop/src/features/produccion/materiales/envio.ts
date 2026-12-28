@@ -16,7 +16,8 @@ export function useEnvio(onHecho: (mensaje: string) => void, accion = useAccion)
   };
   return { enviar, error, setError, ocupado: isPending };
 }
-export type Envio = ReturnType<typeof useEnvio>;
+/** Lo que necesita un formulario para mostrar cómo va el envío. */
+export type Envio = Pick<ReturnType<typeof useEnvio>, "error" | "setError" | "ocupado">;
 
 /** Revisa unos kg escritos: null si están bien. */
 export function errorKg(valor: number | null, maximo: number, vacio = "Escribe cuántos kg."): string | null {

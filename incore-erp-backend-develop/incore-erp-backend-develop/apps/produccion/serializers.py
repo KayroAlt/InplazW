@@ -207,6 +207,7 @@ class EntregarWipInputSerializer(serializers.Serializer):
     area_origen = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
     sin_procesar = serializers.BooleanField(required=False, default=False)
     motivo = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    bultos = serializers.IntegerField(min_value=1, max_value=99999, required=False, allow_null=True, default=None)
     kg_merma = CantidadPositivaField(required=False, allow_null=True, default=None)
 
 

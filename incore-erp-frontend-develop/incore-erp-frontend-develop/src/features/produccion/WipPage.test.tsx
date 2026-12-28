@@ -17,7 +17,7 @@ vi.stubGlobal("requestAnimationFrame", (enfocar: FrameRequestCallback) => { enfo
 
 const orden = { id: 5, numero: "OT-00005" };
 const entrega: Entrega = {
-  id: 9, numero: "WIP-00009", orden_produccion: orden, cliente: "Cliente Andino", origen: "Extrusión", destino: "Confección", es_nepa: false, sin_procesar: false, motivo_desvio: "",
+  id: 9, numero: "WIP-00009", orden_produccion: orden, cliente: "Cliente Andino", origen: "Extrusión", destino: "Confección", es_nepa: false, producto: "Bolsa", bultos: 2, sin_procesar: false, motivo_desvio: "",
   kg: "50.00", kg_recibidos: null, kg_diferencia: null, estado: "en_transito", estado_label: "En tránsito", es_apertura: false,
   calidad_por: "Ana", observaciones: "", motivo: "", entregada_por: "Luis", entregada_en: "2026-12-22T15:00:00Z", cerrada_por: "", cerrada_en: null,
   diferencia_estado: "", diferencia_label: "", diferencia_nota: "", diferencia_por: "",
@@ -27,6 +27,7 @@ const listo = {
   kg: "1200.50", requiere_visto_bueno: true, area_origen: null, sin_procesar: false, motivo: "",
   destinos: [{ id: 7, nombre: "Refilado" }],
 };
+const areas = [{ id: 1, nombre: "Extrusión" }, { id: 7, nombre: "Refilado" }, { id: 2, nombre: "Confección" }];
 const enRefilado = { ...listo, origen: "Refilado", area_origen: 7, kg: "50.00", motivo: "Bobina mal enrollada", destinos: [{ id: 1, nombre: "Extrusión" }] };
 
 function abrir(respuestas: Record<string, unknown>, url = "/produccion/wip") {
@@ -38,170 +39,245 @@ function abrir(respuestas: Record<string, unknown>, url = "/produccion/wip") {
   </Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
-const entregas = (extra = {}) => ({ "/produccion/wip/": { puede_ejecutar: true, listos: [listo], de_paso: [], otros: [], en_transito: [entrega], ...extra } });
+const entregas = (extra = {}) => ({ "/produccion/wip/": { puede_ejecutar: true, areas, listos: [listo], de_paso: [], otros: [], en_transito: [entrega], ...extra } });
 
 describe("WipPage", () => {
   beforeEach(() => {
     api.get.mockReset();
-    api.post.mockReset().mockResolvedValue({ exito: true, mensaje: "Hecho." });
+    api.post.mockReset().mockResolvedValue({ exito: true, mensaje: "Hecho.", entrega: 12, numero: "WIP-00012" });
   });
 
-  it("entrega una parte con el visto bueno de Calidad", async () => {
-    const user = abrir(entregas());
-    await user.click(await screen.findByRole("button", { name: "Entregar OT-00005 a Confección" }));
-    const confirmar = screen.getByRole("button", { name: "Confirmar entrega" });
-    const cantidad = screen.getByLabelText("Kg por entregar");
-    expect(cantidad).toHaveValue("1200,5");
-    expect(confirmar).toBeDisabled();
-    await user.type(screen.getByLabelText(/Visto bueno/), "Ana");
+  const desdeExtrusion = () => screen.findByRole("button", { name: "Entregar OT-00005 desde Extrusión" });
+  const enviar = () => screen.getByRole("button", { name: "Entregar" });
+
+  it("entrega una parte, con sus rollos y el visto bueno de Calidad, y abre el comprobante", async () => {
+    const user = abrir({ ...entregas(), "/produccion/wip/12/": { ...entrega, id: 12, numero: "WIP-00012", sigue: "Almacenes" } });
+    await user.click(await desdeExtrusion());
+    const cantidad = screen.getByLabelText(/Kg que entregas/);
+    expect(cantidad).toHaveValue("1.200,5");
+    await user.click(enviar());
+    expect(screen.getByRole("alert")).toHaveTextContent("Escribe cuántos rollos son.");
+    await user.type(screen.getByLabelText(/Cuántos rollos/), "4");
+    await user.click(enviar());
+    expect(screen.getByRole("alert")).toHaveTextContent("Escribe quién de Calidad dio el visto bueno.");
+    await user.type(screen.getByLabelText(/Calidad/), "Ana");
     await user.clear(cantidad);
     await user.type(cantidad, "1200,51");
-    expect(confirmar).toBeDisabled();
+    await user.click(enviar());
+    expect(screen.getByRole("alert")).toHaveTextContent("Como máximo 1.200,5 kg.");
+    expect(api.post).not.toHaveBeenCalled();
     await user.clear(cantidad);
     await user.type(cantidad, "200");
-    await user.click(confirmar);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", { operacion: 1, kg: "200.00", calidad_por: "Ana", observaciones: "" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Hecho.");
+    expect(screen.getByText("Quedan 1.000,5 kg para otra entrega.")).toBeInTheDocument();
+    await user.click(enviar());
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", { operacion: 1, kg: "200.00", bultos: 4, calidad_por: "Ana", observaciones: "" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("200 kg van en camino. Falta que Confección los reciba.");
+    await user.click(screen.getByRole("button", { name: "Ver comprobante WIP-00012" }));
+    expect(await screen.findByRole("article", { name: "Comprobante WIP-00012" })).toBeInTheDocument();
   });
 
   it("no pide el visto bueno si la calidad final está aprobada", async () => {
     const user = abrir(entregas({ listos: [{ ...listo, requiere_visto_bueno: false }] }));
-    await user.click(await screen.findByRole("button", { name: /Entregar OT/ }));
-    expect(screen.queryByLabelText(/Visto bueno/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirmar entrega" })).toBeEnabled();
+    await user.click(await desdeExtrusion());
+    expect(screen.queryByLabelText(/Calidad/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Cuántos rollos/), "4");
+    await user.click(enviar());
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", expect.objectContaining({ kg: "1200.50", calidad_por: "" })));
+  });
+
+  it("recibe todo con un toque", async () => {
+    const user = abrir(entregas());
+    await user.click(await screen.findByRole("button", { name: "Recibir WIP-00009" }));
+    expect(screen.getByText("Cuenta 2 rollos y mira el peso.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sí, llegó todo" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/9/recibir/", { kg: "50.00", motivo: "" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Confección recibió 50 kg de OT-00005.");
   });
 
   it("pide el motivo si llegan menos kg", async () => {
     const user = abrir(entregas());
-    await user.click(await screen.findByRole("button", { name: "Recibir WIP-00009" }));
-    const cantidad = screen.getByLabelText("Kg recibidos");
+    await user.click(await screen.findByRole("button", { name: "Llegó menos en WIP-00009" }));
+    const cantidad = screen.getByLabelText(/Kg que llegaron/);
+    const confirmar = screen.getByRole("button", { name: "Confirmar" });
+    expect(confirmar).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Rollo dañado" }));
+    await user.type(cantidad, "50");
+    await user.click(confirmar);
+    expect(screen.getByRole("alert")).toHaveTextContent("Debe ser menos de 50 kg.");
     await user.clear(cantidad);
     await user.type(cantidad, "48");
-    const confirmar = screen.getByRole("button", { name: "Confirmar recepción" });
-    expect(confirmar).toBeDisabled();
-    await user.type(screen.getByLabelText("Motivo de la diferencia (2,00 kg menos)"), "Bobina dañada");
+    expect(screen.getByText("Faltan 2 kg. Queda anotado en el comprobante.")).toBeInTheDocument();
     await user.click(confirmar);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/9/recibir/", { kg: "48.00", motivo: "Bobina dañada" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/9/recibir/", { kg: "48.00", motivo: "Rollo dañado" }));
   });
 
   it("devuelve con motivo y muestra el error del servidor", async () => {
     api.post.mockRejectedValue({ details: { exito: false, mensaje: "La entrega WIP-00009 ya está recibida." } });
     const user = abrir(entregas());
     await user.click(await screen.findByRole("button", { name: "Devolver WIP-00009" }));
-    await user.type(screen.getByLabelText("Motivo"), "Medida equivocada");
-    await user.click(screen.getByRole("button", { name: "Confirmar devolución" }));
+    await user.click(screen.getByRole("button", { name: "Otro motivo" }));
+    await user.type(screen.getByLabelText("Escribe el motivo"), "Medida equivocada");
+    await user.click(screen.getByRole("button", { name: "Devolver" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/9/devolver/", { motivo: "Medida equivocada" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("ya está recibida");
   });
 
   it("quien solo consulta no ve acciones", async () => {
-    abrir(entregas({ puede_ejecutar: false }));
-    expect(await screen.findByText("WIP-00009")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Entregar OT|Recibir|Devolver/ })).not.toBeInTheDocument();
+    abrir(entregas({ puede_ejecutar: false, de_paso: [enRefilado] }));
+    expect(await screen.findByRole("button", { name: "Ver comprobante WIP-00009" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Entregar OT|Recibir|Devolver|Llegó menos|merma|Mover/ })).not.toBeInTheDocument();
+  });
+
+  it("muestra solo lo del área elegida", async () => {
+    const user = abrir(entregas({ de_paso: [enRefilado] }));
+    await user.click(await screen.findByRole("button", { name: "Refilado" }));
+    expect(screen.getByText("Nada viene en camino.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entregar OT-00005 desde Refilado" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Entregar OT-00005 desde Extrusión" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confección" }));
+    expect(screen.getByRole("button", { name: "Recibir WIP-00009" })).toBeInTheDocument();
+    expect(screen.getByText("No hay material listo para pasar.")).toBeInTheDocument();
   });
 
   it("manda material a un área fuera de la ruta, con motivo y sin pedir a Calidad", async () => {
     const user = abrir(entregas());
-    await user.click(await screen.findByRole("button", { name: "Entregar OT-00005 a Confección" }));
-    await user.selectOptions(screen.getByLabelText("Área de destino"), "7");
-    expect(screen.queryByLabelText(/Visto bueno/)).not.toBeInTheDocument();
-    const confirmar = screen.getByRole("button", { name: "Confirmar entrega" });
-    expect(confirmar).toBeDisabled();
-    await user.type(screen.getByLabelText("Por qué va a Refilado"), "Bobina mal enrollada");
-    await user.click(confirmar);
+    await user.click(await desdeExtrusion());
+    await user.click(within(screen.getByRole("group", { name: "¿A dónde va?" })).getByRole("button", { name: "Refilado" }));
+    expect(screen.queryByLabelText(/Calidad/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Cuántos rollos/), "1");
+    await user.click(enviar());
+    expect(screen.getByRole("alert")).toHaveTextContent("Elige por qué va a Refilado.");
+    await user.click(screen.getByRole("button", { name: "Rollo mal enrollado" }));
+    await user.click(enviar());
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", {
-      operacion: 1, kg: "1200.50", calidad_por: "", observaciones: "", destino: 7, motivo: "Bobina mal enrollada",
+      operacion: 1, kg: "1200.50", bultos: 1, calidad_por: "", observaciones: "", destino: 7, motivo: "Rollo mal enrollado",
     }));
   });
 
   it("sigue desde el área de paso y descuenta la merma", async () => {
     const user = abrir(entregas({ de_paso: [enRefilado] }));
-    expect(await screen.findByText("Bobina mal enrollada")).toBeInTheDocument();
+    expect(await screen.findByText("Pasó por Refilado: Bobina mal enrollada")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Entregar OT-00005 desde Refilado" }));
-    await user.type(screen.getByLabelText(/Visto bueno/), "Ana");
-    await user.type(screen.getByLabelText(/Merma en Refilado/), "2");
-    const confirmar = screen.getByRole("button", { name: "Confirmar entrega" });
-    expect(screen.getByRole("alert")).toHaveTextContent("Máximo: 50,00 kg, contando la merma.");
-    expect(confirmar).toBeDisabled();
-    const cantidad = screen.getByLabelText("Kg por entregar");
+    await user.type(screen.getByLabelText(/Calidad/), "Ana");
+    await user.type(screen.getByLabelText(/Cuántos rollos/), "1");
+    await user.click(screen.getByRole("button", { name: "Una parte se perdió" }));
+    await user.type(screen.getByLabelText(/se perdieron en Refilado/), "2");
+    await user.click(enviar());
+    expect(screen.getByRole("alert")).toHaveTextContent("hay más de 50 kg");
+    const cantidad = screen.getByLabelText(/Kg que entregas/);
     await user.clear(cantidad);
     await user.type(cantidad, "48");
-    await user.click(confirmar);
+    await user.click(enviar());
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", {
-      operacion: 1, kg: "48.00", calidad_por: "Ana", observaciones: "", area_origen: 7, kg_merma: "2.00",
+      operacion: 1, kg: "48.00", bultos: 1, calidad_por: "Ana", observaciones: "", area_origen: 7, kg_merma: "2.00",
     }));
   });
 
-  it("registra como merma lo que se perdió en el área de paso", async () => {
+  it("anota como merma lo que se perdió en el área de paso", async () => {
     const user = abrir(entregas({ de_paso: [enRefilado] }));
-    await user.click(await screen.findByRole("button", { name: "Merma de OT-00005 en Refilado" }));
-    await user.type(screen.getByLabelText("Kg de merma"), "50");
-    await user.type(screen.getByLabelText("Motivo"), "No se pudo recuperar");
-    await user.click(screen.getByRole("button", { name: "Registrar merma" }));
+    await user.click(await screen.findByRole("button", { name: "Anotar merma de OT-00005 en Refilado" }));
+    await user.type(screen.getByLabelText(/Kg perdidos/), "50");
+    await user.click(screen.getByRole("button", { name: "Corte de orillas" }));
+    await user.click(screen.getByRole("button", { name: "Anotar merma" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/merma-de-paso/", {
-      operacion: 1, area_origen: 7, sin_procesar: false, kg: "50.00", motivo: "No se pudo recuperar",
+      operacion: 1, area_origen: 7, sin_procesar: false, kg: "50.00", motivo: "Corte de orillas",
     }));
   });
 
   it("mueve material sin trabajar eligiendo el área", async () => {
     const user = abrir(entregas({ otros: [{ ...listo, origen: "Confección", destino: "", kg: "70.00", sin_procesar: true, requiere_visto_bueno: false }] }));
     await user.click(await screen.findByRole("button", { name: "Mover otro material" }));
-    await user.selectOptions(screen.getByLabelText("Material"), screen.getByRole("option", { name: "OT-00005 · Confección · sin trabajar · 70,00 kg" }));
-    const confirmar = screen.getByRole("button", { name: "Confirmar entrega" });
-    expect(confirmar).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText("Área de destino"), "7");
-    await user.type(screen.getByLabelText("Por qué va a Refilado"), "Mal enrollada");
-    await user.click(confirmar);
+    await user.click(screen.getByRole("button", { name: /70 kg sin trabajar en Confección/ }));
+    await user.type(screen.getByLabelText(/Cuántos paquetes/), "3");
+    await user.click(enviar());
+    expect(screen.getByRole("alert")).toHaveTextContent("Elige a dónde va.");
+    await user.click(within(screen.getByRole("group", { name: "¿A dónde va?" })).getByRole("button", { name: "Refilado" }));
+    await user.click(screen.getByRole("button", { name: "Hay que cortarlo" }));
+    await user.click(enviar());
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", {
-      operacion: 1, kg: "70.00", calidad_por: "", observaciones: "", destino: 7, motivo: "Mal enrollada", sin_procesar: true,
+      operacion: 1, kg: "70.00", bultos: 3, calidad_por: "", observaciones: "", destino: 7, motivo: "Hay que cortarlo", sin_procesar: true,
     }));
   });
 
-  it("muestra el kardex de un área y cambia de área", async () => {
+  it("muestra lo que hay en un área, cambia de área y abre un comprobante", async () => {
     const totales = { inicial: "10.00", entradas: "80.00", salidas: "60.00", saldo: "30.00", sin_peso: false };
+    const linea = { nota: "", sin_peso: false, orden_produccion: orden };
     const user = abrir({
       "/produccion/wip/kardex-area/": {
-        ...totales, areas: [{ id: 1, nombre: "Extrusión" }, { id: 7, nombre: "Refilado" }], area: { id: 1, nombre: "Extrusión" },
-        desde: "2026-12-18", hasta: "2026-12-24", ids: [{ ...totales, orden_produccion: orden, producto: "Bolsa", cliente: "Cliente Andino" }],
-        lineas: [{ fecha: "2026-12-22T15:00:00Z", tipo: "Producción", referencia: "L-1", nota: "", entrada: "80.00", salida: null, sin_peso: false, saldo: "90.00", orden_produccion: orden }],
+        ...totales, areas: [{ id: 1, nombre: "Extrusión", kg: "30.00", ids: 1 }, { id: 7, nombre: "Refilado", kg: "0.00", ids: 0 }], area: { id: 1, nombre: "Extrusión" },
+        desde: "2026-12-18", hasta: "2026-12-24", ids: [{ ...totales, orden_produccion: orden, producto: "Bolsa", cliente: "Cliente Andino", por_trabajar: "18.00", listo: "12.00" }],
+        lineas: [
+          { ...linea, fecha: "2026-12-22T15:00:00Z", tipo: "Producción", referencia: "L-1", entrada: "80.00", salida: null, saldo: "90.00", entrega: null, otra_area: "" },
+          { ...linea, fecha: "2026-12-22T16:00:00Z", tipo: "Entrega", referencia: "WIP-00009", entrada: null, salida: "60.00", saldo: "30.00", entrega: 9, otra_area: "Confección" },
+        ],
       },
+      "/produccion/wip/9/": { ...entrega, sigue: "Almacenes" },
     }, "/produccion/wip?vista=area");
-    expect(await screen.findByText("80,00 kg")).toBeInTheDocument();
-    expect(screen.getByLabelText("Desde")).toHaveValue("2026-12-18");
-    expect(within(screen.getByRole("region", { name: "Saldo por ID" })).getByText("30,00")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Movimientos del área" })).getByText("90,00")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Área"), "7");
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/produccion/wip/kardex-area/", { params: { area: 7 } }));
+    const hay = await screen.findByRole("region", { name: "Lo que hay" });
+    expect(within(hay).getByText("18 kg por trabajar, 12 kg listos para entregar")).toBeInTheDocument();
+    const movimientos = within(screen.getByRole("region", { name: "Entradas y salidas" }));
+    expect(movimientos.getAllByRole("row").map(f => f.textContent)).toEqual([
+      "MovimientoKgQueda", expect.stringMatching(/^Entregó a Confección.*−6030$/), expect.stringMatching(/^Produjo.*Lote L-1\+8090$/),
+    ]);
+    await user.click(screen.getByRole("button", { name: /^Refilado/ }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/produccion/wip/kardex-area/", { params: expect.objectContaining({ area: 7 }) }));
+    await user.click(await screen.findByRole("button", { name: "Otras fechas" }));
+    expect(screen.getByLabelText("Desde")).toBeInTheDocument();
+    await user.click(movimientos.getByRole("button", { name: "WIP-00009" }));
+    expect(await screen.findByText("Es la última área, después sale por NEPA")).toBeInTheDocument();
   });
 
-  it("filtra los movimientos y abre el kardex del ID", async () => {
+  it("busca un comprobante y vuelve a la misma búsqueda", async () => {
+    const conDiferencia = { ...entrega, estado: "recibida", kg_recibidos: "48.00", kg_diferencia: "2.00", motivo: "Rollo dañado", cerrada_por: "Elena", cerrada_en: "2026-12-22T15:30:00Z" };
     const user = abrir({
-      "/produccion/wip/movimientos/": { total: 1, por_pagina: 50, movimientos: [{ ...entrega, estado: "recibida", kg_recibidos: "48.00", kg_diferencia: "2.00" }] },
+      "/produccion/wip/movimientos/": { total: 1, por_pagina: 50, movimientos: [conDiferencia] },
+      "/produccion/wip/9/": { ...conDiferencia, sigue: "Refilado" },
+    }, "/produccion/wip?vista=movimientos");
+    expect(await screen.findByText("50 kg entregados, 48 kg recibidos")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Con diferencia" }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/produccion/wip/movimientos/", { params: { tipo: "areas", con_diferencia: 1 } }));
+    await user.type(screen.getByLabelText("Buscar"), "refil");
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/produccion/wip/movimientos/", { params: { tipo: "areas", con_diferencia: 1, busqueda: "refil" } }));
+    await user.click(await screen.findByRole("button", { name: "Ver comprobante WIP-00009" }));
+    const hoja = within(await screen.findByRole("article", { name: "Comprobante WIP-00009" }));
+    for (const texto of ["Extrusión → Confección", "Después va a Refilado", "2 rollos", "Ana", "2 kg menos", "Motivo de la diferencia: rollo dañado", "Luis", "Elena", "22/12/2026, 11:30"]) {
+      expect(hoja.getByText(texto)).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("button", { name: "Volver" }));
+    expect(await screen.findByLabelText("Buscar")).toHaveValue("refil");
+  });
+
+  it("separa los lotes de los traspasos en el recorrido de un ID", async () => {
+    const traspaso = { entrega: 9, numero: "WIP-00009", kg: "50.00", kg_diferencia: "2.00", estado: "recibida", es_nepa: false, es_apertura: false, origen: "Extrusión", destino: "Confección" };
+    const parada = { de_paso: false, kg_recibio: "0.00", recibio: [], kg_produjo: "0.00", produjo: [], kg_perdio: "0.00", perdio: [], kg_entrego: "0.00", entrego: [] };
+    const linea = { fecha: "2026-12-22T15:00:00Z", nota: "", entrada: "80.00", salida: null, sin_peso: false, saldo: "80.00", entrega: null, otra_area: "" };
+    const user = abrir({
       "/produccion/ejecucion/": { ids: [] },
+      "/produccion/wip/9/": { ...entrega, sigue: "Almacenes" },
       "/produccion/wip/kardex/5/": {
-        orden_produccion: orden,
-        almacenes: {
-          aceptado: "20.00", por_recibir: "10.00", por_aclarar: "0.00",
-          lineas: [{ fecha: "2026-12-22T16:00:00Z", tipo: "Recepción", referencia: "NEPA-00001", nota: "", entrada: "20.00", salida: null, sin_peso: false, saldo: "20.00" }],
-        },
-        de_paso: [{ area: "Refilado", saldo: "0.00", lineas: [] }],
+        orden_produccion: orden, producto: { nombre: "Bolsa" }, pedido: { cliente: "Cliente Andino" }, kg_objetivo: "100.00",
+        almacenes: { aceptado: "20.00", por_recibir: "10.00", por_aclarar: "0.00", lineas: [{ ...linea, tipo: "Recepción", referencia: "NEPA-00001", entrada: "20.00", saldo: "20.00" }] },
+        de_paso: [],
         areas: [{
           operacion: 1, etapa: "Extrusión", es_primera: true, recibido: null, producido: "80.00", no_conforme: "0.00", merma: "0.00",
-          entregado: "50.00", en_transito: "0.00", por_procesar: null, saldo: "30.00",
-          lineas: [{ fecha: "2026-12-22T15:00:00Z", tipo: "Producción", referencia: "L-1", nota: "", entrada: "80.00", salida: null, sin_peso: false, saldo: "80.00" }],
+          entregado: "50.00", en_transito: "0.00", por_procesar: null, saldo: "30.00", lineas: [{ ...linea, tipo: "Producción", referencia: "L-1" }],
         }],
+        recorrido: [
+          { ...parada, area: "Extrusión", saldo: "30.00", kg_produjo: "80.00", produjo: [{ lote: "L-1", kg: "80.00" }], kg_entrego: "50.00", entrego: [traspaso] },
+          { ...parada, area: "Confección", saldo: "48.00", kg_recibio: "48.00", recibio: [{ ...traspaso, kg: "48.00" }] },
+          { ...parada, area: "Refilado", saldo: "0.00", de_paso: true },
+        ],
       },
-    }, "/produccion/wip?vista=movimientos");
-    expect(await screen.findByText("(−2,00)")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Estado"), "recibida");
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/produccion/wip/movimientos/", { params: { tipo: "areas", estado: "recibida" } }));
-    await user.click(await screen.findByRole("button", { name: "Kardex de OT-00005" }));
-    const resumen = await screen.findByRole("region", { name: "Resumen por área" });
-    expect(within(resumen).getByText("30,00")).toBeInTheDocument();
+    }, "/produccion/wip?vista=kardex&id=5");
+    const extrusion = within(await screen.findByRole("region", { name: "Extrusión" }));
+    expect(extrusion.getByText("Lote L-1")).toBeInTheDocument();
+    expect(extrusion.getByText("Tiene 30 kg")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Confección" })).getByText("2 kg menos")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Refilado" })).getByText("Todavía no tiene nada de este ID.")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Almacenes" })).getByText("10 kg por recibir.")).toBeInTheDocument();
     expect(screen.getByText("Producción · L-1")).toBeInTheDocument();
-    expect(within(resumen).getByText("Producto terminado · 10,00 kg por recibir")).toBeInTheDocument();
-    expect(screen.getByText("Recepción · NEPA-00001")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Kardex de Refilado, fuera de la ruta" })).toBeInTheDocument();
+    await user.click(extrusion.getByRole("button", { name: "WIP-00009" }));
+    expect(await screen.findByRole("article", { name: "Comprobante WIP-00009" })).toBeInTheDocument();
   });
 });
 
