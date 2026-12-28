@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { LoadingState } from "@/components/ui/States";
 import { fechaHora } from "../ejecucion/ejecucion.model";
 import { Aviso } from "../materiales/partes";
+import { Hecho } from "../materiales/piezas";
 import { fmt, num } from "../programacion/programacion.model";
 import { VentanaAclarar, VentanaDevolver, VentanaEntregar, VentanaRecibir } from "./Ventanas";
 import { useNepa } from "./wip.api";
@@ -40,7 +41,7 @@ export function Nepa() {
   return (
     <>
       <Aviso error={q.error} />
-      {mensaje && <div className="pid-banner ok" role="status">{mensaje}</div>}
+      <Hecho mensaje={mensaje} />
 
       <section className="pid-card prg-card pid-scroll" aria-label="Por entregar a Almacenes">
         <div className="prg-card-head">

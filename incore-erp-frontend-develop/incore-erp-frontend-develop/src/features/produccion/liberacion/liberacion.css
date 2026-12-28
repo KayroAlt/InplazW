@@ -27,3 +27,25 @@
   color: var(--pid-red);
   background: color-mix(in srgb, var(--pid-red) 14%, transparent);
 }
+
+.lib .eje-lista thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.lib-volver {
+  display: none;
+}
+
+/* Con poco ancho, primero la lista y, al elegir, solo esa orden. */
+@media (max-width: 1100px) {
+  .lib.lib-elegida :is(.pid-top, .eje-filtros, .eje-cols > .lista-fija) {
+    display: none;
+  }
+
+  .lib-volver {
+    display: inline-flex;
+    margin-bottom: 10px;
+  }
+}

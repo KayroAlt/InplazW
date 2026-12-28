@@ -1,6 +1,7 @@
 /** NEPA: nota de entrega de producto terminado a Almacenes, su recepción y su historial. */
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { usePosicion } from "@/hooks/usePosicion";
 import { Movimientos } from "./wip/Movimientos";
 import { Nepa } from "./wip/Nepa";
 import { Pestanas } from "./wip/Pestanas";
@@ -8,6 +9,7 @@ import "./pedidos-ids/pedidos-ids.css";
 import "./programacion/programacion.css";
 import "./ejecucion/ejecucion.css";
 import "./materiales/materiales.css";
+import "./listas.css";
 
 const VISTAS = [
   { id: "entregas", label: "Entregar y recibir" },
@@ -15,12 +17,13 @@ const VISTAS = [
 ] as const;
 
 export default function NepaPage() {
+  usePosicion();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const vista = VISTAS.find(v => v.id === params.get("vista"))?.id ?? "entregas";
 
   return (
-    <main className="pid prg mat mx-auto w-full max-w-[1600px]">
+    <main className="pid prg mat pagina-larga mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Producto terminado</div>

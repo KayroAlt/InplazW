@@ -7,6 +7,7 @@ import { ChevronRight } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
+import { useListaDetalle } from "@/hooks/usePosicion";
 import { fmt, fmtPct, mensajeError } from "../programacion/programacion.model";
 import { DetalleId } from "./components/DetalleId";
 import { useEjecucion } from "./ejecucion.hooks";
@@ -15,6 +16,7 @@ import "../pedidos-ids/pedidos-ids.css";
 import "../programacion/programacion.css";
 import "../registro/registro.css";
 import "./ejecucion.css";
+import "../listas.css";
 
 export default function EjecucionPage() {
   const [params, setParams] = useSearchParams();
@@ -28,16 +30,17 @@ export default function EjecucionPage() {
   const pedido = Number(params.get("id")) || null;
   if (primero === null && visibles.length) setPrimero(visibles[0].orden_produccion.id);
   const elegido = pedido ?? primero;
+  const { lista, detalle } = useListaDetalle(pedido, !q.isLoading);
 
   if (q.isLoading) return <LoadingState message="Cargando ejecución…" />;
 
   return (
-    <main className={`pid prg reg eje mx-auto w-full max-w-[1600px]${pedido ? " eje-elegida" : ""}`}>
+    <main className={`pid prg reg eje pagina-larga mx-auto w-full max-w-[1600px]${pedido ? " eje-elegida" : ""}`}>
       <header className="pid-top"><h1 className="pid-title">Ejecución</h1></header>
       {q.error && <div className="pid-banner error" role="alert">{mensajeError(q.error)}</div>}
 
       <div className="eje-cols">
-        <section className="eje-trabajos" aria-label="Trabajos">
+        <section className="eje-trabajos lista-fija" aria-label="Trabajos">
           <div className="reg-chips" role="group" aria-label="¿A quién le toca?">
             {FILTROS.map(f => (
               <button key={f.label} type="button" className={`reg-chip${grupo === f.grupo ? " sel" : ""}`} aria-pressed={grupo === f.grupo} onClick={() => setGrupo(f.grupo)}>
@@ -47,25 +50,29 @@ export default function EjecucionPage() {
           </div>
           <input className="pid-input" type="search" placeholder="Buscar ID, cliente, producto o máquina" aria-label="Buscar ID, pedido, cliente, producto o máquina" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
           {visibles.length === 0 && <p className="pid-empty">{ids.length ? "No hay trabajos aquí." : "No hay IDs en seguimiento. Genéralos en Pedidos e IDs."}</p>}
-          {visibles.map(id => {
-            const orden = id.orden_produccion;
-            const tarea = tareaDe(id);
-            return (
-              <button key={orden.id} type="button" className={`reg-trabajo eje-trabajo${orden.id === elegido ? " sel" : ""}`} aria-pressed={orden.id === elegido} onClick={() => setParams({ id: String(orden.id) })}>
-                <span>
-                  <small>{[orden.numero, nombreProducto(id.producto), id.pedido?.cliente].filter(Boolean).join(" · ")}</small>
-                  <strong>{tarea.titulo}</strong>
-                  <span className="reg-linea">
-                    <span className={`pid-badge ${TONO_GRUPO[tarea.grupo]}`}>{tarea.quien}</span>
-                    <small>{id.kg_objetivo ? `${fmt(id.kg_objetivo, 0)} kg · ` : ""}{fmtPct(id.avance_id)}</small>
+          <div ref={lista} className="eje-filas lista-filas">
+            {visibles.map(id => {
+              const orden = id.orden_produccion;
+              const tarea = tareaDe(id);
+              return (
+                <button key={orden.id} type="button" className={`reg-trabajo eje-trabajo${orden.id === elegido ? " sel" : ""}`} data-elegida={orden.id === elegido} aria-pressed={orden.id === elegido} onClick={() => setParams({ id: String(orden.id) })}>
+                  <span>
+                    <small>{[orden.numero, nombreProducto(id.producto), id.pedido?.cliente].filter(Boolean).join(" · ")}</small>
+                    <strong>{tarea.titulo}</strong>
+                    <span className="reg-linea">
+                      <span className={`pid-badge ${TONO_GRUPO[tarea.grupo]}`}>{tarea.quien}</span>
+                      <small>{id.kg_objetivo ? `${fmt(id.kg_objetivo, 0)} kg · ` : ""}{fmtPct(id.avance_id)}</small>
+                    </span>
                   </span>
-                </span>
-                <ChevronRight aria-hidden="true" />
-              </button>
-            );
-          })}
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
         </section>
-        {elegido !== null && <DetalleId key={elegido} id={elegido} onVolver={() => setParams({})} />}
+        <div ref={detalle} className="eje-lado">
+          {elegido !== null && <DetalleId key={elegido} id={elegido} onVolver={() => setParams({})} />}
+        </div>
       </div>
     </main>
   );

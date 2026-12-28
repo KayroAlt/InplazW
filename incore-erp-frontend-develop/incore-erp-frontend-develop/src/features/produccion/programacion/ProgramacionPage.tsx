@@ -2,10 +2,11 @@
  * Programación de producción — replica del prototipo INCORE V0.52-T.1.
  * API: /api/v1/produccion/cronogramas/
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Factory, Layers, RefreshCw } from "lucide-react";
 
 import { LoadingState } from "@/components/ui/States";
+import { aLaVista, usePosicion } from "@/hooks/usePosicion";
 import { CalendarioSemanas } from "./components/CalendarioSemanas";
 import { ColaTrabajoModal } from "./components/ColaTrabajoModal";
 import { IdsPendientes } from "./components/IdsPendientes";
@@ -48,6 +49,7 @@ import {
 import type { Cronograma, CronogramaListado, IdBasico, IdPendiente } from "./programacion.types";
 import "../pedidos-ids/pedidos-ids.css";
 import "./programacion.css";
+import "../listas.css";
 
 type Tab = "integral" | number;
 
@@ -86,6 +88,8 @@ export default function ProgramacionPage() {
   const [cola, setCola] = useState<{ planId: number; version: number | null } | null>(null);
   const [evaluacionId, setEvaluacionId] = useState<number | null>(null);
   const [avance, setAvance] = useState<IdBasico | null>(null);
+  const tableroRef = useRef<HTMLElement>(null);
+  usePosicion();
 
   const tabActual: Tab = tab ?? (areas.find(a => normalizar(a.nombre).includes("extrus"))?.id ?? areas[0]?.id ?? "integral");
   const area = typeof tabActual === "number" ? areas.find(a => a.id === tabActual) ?? null : null;
@@ -365,10 +369,11 @@ export default function ProgramacionPage() {
     setTab(c.area.id);
     setSemana(c.fecha_inicio);
     setVistaMes(mesDe(c.fecha_inicio));
+    aLaVista(tableroRef.current);
   };
 
   return (
-    <main className="pid prg mx-auto w-full max-w-[1600px]">
+    <main className="pid prg pagina-larga mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
@@ -391,7 +396,7 @@ export default function ProgramacionPage() {
 
       {!puede && <div className="pid-banner">Modo consulta: solo el Jefe de Producción puede crear, publicar o reprogramar cronogramas.</div>}
       {mensaje && (
-        <div className={`pid-banner ${mensaje.tipo === "error" ? "error" : "ok"}`} role={mensaje.tipo === "error" ? "alert" : "status"}>
+        <div className={`pid-banner aviso-fijo ${mensaje.tipo === "error" ? "error" : "ok"}`} role={mensaje.tipo === "error" ? "alert" : "status"}>
           {mensaje.texto}{" "}
           <button type="button" className="pid-link" onClick={() => setMensaje(null)}>Cerrar</button>
         </div>
@@ -412,7 +417,7 @@ export default function ProgramacionPage() {
         ))}
       </nav>
 
-      <section className="prg-board">
+      <section ref={tableroRef} className="prg-board">
         <div className="prg-top">
           <CalendarioSemanas
             anio={vistaMes.anio}
@@ -495,7 +500,7 @@ export default function ProgramacionPage() {
 
       {tabActual === "integral" ? (
         <>
-          <IntegralTabla integral={integral} areas={areas} onCargar={id => { if (puedeSalir()) setTab(id); }} onAvance={setAvance} />
+          <IntegralTabla integral={integral} areas={areas} onCargar={id => { if (puedeSalir()) { setTab(id); aLaVista(tableroRef.current); } }} onAvance={setAvance} />
           <div style={{ height: 12 }} />
           <ConsolidadoMateriales lineas={lineasTablero} onAvance={setAvance} />
         </>

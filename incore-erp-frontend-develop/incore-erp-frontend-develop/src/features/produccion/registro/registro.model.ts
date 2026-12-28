@@ -1,4 +1,5 @@
 import type { IdEjecucion, Operacion } from "../ejecucion/ejecucion.types";
+import { coincide } from "../materiales/materiales.model";
 import type { FaseKg } from "../programacion/programacion.types";
 import type { AreaRegistro, Pieza } from "./registro.types";
 
@@ -39,18 +40,35 @@ export const MOTIVOS_ANULAR = ["Peso mal anotado", "Se anotó dos veces"];
 
 export const mayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
-const ANOTAR: Record<AreaRegistro, string> = {
-  extrusion: "Anotar bobina", flexografia: "Anotar bobina", refilado: "Anotar corte", confeccion: "Anotar paquete",
-};
+/** En qué está un trabajo y si el operador ya puede hacer algo con él. */
+export function estadoDe({ etapa }: Trabajo): { label: string; tono: string; toca: boolean } {
+  if (etapa.detenida) return { label: "Máquina parada", tono: "pendiente", toca: true };
+  if (etapa.paso === "producir") return { label: "Trabajando", tono: "en_curso", toca: true };
+  if (etapa.paso === "recibir") return { label: "Por recibir", tono: "pendiente", toca: false };
+  if (etapa.paso === "esperar") return { label: "Sin material", tono: "neutral", toca: false };
+  if (etapa.mezcla?.impide_iniciar) return { label: "Falta la mezcla", tono: "pendiente", toca: false };
+  return { label: "Por iniciar", tono: "finalizado", toca: true };
+}
 
-/** Qué dice la tarjeta de un trabajo y qué le toca hacer al operador. */
-export function estadoDe({ etapa }: Trabajo, area: AreaRegistro): { label: string; tono: string; accion: string; toca: boolean } {
-  if (etapa.detenida) return { label: "Máquina parada", tono: "pendiente", accion: "Volver a arrancar", toca: true };
-  if (etapa.paso === "producir") return { label: "Trabajando", tono: "en_curso", accion: ANOTAR[area], toca: true };
-  if (etapa.paso === "recibir") return { label: "Por recibir", tono: "pendiente", accion: "Ver qué falta", toca: false };
-  if (etapa.paso === "esperar") return { label: "Sin material", tono: "neutral", accion: "Ver qué falta", toca: false };
-  if (etapa.mezcla?.impide_iniciar) return { label: "Falta la mezcla", tono: "pendiente", accion: "Ver qué falta", toca: false };
-  return { label: "Por iniciar", tono: "finalizado", accion: "Iniciar", toca: true };
+export interface MaquinaConTrabajos {
+  codigo: string;
+  /** El primero es el que manda: lo que está en marcha o lo que ya se puede iniciar. */
+  trabajos: Trabajo[];
+}
+
+/** Una entrada por máquina, por código. `esperan`: a las que todavía les falta material, mezcla o recibir. */
+export function porMaquina(trabajos: Trabajo[], busqueda = ""): { listas: MaquinaConTrabajos[]; esperan: MaquinaConTrabajos[] } {
+  const grupos = new Map<string, Trabajo[]>();
+  for (const t of trabajos) {
+    const { equipo } = t.etapa;
+    if (!coincide(busqueda, equipo.codigo, equipo.nombre, t.id.orden_produccion.numero, t.id.pedido?.numero, t.id.pedido?.cliente, t.id.producto?.nombre, t.id.producto?.medida)) continue;
+    grupos.set(equipo.codigo, [...(grupos.get(equipo.codigo) ?? []), t]);
+  }
+  const maquinas = [...grupos]
+    .map(([codigo, suyos]) => ({ codigo, trabajos: suyos.sort((a, b) => Number(estadoDe(b).toca) - Number(estadoDe(a).toca)) }))
+    .sort((a, b) => a.codigo.localeCompare(b.codigo, "es", { numeric: true }));
+  const lista = (m: MaquinaConTrabajos) => estadoDe(m.trabajos[0]).toca;
+  return { listas: maquinas.filter(lista), esperan: maquinas.filter(m => !lista(m)) };
 }
 
 /** Flexografía conserva el número con el que la bobina salió de Extrusión. */

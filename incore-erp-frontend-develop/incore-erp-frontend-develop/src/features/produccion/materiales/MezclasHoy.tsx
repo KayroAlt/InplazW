@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
+import { useAbiertoALaVista } from "@/hooks/usePosicion";
 import { addDays, esFechaIso } from "../programacion/programacion.model";
 import { diaLargo, kgTotal } from "../programacion/trabajos-dia.model";
 import { Barra } from "../registro/Barra";
@@ -30,6 +31,7 @@ export function MezclasHoy({ inicial }: { inicial: OpcionHoy | null }) {
   const [abierto, setAbierto] = useState<Abierto | null>(null);
   const [aviso, setAviso] = useState("");
   const [opcion, setOpcion] = useState<OpcionHoy | null>(inicial);
+  useAbiertoALaVista(abierto, ".mat-tarjeta.sel");
   const hoyQ = useNecesidades();
   const hastaQ = useNecesidades(elegida);
   const mezclasQ = useMezclas();

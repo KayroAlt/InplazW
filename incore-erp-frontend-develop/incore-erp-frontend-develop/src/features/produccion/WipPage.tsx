@@ -1,6 +1,7 @@
 /** WIP: material que se mueve entre las áreas, con su historial y su kardex. Lo que va a Almacenes está en NEPA. */
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 
+import { usePosicion } from "@/hooks/usePosicion";
 import { Entregas } from "./wip/Entregas";
 import { Kardex } from "./wip/Kardex";
 import { KardexArea } from "./wip/KardexArea";
@@ -10,6 +11,7 @@ import "./pedidos-ids/pedidos-ids.css";
 import "./programacion/programacion.css";
 import "./ejecucion/ejecucion.css";
 import "./materiales/materiales.css";
+import "./listas.css";
 
 const VISTAS = [
   { id: "entregas", label: "Entre áreas" },
@@ -19,6 +21,7 @@ const VISTAS = [
 ] as const;
 
 export default function WipPage() {
+  usePosicion();
   const [params, setParams] = useSearchParams();
   const vista = VISTAS.find(v => v.id === params.get("vista"))?.id ?? "entregas";
   const orden = Number(params.get("id")) || null;
@@ -27,7 +30,7 @@ export default function WipPage() {
   if (params.get("vista") === "nepa") return <Navigate to="/produccion/nepa" replace />;
 
   return (
-    <main className="pid prg mat mx-auto w-full max-w-[1600px]">
+    <main className="pid prg mat pagina-larga mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>

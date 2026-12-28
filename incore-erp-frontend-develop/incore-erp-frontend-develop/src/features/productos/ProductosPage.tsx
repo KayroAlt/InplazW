@@ -14,6 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { usePosicion } from "@/hooks/usePosicion";
 import FichaTecnicaPDF from "./FichaTecnicaPDF";
 
 import {
@@ -38,6 +39,7 @@ import type { PrecioProducto, Producto, ProductoComercialDetalle } from "./produ
 import "./productos-oscuro.css";
 
 export default function ProductosPage() {
+  usePosicion();
   const [catalogo, setCatalogo] = useState<"todos" | "comerciales" | "homologados">("todos");
   const [search, setSearch] = useState("");
   const [categoria, setCategoria] = useState("");

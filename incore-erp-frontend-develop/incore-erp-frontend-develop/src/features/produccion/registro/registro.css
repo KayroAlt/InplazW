@@ -29,7 +29,7 @@
 
 .reg-cuerpo {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
   align-items: start;
   gap: 16px;
   padding: 16px;
@@ -44,9 +44,132 @@
 
 /* ------------------------------------------------------------------ Trabajos */
 
-.reg-trabajos {
+.reg-trabajos,
+.reg-filas {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+
+.reg-lado {
+  min-width: 0;
+}
+
+.reg .reg-buscar {
+  flex: none;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 16px;
+}
+
+/* Aire para que el borde de lo elegido no se corte. */
+.reg-filas {
+  align-content: start;
+  gap: 8px;
+  margin: 0 -4px;
+  padding: 4px;
+}
+
+.reg-filas h3 {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pid-muted-2);
+}
+
+.reg-maquina {
+  border: 1px solid var(--pid-border);
+  border-radius: 10px;
+  background: var(--pid-card);
+}
+
+.reg-maquina.sel {
+  border-color: var(--pid-blue);
+  box-shadow: 0 0 0 1px var(--pid-blue);
+}
+
+.reg-renglon,
+.reg-suyo,
+.reg-espera {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--pid-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reg-renglon {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+}
+
+.reg-renglon svg {
+  width: 20px;
+  height: 20px;
+  color: var(--pid-muted-2);
+}
+
+.reg-renglon strong {
+  font-size: 18px;
+}
+
+.reg-renglon .pid-badge {
+  font-size: 13px;
+}
+
+.reg-renglon small,
+.reg-suyo small {
+  display: block;
+  font-size: 14px;
+  color: var(--pid-muted-2);
+}
+
+/* Un renglón por máquina: lo que no cabe se lee al abrirla. */
+.reg-renglon small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reg-suyo {
+  display: block;
+  padding: 9px 12px;
+  border-top: 1px solid var(--pid-divider);
+  border-radius: 0;
+  font-size: 15px;
+}
+
+.reg-suyo:last-child {
+  border-radius: 0 0 10px 10px;
+}
+
+.reg-suyo.sel {
+  background: var(--prg-info-bg);
+  box-shadow: inset 4px 0 0 var(--pid-blue);
+}
+
+.reg-espera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.reg-espera > span:last-child {
+  color: var(--pid-blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .reg-trabajo {
@@ -78,22 +201,6 @@
 
 .reg-trabajo .pid-badge {
   font-size: 13px;
-}
-
-.reg-toca {
-  display: grid;
-  place-items: center;
-  min-height: 44px;
-  border-radius: 10px;
-  background: var(--pid-btn-blue);
-  color: #fff;
-  font-weight: 700;
-}
-
-.reg-toca.falta {
-  border: 1px solid var(--pid-btn-border);
-  background: none;
-  color: var(--pid-btn-text);
 }
 
 .reg-linea {
@@ -414,7 +521,7 @@
   min-height: 32px;
 }
 
-.reg :is(.reg-trabajo, .reg-boton, .reg-opcion, .reg-chip, .reg-enlace, summary):focus-visible {
+.reg :is(.reg-trabajo, .reg-renglon, .reg-suyo, .reg-espera, .reg-boton, .reg-opcion, .reg-chip, .reg-enlace, summary):focus-visible {
   outline: 3px solid var(--pid-blue);
   outline-offset: 2px;
 }
@@ -626,7 +733,7 @@
     padding: 12px;
   }
 
-  .reg:not(.reg-elegida) .reg-hoja,
+  .reg:not(.reg-elegida) .reg-lado,
   .reg.reg-elegida :is(.pid-top, .prg-tabs, .reg-trabajos) {
     display: none;
   }

@@ -1,6 +1,7 @@
 /** Consultas de Mezclas de hoy: las cargas hechas, las entregas con sus devoluciones y cuánto usó cada trabajo. */
 import { useState } from "react";
 
+import { useAbiertoALaVista } from "@/hooks/usePosicion";
 import { Ventana } from "../programacion/components/Reportes";
 import { num } from "../programacion/programacion.model";
 import { errorKg, useEnvio } from "./envio";
@@ -20,7 +21,7 @@ function Diferencia({ kg: valor, motivo }: { kg: string; motivo: string }) {
 
 function Cargas({ orden, veCostos }: { orden: OrdenPreparada; veCostos: boolean }) {
   return (
-    <div className="mat-bloque">
+    <div className="mat-bloque mat-cargas-abiertas">
       <TablaReparto filas={orden.materiales} cargas={orden.preparadas.map(p => ({ titulo: p.codigo, kg: num(p.kg_previstos) }))} veCostos={veCostos} />
       <ul className="mat-lista">
         {orden.preparadas.map(p => (
@@ -38,6 +39,7 @@ function Cargas({ orden, veCostos }: { orden: OrdenPreparada; veCostos: boolean 
 export function CargasHechas({ ordenes, gestiona, veCostos }: { ordenes: OrdenPreparada[]; gestiona: boolean; veCostos: boolean }) {
   const accion = useAccion();
   const [abierta, setAbierta] = useState<number | null>(null);
+  useAbiertoALaVista(abierta, ".mat-cargas-abiertas");
   const [anular, setAnular] = useState<OrdenPreparada | null>(null);
   const orden = ordenes.find(o => o.id === abierta);
   return (

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ vi.mock("../tintas/TintasEtapa", () => ({ TintasEtapa: () => null }));
 vi.mock("../tintas/tintas.api", () => ({ useTintasEtapa: () => ({ data: { pedidos: [{ estado: "entregado" }] } }) }));
 
 import RegistroPage from "./RegistroPage";
-import { estadoDe, leerPeso, siguienteNumero, trabajosDe } from "./registro.model";
+import { estadoDe, leerPeso, porMaquina, siguienteNumero, trabajosDe } from "./registro.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
@@ -287,6 +287,84 @@ describe("RegistroPage", () => {
   });
 });
 
+describe("lista de máquinas", () => {
+  const trabajo = (n: number, extra: Partial<OperacionDetalle> = {}) => id(
+    [operacion({ id: n, equipo: maquina(n, `EXT-${String(n).padStart(2, "0")}`), ...extra })],
+    { orden_produccion: { id: n, numero: `OT-${n}`, estado: "en_proceso" } },
+  );
+  const muchas = [
+    ...Array.from({ length: 22 }, (_, i) => trabajo(i + 1)),
+    trabajo(30, { equipo: maquina(5, "EXT-05"), paso: "iniciar" }),
+    trabajo(31, { paso: "esperar" }),
+  ];
+  const lista = () => screen.findByRole("group", { name: "Máquinas de Extrusión" });
+
+  function abrirMuchas(ruta = "/produccion/registro") {
+    eje.listar.mockResolvedValue({ puede_gestionar: true, puede_ejecutar: true, ids: muchas });
+    reg.hoja.mockImplementation((etapa: number) => {
+      const suyo = muchas.find(x => x.operaciones[0].id === etapa)!;
+      return Promise.resolve({ ...hoja(suyo.operaciones[0] as OperacionDetalle), orden_produccion: suyo.orden_produccion });
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[ruta]}><RegistroPage /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    [...Object.values(eje), ...Object.values(reg)].forEach(fn => fn.mockReset());
+  });
+
+  it("muestra un renglón por máquina, despliega la que tiene varios trabajos y pliega las que esperan", async () => {
+    const user = userEvent.setup();
+    abrirMuchas();
+    const grupo = within(await lista());
+    expect(grupo.getAllByRole("button", { name: /^EXT-/ })).toHaveLength(22);
+    expect(grupo.queryByRole("button", { name: /EXT-31/ })).not.toBeInTheDocument();
+    await user.click(grupo.getByRole("button", { name: /^EXT-05/ }));
+    await user.click(grupo.getByRole("button", { name: /^OT-30/ }));
+    expect(await screen.findByRole("heading", { name: /OT-30/ })).toBeInTheDocument();
+    await user.click(grupo.getByRole("button", { name: /Todavía no pueden trabajar \(1\)/ }));
+    expect(grupo.getByRole("button", { name: /^EXT-31/ })).toBeInTheDocument();
+  });
+
+  it("busca por máquina o por ID, también entre las que esperan", async () => {
+    const user = userEvent.setup();
+    abrirMuchas();
+    const grupo = within(await lista());
+    const buscar = grupo.getByRole("searchbox");
+    await user.type(buscar, "ext-31");
+    expect(grupo.getAllByRole("button")).toHaveLength(1);
+    await user.clear(buscar);
+    await user.type(buscar, "OT-30");
+    await user.click(grupo.getByRole("button", { name: /^EXT-05/ }));
+    expect(await screen.findByRole("heading", { name: /OT-30/ })).toBeInTheDocument();
+    await user.type(buscar, "zzz");
+    expect(grupo.getByText(/Ninguna máquina ni ID coincide/)).toBeInTheDocument();
+  });
+
+  it("recuerda la última máquina: la próxima vez sale primera y con su hoja", async () => {
+    const user = userEvent.setup();
+    abrirMuchas();
+    await user.click(within(await lista()).getByRole("button", { name: /^EXT-17/ }));
+    expect(within(await lista()).queryByText("Mi máquina")).not.toBeInTheDocument();
+    cleanup();
+    abrirMuchas();
+    const grupo = within(await lista());
+    expect(grupo.getByText("Mi máquina")).toBeInTheDocument();
+    expect(grupo.getAllByRole("button")[0]).toHaveTextContent("EXT-17");
+    expect(await screen.findByRole("heading", { name: /OT-17/ })).toBeInTheDocument();
+  });
+
+  it("abre aunque lo guardado en el equipo esté dañado", async () => {
+    localStorage.setItem("inplaz-anotar-produccion", "{mal");
+    abrirMuchas();
+    expect(await lista()).toBeInTheDocument();
+  });
+});
+
 describe("registro.model", () => {
   it("lee pesos con el punto como decimal", () => {
     expect([leerPeso("1.700"), leerPeso("1,7"), leerPeso(""), leerPeso("x")]).toEqual([1.7, 1.7, 0, null]);
@@ -301,9 +379,19 @@ describe("registro.model", () => {
     expect(trabajosDe(ids, "flexografia")).toEqual([]);
   });
 
-  it("dice en la tarjeta qué toca y no reutiliza números", () => {
-    const de = (o: Partial<OperacionDetalle>) => estadoDe({ id: id([]), etapa: operacion(o), fase: undefined }, "confeccion").accion;
-    expect([de({}), de({ detenida: true }), de({ paso: "iniciar" }), de({ paso: "esperar" })]).toEqual(["Anotar paquete", "Volver a arrancar", "Iniciar", "Ver qué falta"]);
+  it("dice si ya se puede trabajar y no reutiliza números", () => {
+    const de = (o: Partial<OperacionDetalle>) => estadoDe({ id: id([]), etapa: operacion(o), fase: undefined }).toca;
+    expect([de({}), de({ detenida: true }), de({ paso: "iniciar" }), de({ paso: "esperar" })]).toEqual([true, true, true, false]);
     expect([siguienteNumero([]), siguienteNumero([pieza({ numero: 3, anulada: true }), pieza()])]).toEqual([1, 4]);
+  });
+
+  it("junta los trabajos por máquina, en orden, y aparta las que esperan", () => {
+    const de = (etapa: number, codigo: string, paso: OperacionDetalle["paso"]) => id([operacion({ id: etapa, paso, equipo: maquina(etapa, codigo) })]);
+    const trabajos = trabajosDe([de(1, "EXT-10", "producir"), de(2, "EXT-2", "esperar"), de(3, "EXT-2", "iniciar"), de(4, "EXT-7", "recibir")], "extrusion");
+    const { listas, esperan } = porMaquina(trabajos);
+    expect(listas.map(m => [m.codigo, m.trabajos.map(t => t.etapa.id)])).toEqual([["EXT-2", [3, 2]], ["EXT-10", [1]]]);
+    expect(esperan.map(m => m.codigo)).toEqual(["EXT-7"]);
+    expect(porMaquina(trabajos, "ext-7").esperan).toHaveLength(1);
+    expect(porMaquina(trabajos, "ext-7").listas).toHaveLength(0);
   });
 });

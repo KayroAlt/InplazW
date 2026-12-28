@@ -12,6 +12,7 @@ import {
   Trash2,
   AlertTriangle,
 } from "lucide-react";
+import { usePosicion } from "@/hooks/usePosicion";
 
 import {
   useMaquinarias,
@@ -37,6 +38,7 @@ type ToastState = {
 type FiltroEstado = "todos" | "operativo" | "mantenimiento" | "fuera_servicio";
 
 export default function MaquinariaPage() {
+  usePosicion();
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>("todos");
   const [filtroArea, setFiltroArea] = useState("");
