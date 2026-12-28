@@ -558,6 +558,7 @@ def necesidades(fecha: date) -> dict:
     """Mezcla que falta para los trabajos habilitados en Extrusión hasta la fecha."""
     indice = prog_svc.indice_cartera()
     por_procesar: dict[int, Decimal] = {}
+    maquinas: dict[int, set[str]] = {}
     ordenes = {}
     planes = PlanProduccion.objects.filter(
         estado=PlanProduccion.Estado.PUBLICADO, area_produccion__isnull=False, fecha_inicio__isnull=False,
@@ -568,7 +569,7 @@ def necesidades(fecha: date) -> dict:
         # Vencida la semana, sus saldos pasan al siguiente ciclo.
         if prog_svc.estado_visual(plan) == "pendiente_cierre":
             continue
-        todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan).select_related("orden_produccion"))
+        todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan).select_related("orden_produccion", "equipo"))
         hechos = cola_svc.kg_hechos(plan, todas, indice)
         for h in todas:
             ctx = indice.get(h.orden_produccion_id)
@@ -580,6 +581,7 @@ def necesidades(fecha: date) -> dict:
             if saldo > prog_svc.TOLERANCIA:
                 ordenes[h.orden_produccion_id] = h.orden_produccion
                 por_procesar[h.orden_produccion_id] = por_procesar.get(h.orden_produccion_id, CERO) + saldo
+                maquinas.setdefault(h.orden_produccion_id, set()).add(h.equipo.codigo)
 
     flujos = flujo_por_id(ordenes, indice)
     asignadas = {
@@ -595,6 +597,7 @@ def necesidades(fecha: date) -> dict:
         mezcla = asignadas.get(orden_id)
         ids.append({
             **cola_svc._info_id(indice.get(orden_id), orden=orden),
+            "maquinas": sorted(maquinas[orden_id]),
             "mezcla": mezcla and mezcla.id,
             "kg_por_procesar": por_procesar[orden_id],
             "kg_entregados": entrada,
