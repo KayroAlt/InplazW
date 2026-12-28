@@ -2,12 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/api/api.config";
 import type { Respuesta } from "../ejecucion/ejecucion.types";
-import type { DatosEntrega, DatosMermaDePaso, Entregas, FiltroKardexArea, FiltroMovimientos, KardexArea, KardexId, Movimientos, NepaPendientes } from "./wip.types";
+import type { Comprobante, DatosEntrega, DatosMermaDePaso, Entregas, FiltroKardexArea, FiltroMovimientos, KardexArea, KardexId, Movimientos, NepaPendientes } from "./wip.types";
 
 const BASE = "/produccion/wip/";
 
 export const wipApi = {
   entregas: () => api.get<Entregas>(BASE),
+  comprobante: (id: number) => api.get<Comprobante>(`${BASE}${id}/`),
   nepa: () => api.get<NepaPendientes>(`${BASE}nepa/`),
   movimientos: (filtro: FiltroMovimientos) => api.get<Movimientos>(`${BASE}movimientos/`, { params: { ...filtro } }),
   kardex: (orden: number) => api.get<KardexId>(`${BASE}kardex/${orden}/`),
@@ -24,6 +25,8 @@ export const wipApi = {
 const KEY = ["produccion", "wip"] as const;
 
 export const useEntregas = () => useQuery({ queryKey: [...KEY, "entregas"], queryFn: wipApi.entregas, refetchInterval: 30_000 });
+export const useComprobante = (id: number | null) =>
+  useQuery({ queryKey: [...KEY, "comprobante", id], queryFn: () => wipApi.comprobante(id!), enabled: id !== null });
 export const useNepa = () => useQuery({ queryKey: [...KEY, "nepa"], queryFn: wipApi.nepa, refetchInterval: 30_000 });
 export const useMovimientos = (filtro: FiltroMovimientos) =>
   useQuery({ queryKey: [...KEY, "movimientos", filtro], queryFn: () => wipApi.movimientos(filtro), placeholderData: previo => previo });

@@ -38,10 +38,13 @@ export interface Entrega {
   destino: string;
   /** Entrega de producto terminado a Almacenes. */
   es_nepa: boolean;
+  producto: string;
   sin_procesar: boolean;
   /** Por qué se movió fuera de la ruta. */
   motivo_desvio: string;
   kg: string;
+  /** Rollos o paquetes; null si no se anotó. */
+  bultos: number | null;
   kg_recibidos: string | null;
   kg_diferencia: string | null;
   estado: EstadoEntrega;
@@ -61,6 +64,11 @@ export interface Entrega {
   diferencia_por: string;
 }
 
+export interface Comprobante extends Entrega {
+  /** A dónde va después de su destino. Vacío si el destino es Almacenes o es una merma. */
+  sigue: string;
+}
+
 export interface ListoArea extends Listo {
   cliente: string;
   producto: string;
@@ -70,6 +78,7 @@ export interface ListoArea extends Listo {
 
 export interface Entregas {
   puede_ejecutar: boolean;
+  areas: Area[];
   listos: ListoArea[];
   /** Material que está en un área fuera de su ruta. */
   de_paso: ListoArea[];
@@ -101,6 +110,7 @@ export interface FiltroMovimientos {
   desde?: string;
   hasta?: string;
   busqueda?: string;
+  con_diferencia?: 1;
   pagina?: number;
 }
 
@@ -136,6 +146,10 @@ export interface LineaKardex {
   salida: string | null;
   sin_peso: boolean;
   saldo: string | null;
+  /** Para abrir su comprobante; null si no es un traspaso. */
+  entrega: number | null;
+  /** El área del otro lado del traspaso. */
+  otra_area: string;
 }
 
 interface TotalesKardex {
@@ -149,11 +163,19 @@ interface TotalesKardex {
 
 /** Entradas y salidas de un área entre dos fechas. */
 export interface KardexArea extends TotalesKardex {
-  areas: Area[];
+  /** Con lo que hay ahora en cada una, sin importar las fechas. */
+  areas: Array<Area & { kg: string; ids: number }>;
   area: Area | null;
   desde: string;
   hasta: string;
-  ids: Array<TotalesKardex & { orden_produccion: { id: number; numero: string }; producto: string; cliente: string }>;
+  ids: Array<TotalesKardex & {
+    orden_produccion: { id: number; numero: string };
+    producto: string;
+    cliente: string;
+    /** Lo que tiene ahora, sin importar las fechas. */
+    por_trabajar: string;
+    listo: string;
+  }>;
   lineas: Array<LineaKardex & { orden_produccion: { id: number; numero: string } }>;
 }
 
@@ -163,7 +185,36 @@ export interface FiltroKardexArea {
   hasta?: string;
 }
 
+export interface Traspaso {
+  entrega: number;
+  numero: string;
+  kg: string;
+  kg_diferencia: string | null;
+  estado: EstadoEntrega;
+  es_nepa: boolean;
+  es_apertura: boolean;
+  origen: string;
+  destino: string;
+}
+
+/** Un área en el recorrido de un ID. Los totales son null si hay registros en unidades sin peso. */
+export interface Parada {
+  area: string;
+  /** Fuera de la ruta. */
+  de_paso: boolean;
+  saldo: string | null;
+  kg_recibio: string | null;
+  recibio: Traspaso[];
+  kg_produjo: string | null;
+  produjo: Array<{ lote: string; kg: string | null }>;
+  kg_perdio: string | null;
+  perdio: Array<{ tipo: string; kg: string | null }>;
+  kg_entrego: string | null;
+  entrego: Traspaso[];
+}
+
 export interface KardexId extends IdBasico {
+  recorrido: Parada[];
   areas: AreaKardex[];
   /** Áreas fuera de la ruta por las que pasó. */
   de_paso: Array<{ area: string; saldo: string | null; lineas: LineaKardex[] }>;
@@ -176,6 +227,7 @@ export interface DatosEntrega {
   kg: string;
   calidad_por: string;
   observaciones: string;
+  bultos?: number;
   /** Solo si no va adonde indica la ruta. */
   destino?: number;
   motivo?: string;

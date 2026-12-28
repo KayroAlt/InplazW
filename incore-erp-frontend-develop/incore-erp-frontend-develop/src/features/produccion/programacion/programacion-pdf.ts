@@ -8,7 +8,7 @@ import { addDays, fmt, fmtBs, fmtPct } from "./programacion.model";
 import type { ColaTrabajo, DocumentoCronograma, EvaluacionCronograma, IdBasico } from "./programacion.types";
 
 /* jsPDF con Helvetica solo admite Latin-1: se reemplazan los caracteres que no entran. */
-const latin1 = (value: string) =>
+export const latin1 = (value: string) =>
   value
     .replace(/[—–]/g, "-")
     .replace(/→/g, "->")

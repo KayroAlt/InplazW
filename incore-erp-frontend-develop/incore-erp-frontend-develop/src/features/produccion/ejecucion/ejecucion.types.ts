@@ -138,4 +138,7 @@ export interface Respuesta {
   mensaje: string;
   /** Registro creado o modificado, si la acción lo devuelve. */
   id?: number;
+  /** Traspaso creado o cerrado: con esto se abre su comprobante. */
+  entrega?: number;
+  numero?: string;
 }

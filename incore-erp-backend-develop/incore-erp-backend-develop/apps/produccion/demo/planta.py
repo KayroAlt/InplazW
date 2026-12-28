@@ -29,6 +29,7 @@ AREA = {EXT: "Extrusión", FLEX: "Flexografía", CONF: "Confección", REF: "Refi
 LA_PAZ = ZoneInfo("America/La_Paz")
 OPERADORES = ("Operador A", "Operador B", "Operador C", "Operador D")
 CENTESIMA = Decimal("0.01")
+KG_POR_BULTO = 40
 
 
 class DemoError(Exception):
@@ -218,6 +219,7 @@ class Planta:
         `diferencia` es el motivo de haber recibido menos; `opciones` pasan a wip_service.entregar.
         """
         kg = t.listo[proceso] if kg is None else dec(kg)
+        opciones.setdefault("bultos", max(round(kg / KG_POR_BULTO), 1))
         entrega = wip.entregar(self.usuario, t.etapas[proceso], kg, **opciones)
         t.listo[proceso] -= kg
         if recibir:

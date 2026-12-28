@@ -1119,6 +1119,7 @@ class EntregaProduccion(models.Model):
     sin_procesar = models.BooleanField(default=False,help_text="Material que la etapa recibió y todavía no trabajó")
     motivo_desvio = models.CharField(max_length=255,blank=True,default="",help_text="Por qué el material se mueve fuera de la ruta")
     kg = models.DecimalField(max_digits=12,decimal_places=2,)
+    bultos = models.PositiveIntegerField(null=True,blank=True,help_text="Cuántos rollos o paquetes se entregan. Vacío: no se anotó")
     estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.EN_TRANSITO,)
     calidad_por = models.CharField(max_length=150,blank=True,help_text="Quién dio el visto bueno de Calidad a esta entrega")
     observaciones = models.CharField(max_length=255,blank=True,)
