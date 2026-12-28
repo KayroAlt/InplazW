@@ -33,7 +33,7 @@ _ESPEC_EVALUADA = (
     "evaluacion_viabilidad__evaluacion_comercial"
     "__especificacion_producto_solicitado_version__especificacion_producto_solicitado"
 )
-_VERSIONES = (
+RUTAS_VERSION = (
     "pedido_detalle__producto_version",
     f"{_ESPEC}__producto_version_creado",
     "evaluacion_viabilidad__producto_version",
@@ -56,8 +56,8 @@ FICHA_BOLSA = (
 def _ordenes():
     return OrdenProduccion.objects.select_related(
         "pedido_detalle__pedido__cuenta_comercial__ejecutivo_asignado",
-        *[f"{ruta}__producto__homologado_por" for ruta in _VERSIONES],
-        *[f"{ruta}__especificacion_bolsa" for ruta in _VERSIONES],
+        *[f"{ruta}__producto__homologado_por" for ruta in RUTAS_VERSION],
+        *[f"{ruta}__especificacion_bolsa" for ruta in RUTAS_VERSION],
         "revisada_comercialmente_por",
     )
 

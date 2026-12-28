@@ -1,192 +1,206 @@
-import { useState } from "react";
+/** Lo que toca ahora en una etapa: qué falta, a quién le toca y el botón de ese paso. */
+import { useState, type ReactNode } from "react";
+import { Check, CircleAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import { fmt, fmtPct, num } from "../../programacion/programacion.model";
-import type { FaseKg } from "../../programacion/programacion.types";
+import { fmt, num } from "../../programacion/programacion.model";
+import { Barra } from "../../registro/Barra";
+import { Motivos } from "../../registro/Motivos";
+import { DESPERDICIO, mayuscula, MOTIVOS_TERMINAR } from "../../registro/registro.model";
+import { FormEntregar } from "../../wip/Ventanas";
 import { ejecucionApi } from "../ejecucion.api";
-import { fechaHora } from "../ejecucion.model";
-import type { OperacionDetalle, Respuesta } from "../ejecucion.types";
-import { VentanaEntregar } from "../../wip/Ventanas";
-import { AvisoMezcla } from "./AvisoMezcla";
-import { FormCalidad, FormFinalizar, FormMerma, FormProduccion, FormReabrir } from "./Formularios";
+import { completa, fechaHora, leToca, tareaDeEtapa, TONO_GRUPO } from "../ejecucion.model";
+import type { IdEjecucionDetalle, OperacionDetalle, Respuesta } from "../ejecucion.types";
+import { FormCalidad, FormMerma, FormProduccion, FormReabrir } from "./Formularios";
+import { RecibirEnAlmacenes, RecibirEnEtapa } from "./Recibir";
+import { SelectMaquina } from "./SelectMaquina";
 
-const ESTADO = { pendiente: "Pendiente", en_proceso: "En proceso", completada: "Terminada" } as const;
-const TONO = { pendiente: "neutral", en_proceso: "en_curso", completada: "finalizado" } as const;
-const CALIDAD = { aprobado: "aprobada", observado: "observada", rechazado: "rechazada" } as const;
+type Panel = "produccion" | "merma" | "finalizar" | "entregar" | "recibir" | "almacenes" | "revisar" | "maquina";
 
-export function Etapa({ operacion: o, fase, actual, activa, orden, bloqueada, gestiona, ejecuta, ocupado, ejecutar, onHecho }: {
+interface Props {
+  id: IdEjecucionDetalle;
   operacion: OperacionDetalle;
-  fase?: FaseKg;
-  actual: boolean;
-  /** La ruta está aprobada y el ID no terminó. */
-  activa: boolean;
-  orden: { id: number; numero: string };
-  bloqueada: boolean;
-  gestiona: boolean;
-  ejecuta: boolean;
   ocupado: boolean;
   ejecutar: (fn: () => Promise<Respuesta>) => Promise<boolean>;
   onHecho: (mensaje: string) => void;
-}) {
-  const [form, setForm] = useState<"produccion" | "merma" | "finalizar" | null>(null);
-  const [entregando, setEntregando] = useState(false);
-  // Dos etapas pueden estar en marcha a la vez: cada una muestra su propio paso.
-  const paso = activa ? o.paso : null;
-  const cerrar = () => setForm(null);
-  const enviar = async (fn: () => Promise<Respuesta>) => {
-    if (await ejecutar(fn)) cerrar();
+}
+
+function Requisitos({ id: d, operacion: o }: Pick<Props, "id" | "operacion">) {
+  const primera = o.wip.recibido === null;
+  const lista: Array<[titulo: string, falta: string | null]> = [["Ruta aprobada", null], ["Orden aceptada y producto homologado", d.bloqueo]];
+  if (o.mezcla) lista.push(["Mezcla recibida", o.mezcla.impide_iniciar]);
+  if (!primera) lista.push([`Material recibido: ${fmt(o.wip.recibido, 2)} kg`, null]);
+  return (
+    <ul className="reg-pasos">
+      {lista.map(([titulo, falta]) => (
+        <li key={titulo} className={falta ? "falta" : undefined}>
+          {falta ? <CircleAlert aria-label="Falta" /> : <Check aria-label="Listo" />}
+          <span><b>{titulo}</b>{falta && <small>{falta}</small>}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props) {
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const fase = d.fases?.[d.operaciones.findIndex(x => x.id === o.id)];
+  const tarea = tareaDeEtapa(o, d);
+  const ejecuta = d.puede_ejecutar;
+  const gestiona = d.puede_gestionar;
+  const lista = completa(o, d);
+  const incompleta = (fase?.avance ?? 100) < 100;
+  const pendiente = num(fase?.pendiente_kg);
+  const porRecibir = num(o.wip.por_recibir) > 0;
+  const enAlmacenes = o.wip.a_almacenes && num(o.wip.en_transito) > 0;
+  const rechazada = o.calidad_final?.resultado === "rechazado";
+  const reabierta = o.reaperturas[0];
+
+  const enviar = async (fn: () => Promise<Respuesta>) => { if (await ejecutar(fn)) setPanel(null); };
+  const hecho = (mensaje: string) => { setPanel(null); onHecho(mensaje); };
+  const entregar = (
+    <FormEntregar
+      key={o.wip.por_entregar ?? "sin-peso"}
+      listo={{ operacion: o.id, orden_produccion: d.orden_produccion, origen: o.etapa, destino: o.wip.destino, kg: o.wip.por_entregar, requiere_visto_bueno: o.wip.requiere_visto_bueno }}
+      onCerrar={() => undefined}
+      onHecho={hecho}
+    />
+  );
+  const recibir = <RecibirEnEtapa orden={d.orden_produccion.id} destino={o.etapa} onHecho={hecho} />;
+  const almacenes = <RecibirEnAlmacenes orden={d.orden_produccion.id} onHecho={hecho} />;
+  const revisar = <FormCalidad ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.calidadFinal(o.id, datos))} />;
+
+  // Lo principal cuando la etapa ya no tiene un paso propio: entregar o, si todo está en camino, que Almacenes confirme.
+  const entrega = o.paso === null && o.wip.puede_entregar && (o.wip.falta_entregar || !enAlmacenes);
+  const soloAlmacenes = o.paso === null && !entrega && enAlmacenes;
+
+  const PANELES: Record<Panel, { titulo: string; contenido: ReactNode }> = {
+    produccion: {
+      titulo: `Anotar producción de ${o.etapa}`,
+      contenido: <FormProduccion operacion={o} ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarProduccion(o.id, datos))} />,
+    },
+    merma: {
+      titulo: `Anotar ${DESPERDICIO}`,
+      contenido: <FormMerma ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarMerma(o.id, datos))} />,
+    },
+    finalizar: {
+      titulo: incompleta ? `${pendiente > 0 ? `Faltan ${fmt(pendiente, 2)} kg. ` : ""}¿Por qué terminas antes?` : `¿Terminar ${o.etapa}?`,
+      contenido: (
+        <>
+          <p>Después ya no podrás anotar más en {o.etapa}.</p>
+          {incompleta
+            ? <Motivos opciones={MOTIVOS_TERMINAR} confirmar={`Terminar ${o.etapa}`} ocupado={ocupado} onEnviar={motivo => void enviar(() => ejecucionApi.finalizar(o.id, motivo))} />
+            : <button type="button" className="reg-boton verde" disabled={ocupado} onClick={() => void enviar(() => ejecucionApi.finalizar(o.id, ""))}>Terminar {o.etapa}</button>}
+        </>
+      ),
+    },
+    entregar: { titulo: `Entregar a ${o.wip.destino}`, contenido: entregar },
+    recibir: { titulo: `Recibir en ${o.etapa}`, contenido: recibir },
+    almacenes: { titulo: "Recibir en Almacenes", contenido: almacenes },
+    revisar: { titulo: `Revisar otra vez ${o.etapa}`, contenido: revisar },
+    maquina: { titulo: "Usar otra máquina", contenido: <SelectMaquina operacion={o} ocupado={ocupado} onCambiar={(op, equipo) => void enviar(() => ejecucionApi.cambiarMaquina(op, equipo))} /> },
   };
-  const eligeMaquina = o.estado === "pendiente" && gestiona && o.alternativas.length > 1;
-  const programadaViable = o.alternativas.some(a => a.id === o.maquina_programada?.id);
-  const hecho = [
-    o.kg_producidos !== null && `${fmt(o.kg_producidos)} kg`,
-    o.unidades_producidas && `${fmt(o.unidades_producidas, 0)} unid.`,
-  ].filter(Boolean).join(" · ") || "—";
-  const pendienteKg = num(fase?.pendiente_kg);
+  const abierto = panel && PANELES[panel];
+
+  const secundarios: Array<[Panel, string]> = [];
+  if (ejecuta && o.paso === "producir") {
+    if (lista || o.detenida) secundarios.push(["produccion", lista ? "Anotar más" : "Anotar producción"]);
+    secundarios.push(["merma", `Anotar ${DESPERDICIO}`]);
+    if (!lista && !o.detenida && o.registros > 0) secundarios.push(["finalizar", "Terminar antes"]);
+  }
+  if (ejecuta && o.wip.puede_entregar && !entrega) {
+    secundarios.push(["entregar", o.wip.por_entregar === null ? `Entregar a ${o.wip.destino}` : `Entregar ${fmt(o.wip.por_entregar, 2)} kg a ${o.wip.destino}`]);
+  }
+  if (ejecuta && porRecibir && o.paso !== "recibir") secundarios.push(["recibir", `Recibir ${fmt(o.wip.por_recibir, 2)} kg`]);
+  if (ejecuta && enAlmacenes && !soloAlmacenes) secundarios.push(["almacenes", `Recibir ${fmt(o.wip.en_transito, 2)} kg en Almacenes`]);
 
   return (
-    <article className={`eje-etapa${actual ? " actual" : ""}`} aria-label={`Etapa ${o.etapa}`}>
-      <header>
-        <h3>{o.numero}. {o.etapa}</h3>
-        <span className={`pid-badge ${TONO[o.estado]}`}>{ESTADO[o.estado]}</span>
-        {o.calidad_final && (
-          <span className={`pid-badge ${o.calidad_final.resultado === "aprobado" ? "finalizado" : "pendiente"}`}>
-            Calidad {CALIDAD[o.calidad_final.resultado]}
-          </span>
-        )}
-      </header>
-
-      <div className="eje-datos">
-        <span className={eligeMaquina ? "eje-maquina" : undefined}><small>Máquina</small>
-          {eligeMaquina ? (
-            <select
-              className="pid-select prg-input-sm"
-              aria-label={`Máquina de ${o.etapa}`}
-              value={o.equipo.id}
-              disabled={ocupado}
-              onChange={e => { const equipo = Number(e.target.value); void ejecutar(() => ejecucionApi.cambiarMaquina(o.id, equipo)); }}
-            >
-              {o.alternativas.map(a => <option key={a.id} value={a.id}>{a.codigo}{a.recomendada ? " (recomendada)" : ""}</option>)}
-            </select>
-          ) : <b>{o.equipo.codigo}</b>}
-        </span>
-        <span><small>Hecho</small><b>{hecho}</b></span>
-        <span><small>Merma</small><b>{fmt(o.kg_merma)} kg</b></span>
-        {o.wip.recibido !== null && <span><small>Recibido</small><b>{fmt(o.wip.recibido)} kg</b></span>}
-        {o.mezcla?.disponible && <span><small>Mezcla sin usar</small><b>{fmt(o.mezcla.disponible)} kg</b></span>}
-        <span><small>Entregado</small><b>{fmt(o.wip.entregado)} kg</b></span>
-        <span><small>Avance</small><b>{fmtPct(fase?.avance ?? null)}</b></span>
+    <section className="pid-card reg-tarjeta eje-ahora" aria-label={`Etapa ${o.etapa}`}>
+      <div>
+        <span className={`pid-badge ${TONO_GRUPO[panel === "almacenes" ? "almacenes" : tarea.grupo]}`}>{panel === "almacenes" ? "Le toca a Almacenes" : mayuscula(leToca(tarea))}</span>
+        <h2>{abierto ? abierto.titulo : tarea.titulo}</h2>
       </div>
 
-      {o.maquina_programada && o.estado !== "completada" && (
-        <div className="pid-banner prg-banner-edit">
-          El cronograma publicado lo tiene en {o.maquina_programada.codigo}. Lo que se haga en {o.equipo.codigo} también cuenta en la cola.
-          {o.estado === "pendiente" && gestiona && (programadaViable
-            ? ` Puedes elegir ${o.maquina_programada.codigo} en «Máquina».`
-            : ` ${o.maquina_programada.codigo} no figura como viable para este producto: reprograma el ID o revisa su viabilidad.`)}
-        </div>
-      )}
-      {o.calidad_final && o.calidad_final.resultado !== "aprobado" && (
-        <div className="pid-banner error">
-          Calidad {CALIDAD[o.calidad_final.resultado]} por {o.calidad_final.usuario}: {o.calidad_final.observaciones}
-        </div>
-      )}
-
-      {o.reaperturas.map(r => (
-        <div key={r.id} className="pid-banner prg-banner-edit">
-          Reabierta por {r.usuario} el {fechaHora(r.fecha)}: {r.motivo}. Rechazo de Calidad: {r.rechazo || "sin detalle"}
-        </div>
-      ))}
-
-      {o.motivo_cierre && <p className="prg-note">Motivo al finalizar: {o.motivo_cierre}</p>}
-      {num(o.wip.por_procesar) < 0 && (
-        <div className="pid-banner prg-banner-edit">Se registraron {fmt(-num(o.wip.por_procesar), 2)} kg más de los recibidos. Revisa los registros o las entregas.</div>
-      )}
-      {(paso === "recibir" || paso === "esperar") && (
-        <p className="prg-note">
-          {paso === "recibir" ? `Tiene ${fmt(o.wip.por_recibir, 2)} kg en tránsito. ` : "Podrá empezar cuando reciba material de la etapa anterior. "}
-          {paso === "recibir" && <Link className="pid-link" to="/produccion/wip">Recibir en WIP</Link>}
+      {reabierta && (o.paso === "producir" || o.paso === "calidad") && (
+        <p className="eje-atencion">
+          Reabierta por {reabierta.usuario} el {fechaHora(reabierta.fecha)}: {reabierta.motivo}. Rechazo de Calidad: {reabierta.rechazo || "sin detalle"}
         </p>
       )}
-      {activa && o.wip.a_almacenes && num(o.wip.en_transito) > 0 && (
-        <p className="prg-note">{fmt(o.wip.en_transito, 2)} kg esperan a Almacenes. <Link className="pid-link" to="/produccion/nepa">Recibir</Link></p>
-      )}
-      {o.wip.de_paso.map(p => (
-        <p key={`${p.area.id}-${p.sin_procesar}`} className="prg-note">
-          {fmt(p.kg, 2)} kg fuera de la ruta, en {p.area.nombre}: {p.motivo}. <Link className="pid-link" to="/produccion/wip">Ver en WIP</Link>
-        </p>
-      ))}
-      {activa && ejecuta && o.wip.puede_entregar && (
-        <div className="prg-row">
-          <button type="button" className="pid-btn mini blue" disabled={ocupado} onClick={() => setEntregando(true)}>Entregar a {o.wip.destino}</button>
-          <span className="prg-note">{o.wip.por_entregar === null ? "Se pesa al entregar" : `${fmt(o.wip.por_entregar, 2)} kg listos`}</span>
-        </div>
-      )}
-      {entregando && (
-        <VentanaEntregar
-          listo={{ operacion: o.id, orden_produccion: orden, origen: o.etapa, destino: o.wip.destino, kg: o.wip.por_entregar, requiere_visto_bueno: o.wip.requiere_visto_bueno }}
-          onCerrar={() => setEntregando(false)}
-          onHecho={onHecho}
-        />
-      )}
 
-      {paso === "iniciar" && <AvisoMezcla mezcla={o.mezcla} />}
-      {paso === "iniciar" && (ejecuta
-        ? <button type="button" className="pid-btn blue" disabled={ocupado || bloqueada || Boolean(o.mezcla?.impide_iniciar)} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa}</button>
-        : <p className="prg-note">La inicia un Operador de Producción.</p>)}
-
-      {paso === "producir" && (ejecuta ? (
+      {abierto && (
         <>
-          <div className="prg-row">
-            <button type="button" className={`pid-btn mini${form === "produccion" ? " sel" : ""}`} aria-expanded={form === "produccion"} onClick={() => setForm(form === "produccion" ? null : "produccion")}>Registrar producción</button>
-            <button type="button" className={`pid-btn mini${form === "merma" ? " sel" : ""}`} aria-expanded={form === "merma"} onClick={() => setForm(form === "merma" ? null : "merma")}>Registrar merma</button>
-            <button type="button" className={`pid-btn mini${form === "finalizar" ? " sel" : ""}`} aria-expanded={form === "finalizar"} disabled={!o.registros} title={o.registros ? undefined : "Registra producción antes de finalizar"} onClick={() => setForm(form === "finalizar" ? null : "finalizar")}>Finalizar etapa</button>
-          </div>
-          {form === "produccion" && <FormProduccion operacion={o} ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarProduccion(o.id, datos))} />}
-          {form === "merma" && <FormMerma ocupado={ocupado} onEnviar={datos => void enviar(() => ejecucionApi.registrarMerma(o.id, datos))} />}
-          {form === "finalizar" && (
-            <FormFinalizar etapa={o.etapa} pendienteKg={pendienteKg} incompleta={(fase?.avance ?? 100) < 100} ocupado={ocupado} onEnviar={motivo => void enviar(() => ejecucionApi.finalizar(o.id, motivo))} />
+          {abierto.contenido}
+          <button type="button" className="reg-enlace" onClick={() => setPanel(null)}>Volver</button>
+        </>
+      )}
+
+      {!abierto && (
+        <>
+          {o.paso === "iniciar" && (
+            <>
+              <Requisitos id={d} operacion={o} />
+              {d.bloqueo
+                ? <Link className="reg-boton azul" to={`/produccion/liberacion?id=${d.orden_produccion.id}`}>{d.revision_comercial === "aceptada" ? "Ir a homologar" : "Ir a aceptar la orden"}</Link>
+                : o.mezcla?.impide_iniciar
+                  ? <Link className="reg-boton azul" to="/produccion/materiales?vista=distribucion">{num(o.mezcla.en_transito) > 0 ? "Ir a recibir la mezcla" : "Ir a Materiales y mezclas"}</Link>
+                  : ejecuta
+                    ? <button type="button" className="reg-boton verde" disabled={ocupado} onClick={() => void ejecutar(() => ejecucionApi.iniciar(o.id))}>Iniciar {o.etapa} en {o.equipo.codigo}</button>
+                    : <p className="reg-nota">La inicia un Operador de Producción.</p>}
+              {o.maquina_programada && <p className="reg-nota">En el Plan semanal está en {o.maquina_programada.codigo}. Lo que se haga en {o.equipo.codigo} también cuenta en Trabajos del día.</p>}
+              {gestiona && o.alternativas.length > 1 && <button type="button" className="reg-enlace" onClick={() => setPanel("maquina")}>Usar otra máquina</button>}
+            </>
+          )}
+
+          {o.paso === "producir" && (
+            <>
+              {fase?.objetivo_kg && (
+                <div className="eje-avance">
+                  <div className="reg-linea">
+                    <span><b className="reg-hecho">{fmt(fase.hecho_kg, 2)}</b> de {fmt(fase.objetivo_kg, 0)} kg</span>
+                    <b>{pendiente > 0 ? `Faltan ${fmt(pendiente, 2)} kg` : "Completo"}</b>
+                  </div>
+                  <Barra avance={fase.avance} />
+                </div>
+              )}
+              {!ejecuta && <p className="reg-nota">La registra un Operador de Producción.</p>}
+              {o.detenida && <p>Para seguir hay que volver a arrancar {o.equipo.codigo}.</p>}
+              {ejecuta && (o.detenida
+                ? <Link className="reg-boton azul" to={`/produccion/registro?area=${o.clave}&etapa=${o.id}`}>Ir a arrancarla</Link>
+                : <button type="button" className="reg-boton verde" onClick={() => setPanel(lista ? "finalizar" : "produccion")}>{lista ? `Terminar ${o.etapa}` : "Anotar producción"}</button>)}
+            </>
+          )}
+
+          {o.paso === "calidad" && (
+            <>
+              <p>Salieron <b>{o.kg_producidos === null ? `${fmt(o.unidades_producidas, 0)} unidades` : `${fmt(o.kg_producidos, 2)} kg`}</b>, con {fmt(o.kg_merma, 2)} kg de {DESPERDICIO}.</p>
+              {o.calidad_final && (
+                <div className={`pid-banner${rechazada ? " error" : ""} eje-motivo`}><b>{rechazada ? "Rechazada" : "Observada"} por {o.calidad_final.usuario}:</b> {o.calidad_final.observaciones}</div>
+              )}
+              {!gestiona && <p className="reg-nota">Pendiente de la calidad final del Jefe de Producción.</p>}
+              {gestiona && !rechazada && revisar}
+              {gestiona && rechazada && (
+                <>
+                  <FormReabrir etapa={o.etapa} ocupado={ocupado} onEnviar={motivo => void ejecutar(() => ejecucionApi.reabrir(o.id, motivo))} />
+                  <button type="button" className="reg-enlace" onClick={() => setPanel("revisar")}>Revisar otra vez</button>
+                </>
+              )}
+            </>
+          )}
+
+          {o.paso === "recibir" && (ejecuta ? recibir : <p className="reg-nota">Vienen {fmt(o.wip.por_recibir, 2)} kg. Los recibe un Operador de Producción.</p>)}
+          {entrega && (ejecuta ? entregar : <p className="reg-nota">Lo entrega un Operador de Producción.</p>)}
+          {soloAlmacenes && (ejecuta ? almacenes : <p className="reg-nota">{fmt(o.wip.en_transito, 2)} kg esperan a Almacenes.</p>)}
+          {o.paso === null && !entrega && !soloAlmacenes && (
+            <p>No queda material listo para entregar en {o.etapa}. <Link className="pid-link" to={o.wip.a_almacenes ? "/produccion/nepa" : "/produccion/wip"}>Ver las entregas</Link></p>
+          )}
+
+          {secundarios.length > 0 && (
+            <div className="reg-dos">
+              {secundarios.map(([clave, texto]) => <button key={clave} type="button" className="reg-boton" onClick={() => setPanel(clave)}>{texto}</button>)}
+            </div>
           )}
         </>
-      ) : <p className="prg-note">La registra un Operador de Producción.</p>)}
-
-      {paso === "calidad" && (gestiona
-        ? (
-          <>
-            {o.calidad_final?.resultado === "rechazado" && (
-              <FormReabrir etapa={o.etapa} ocupado={ocupado} onEnviar={motivo => void ejecutar(() => ejecucionApi.reabrir(o.id, motivo))} />
-            )}
-            <FormCalidad ocupado={ocupado} onEnviar={datos => void ejecutar(() => ejecucionApi.calidadFinal(o.id, datos))} />
-          </>
-        )
-        : <p className="prg-note">Pendiente de la calidad final del Jefe de Producción.</p>)}
-
-      {(o.resultados.length > 0 || o.mermas.length > 0) && (
-        <details className="eje-registros">
-          <summary>Registros ({o.resultados.length + o.mermas.length})</summary>
-          <table className="pid-table" aria-label={`Registros de ${o.etapa}`}>
-            <thead><tr><th className="left">Fecha</th><th className="left">Lote / tipo</th><th>Cantidad</th><th>Peso kg</th></tr></thead>
-            <tbody>
-              {o.resultados.map(r => (
-                <tr key={`r${r.id}`} title={r.observaciones || undefined}>
-                  <td className="left">{fechaHora(r.fecha)}</td>
-                  <td className="left">{r.lote}{r.bobinas ? ` · ${r.bobinas} bobina(s)` : ""}</td>
-                  <td>{fmt(r.cantidad, 2)} {r.unidad}</td>
-                  <td>{fmt(r.peso_kg ?? (r.unidad === "kg" ? r.cantidad : null), 2)}</td>
-                </tr>
-              ))}
-              {o.mermas.map(m => (
-                <tr key={`m${m.id}`} title={m.observaciones || undefined}>
-                  <td className="left">{fechaHora(m.fecha)}</td>
-                  <td className="left">Merma · {m.clasificacion}</td>
-                  <td>{fmt(m.cantidad, 2)} {m.unidad}</td>
-                  <td>{m.unidad === "kg" ? fmt(m.cantidad, 2) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
       )}
-    </article>
+    </section>
   );
 }

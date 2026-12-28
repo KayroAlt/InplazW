@@ -1,120 +1,71 @@
 /**
- * Ejecución — crear la ruta de cada ID, aprobarla y registrar la producción por etapas.
- * Lo registrado aquí mueve los avances de Pedidos e IDs, Programación y Cola de producción.
+ * Ejecución: qué le falta a cada ID, a quién le toca y el botón de ese paso, desde crear su ruta hasta que Almacenes lo recibe.
+ * Lo registrado aquí mueve los avances de Pedidos e IDs, Plan semanal y Trabajos del día.
  */
 import { useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
 import { fmt, fmtPct, mensajeError } from "../programacion/programacion.model";
 import { DetalleId } from "./components/DetalleId";
 import { useEjecucion } from "./ejecucion.hooks";
-import { PASOS, TONO_PASO, etapaDe, filtrarIds } from "./ejecucion.model";
-import type { PasoId } from "./ejecucion.types";
+import { enGrupo, FILTROS, filtrarIds, nombreProducto, tareaDe, TONO_GRUPO, type Grupo } from "./ejecucion.model";
 import "../pedidos-ids/pedidos-ids.css";
 import "../programacion/programacion.css";
+import "../registro/registro.css";
 import "./ejecucion.css";
 
 export default function EjecucionPage() {
   const [params, setParams] = useSearchParams();
-  const [paso, setPaso] = useState<PasoId | null>(null);
+  const [grupo, setGrupo] = useState<Grupo | null>(null);
   const [busqueda, setBusqueda] = useState("");
+  /** El que se abre solo en la computadora: se fija una vez para que no cambie al avanzar o filtrar. */
+  const [primero, setPrimero] = useState<number | null>(null);
   const q = useEjecucion();
   const ids = useMemo(() => q.data?.ids ?? [], [q.data]);
-  const visibles = useMemo(() => filtrarIds(ids, paso, busqueda), [ids, paso, busqueda]);
-  const elegido = Number(params.get("id")) || null;
+  const visibles = useMemo(() => filtrarIds(ids, grupo, busqueda), [ids, grupo, busqueda]);
+  const pedido = Number(params.get("id")) || null;
+  if (primero === null && visibles.length) setPrimero(visibles[0].orden_produccion.id);
+  const elegido = pedido ?? primero;
 
   if (q.isLoading) return <LoadingState message="Cargando ejecución…" />;
 
-  const rol = q.data?.puede_gestionar ? "Jefatura de Producción" : q.data?.puede_ejecutar ? "Operación" : "Consulta";
-
   return (
-    <main className="pid prg mx-auto w-full max-w-[1600px]">
-      <header className="pid-top">
-        <div>
-          <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">Ejecución</h1>
-          <p className="pid-subtitle">Ruta de cada ID y registro de producción por etapa</p>
-        </div>
-        <div className="pid-top-actions">
-          <span className="pid-chip">{rol}</span>
-          <Link className="pid-btn" to="/produccion/cola">Trabajos del día</Link>
-          <button type="button" className="pid-btn" disabled={q.isFetching} onClick={() => void q.refetch()}>
-            <RefreshCw className={q.isFetching ? "pid-spin" : undefined} /> Actualizar
-          </button>
-        </div>
-      </header>
-
+    <main className={`pid prg reg eje mx-auto w-full max-w-[1600px]${pedido ? " eje-elegida" : ""}`}>
+      <header className="pid-top"><h1 className="pid-title">Ejecución</h1></header>
       {q.error && <div className="pid-banner error" role="alert">{mensajeError(q.error)}</div>}
 
-      <div className="eje-filtros" role="group" aria-label="Filtrar por paso pendiente">
-        <button type="button" className={`pid-btn mini${paso === null ? " sel" : ""}`} aria-pressed={paso === null} onClick={() => setPaso(null)}>
-          Pendientes ({ids.filter(i => i.paso !== "completada").length})
-        </button>
-        {PASOS.map(p => (
-          <button key={p.paso} type="button" className={`pid-btn mini${paso === p.paso ? " sel" : ""}`} aria-pressed={paso === p.paso} onClick={() => setPaso(p.paso)}>
-            {p.label} ({ids.filter(i => i.paso === p.paso).length})
-          </button>
-        ))}
-        <input
-          className="pid-input"
-          type="search"
-          placeholder="Buscar ID, pedido, cliente, producto o máquina"
-          aria-label="Buscar ID, pedido, cliente, producto o máquina"
-          value={busqueda}
-          onChange={e => setBusqueda(e.target.value)}
-        />
-      </div>
-
       <div className="eje-cols">
-        <section className="pid-card prg-card" aria-label="IDs">
-          <div className="pid-scroll">
-            <table className="pid-table prg-table eje-lista">
-              <thead>
-                <tr>
-                  <th className="left">ID / pedido</th>
-                  <th className="left">Paso</th>
-                  <th className="left">Producto</th>
-                  <th className="left">Etapa y máquina</th>
-                  <th>Objetivo kg</th>
-                  <th>Avance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibles.length === 0 && (
-                  <tr><td colSpan={6} className="pid-empty">{ids.length ? "No hay IDs con este filtro." : "No hay IDs en seguimiento. Genéralos en Pedidos e IDs."}</td></tr>
-                )}
-                {visibles.map(id => {
-                  const orden = id.orden_produccion;
-                  const etapa = etapaDe(id);
-                  return (
-                    <tr key={orden.id} className={`pid-row${orden.id === elegido ? " open" : ""}`}>
-                      <td className="left prg-idcell">
-                        <button type="button" className="pid-link" aria-pressed={orden.id === elegido} onClick={() => setParams({ id: String(orden.id) }, { replace: true })}>
-                          {orden.numero}
-                        </button>
-                        <br />{id.pedido?.numero ?? "—"}
-                      </td>
-                      <td className="left"><span className={`pid-badge ${TONO_PASO[id.paso]}`}>{id.paso_label}</span></td>
-                      <td className="prg-prod"><b>{id.producto?.nombre ?? "Producto"}</b>{id.pedido?.cliente}</td>
-                      <td className="prg-prod">
-                        <b>{etapa?.etapa ?? ((id.ruta ?? []).join(" → ") || "Sin ruta")}</b>
-                        {etapa ? etapa.equipo.codigo : id.ruta_origen === "comercial" ? "Ruta prevista" : ""}
-                      </td>
-                      <td>{fmt(id.kg_objetivo)}</td>
-                      <td>{fmtPct(id.avance_id)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <section className="eje-trabajos" aria-label="Trabajos">
+          <div className="reg-chips" role="group" aria-label="¿A quién le toca?">
+            {FILTROS.map(f => (
+              <button key={f.label} type="button" className={`reg-chip${grupo === f.grupo ? " sel" : ""}`} aria-pressed={grupo === f.grupo} onClick={() => setGrupo(f.grupo)}>
+                {f.label} ({ids.filter(id => enGrupo(id, f.grupo)).length})
+              </button>
+            ))}
           </div>
+          <input className="pid-input" type="search" placeholder="Buscar ID, cliente, producto o máquina" aria-label="Buscar ID, pedido, cliente, producto o máquina" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
+          {visibles.length === 0 && <p className="pid-empty">{ids.length ? "No hay trabajos aquí." : "No hay IDs en seguimiento. Genéralos en Pedidos e IDs."}</p>}
+          {visibles.map(id => {
+            const orden = id.orden_produccion;
+            const tarea = tareaDe(id);
+            return (
+              <button key={orden.id} type="button" className={`reg-trabajo eje-trabajo${orden.id === elegido ? " sel" : ""}`} aria-pressed={orden.id === elegido} onClick={() => setParams({ id: String(orden.id) })}>
+                <span>
+                  <small>{[orden.numero, nombreProducto(id.producto), id.pedido?.cliente].filter(Boolean).join(" · ")}</small>
+                  <strong>{tarea.titulo}</strong>
+                  <span className="reg-linea">
+                    <span className={`pid-badge ${TONO_GRUPO[tarea.grupo]}`}>{tarea.quien}</span>
+                    <small>{id.kg_objetivo ? `${fmt(id.kg_objetivo, 0)} kg · ` : ""}{fmtPct(id.avance_id)}</small>
+                  </span>
+                </span>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            );
+          })}
         </section>
-
-        <section className="pid-card prg-card" aria-label="Detalle del ID">
-          {elegido ? <DetalleId key={elegido} id={elegido} /> : <p className="pid-empty">Elige un ID para ver su ruta y registrar producción.</p>}
-        </section>
+        {elegido !== null && <DetalleId key={elegido} id={elegido} onVolver={() => setParams({})} />}
       </div>
     </main>
   );

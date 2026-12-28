@@ -35,7 +35,7 @@ const id = (operaciones: OperacionDetalle[], extra: Partial<IdEjecucion> = {}): 
   orden_produccion: { id: 5, numero: "OT-00005", estado: "en_proceso" }, pedido: { id: 2, numero: "PED-2", cliente: "Cliente", fecha_entrega: null },
   producto: { detalle_id: 3, nombre: "Bolsa", medida: "40×60", material: "pebd", unidad: "bolsa" }, avance_id: 0, importe_bs: null,
   kg_objetivo: "200.00", sin_kg_objetivo: false, fases: [], lote: null, revision_comercial: "aceptada", revision_comercial_label: "",
-  paso: "producir", paso_label: "", operacion_actual: 1, operaciones, ...extra,
+  paso: "producir", paso_label: "", bloqueo: null, operacion_actual: 1, operaciones, ...extra,
 });
 const pieza = (extra: Partial<Pieza> = {}): Pieza => ({
   id: 9, codigo: "OT-00005-1-001", numero: 1, turno: "Diurno", operadores: "Ana", hora_inicio: null, hora_fin: "2026-01-05T13:00:00Z",

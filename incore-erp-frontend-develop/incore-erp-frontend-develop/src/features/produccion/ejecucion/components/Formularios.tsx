@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 
 import { fmt } from "../../programacion/programacion.model";
+import { DESPERDICIO } from "../../registro/registro.model";
 import { CLASIFICACIONES_MERMA, leerCantidad } from "../ejecucion.model";
 import type { Operacion, RegistroMerma, RegistroProduccion, ResultadoCalidad, Unidad } from "../ejecucion.types";
 
@@ -82,10 +83,13 @@ export function FormProduccion({ operacion, ocupado, onEnviar }: {
           )}
         </div>
       )}
-      <div className="eje-campos">
-        <Campo label="Lote (vacío = automático)"><input className="pid-input" maxLength={46} value={lote} onChange={e => setLote(e.target.value)} /></Campo>
-        <Campo label="Observaciones"><input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
-      </div>
+      <details className="reg-mas">
+        <summary>Agregar lote o nota</summary>
+        <div className="eje-campos">
+          <Campo label="Lote (vacío = automático)"><input className="pid-input" maxLength={46} value={lote} onChange={e => setLote(e.target.value)} /></Campo>
+          <Campo label="Nota"><input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
+        </div>
+      </details>
       {error && <p className="eje-error" role="alert">{error}</p>}
       <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar producción</button>
     </form>
@@ -120,74 +124,41 @@ export function FormMerma({ ocupado, onEnviar }: { ocupado: boolean; onEnviar: (
         <Campo label="Observaciones"><input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
       </div>
       {error && <p className="eje-error" role="alert">{error}</p>}
-      <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar merma</button>
+      <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar {DESPERDICIO}</button>
     </form>
   );
 }
 
-export function FormFinalizar({ etapa, pendienteKg, incompleta, ocupado, onEnviar }: {
-  etapa: string;
-  pendienteKg: number;
-  incompleta: boolean;
-  ocupado: boolean;
-  onEnviar: (motivo: string) => void;
-}) {
-  const [motivo, setMotivo] = useState("");
-  const [error, setError] = useState("");
-
-  const enviar = (e: FormEvent) => {
-    e.preventDefault();
-    if (incompleta && !motivo.trim()) return setError("Indica por qué termina con menos del objetivo.");
-    setError("");
-    onEnviar(motivo.trim());
-  };
-
-  return (
-    <form className="eje-form" aria-label="Finalizar etapa" onSubmit={enviar}>
-      <p>
-        {pendienteKg > 0 && <b>Faltan {fmt(pendienteKg)} kg para el objetivo. </b>}
-        Al finalizar no se podrá registrar más producción en {etapa}.
-      </p>
-      {incompleta && (
-        <div className="eje-campos">
-          <Campo label="Motivo"><input className="pid-input" maxLength={1000} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>
-        </div>
-      )}
-      {error && <p className="eje-error" role="alert">{error}</p>}
-      <button type="submit" className="pid-btn blue" disabled={ocupado}>Confirmar y finalizar</button>
-    </form>
-  );
-}
+const RESULTADOS: Array<[ResultadoCalidad, string]> = [["aprobado", "Aprobada"], ["observado", "Observada"], ["rechazado", "Rechazada"]];
 
 export function FormCalidad({ ocupado, onEnviar }: {
   ocupado: boolean;
   onEnviar: (datos: { resultado: ResultadoCalidad; observaciones: string }) => void;
 }) {
-  const [resultado, setResultado] = useState<ResultadoCalidad>("aprobado");
+  const [resultado, setResultado] = useState<ResultadoCalidad | null>(null);
   const [observaciones, setObservaciones] = useState("");
   const [error, setError] = useState("");
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
-    if (resultado !== "aprobado" && !observaciones.trim()) return setError("Indica el motivo si no se aprueba.");
+    if (!resultado) return setError("Elige cómo salió.");
+    if (resultado !== "aprobado" && !observaciones.trim()) return setError("Escribe qué encontraste.");
     setError("");
     onEnviar({ resultado, observaciones: observaciones.trim() });
   };
 
   return (
-    <form className="eje-form" aria-label="Registrar calidad final" onSubmit={enviar}>
-      <div className="eje-campos">
-        <Campo label="Calidad final">
-          <select className="pid-select" value={resultado} onChange={e => setResultado(e.target.value as ResultadoCalidad)}>
-            <option value="aprobado">Aprobada</option>
-            <option value="observado">Observada</option>
-            <option value="rechazado">Rechazada</option>
-          </select>
-        </Campo>
-        <Campo label="Observaciones"><input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
+    <form className="mat-form" aria-label="Calidad final" onSubmit={enviar}>
+      <div className="eje-opciones" role="group" aria-label="¿Cómo salió?">
+        {RESULTADOS.map(([valor, label]) => (
+          <button key={valor} type="button" className={`reg-opcion${resultado === valor ? " sel" : ""}`} aria-pressed={resultado === valor} onClick={() => { setResultado(valor); setError(""); }}>{label}</button>
+        ))}
       </div>
+      <Campo label={resultado && resultado !== "aprobado" ? "¿Qué encontraste?" : "Nota (opcional)"}>
+        <input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} />
+      </Campo>
       {error && <p className="eje-error" role="alert">{error}</p>}
-      <button type="submit" className="pid-btn blue" disabled={ocupado}>Registrar calidad</button>
+      <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar revisión</button>
     </form>
   );
 }
@@ -198,19 +169,17 @@ export function FormReabrir({ etapa, ocupado, onEnviar }: { etapa: string; ocupa
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
-    if (!motivo.trim()) return setError("Indica qué se debe corregir.");
+    if (!motivo.trim()) return setError("Escribe qué se debe corregir.");
     setError("");
     onEnviar(motivo.trim());
   };
 
   return (
-    <form className="eje-form" aria-label="Reabrir etapa" onSubmit={enviar}>
-      <p>{etapa} vuelve a producción y conserva lo ya registrado. Al terminar necesita otra calidad final.</p>
-      <div className="eje-campos">
-        <Campo label="Motivo"><input className="pid-input" maxLength={1000} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>
-      </div>
+    <form className="mat-form" aria-label="Volver a producir" onSubmit={enviar}>
+      <Campo label="¿Qué se debe corregir?"><input className="pid-input" maxLength={1000} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>
+      <p>Lo que ya se anotó se conserva. Al terminar necesita otra revisión de Calidad.</p>
       {error && <p className="eje-error" role="alert">{error}</p>}
-      <button type="submit" className="pid-btn blue" disabled={ocupado}>Reabrir etapa</button>
+      <button type="submit" className="pid-btn blue" disabled={ocupado}>Volver a producir {etapa}</button>
     </form>
   );
 }

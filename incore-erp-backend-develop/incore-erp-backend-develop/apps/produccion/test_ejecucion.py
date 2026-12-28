@@ -428,6 +428,8 @@ class EjecucionTests(EjecucionBase):
         data = self.ver()
         self.assertEqual((data["paso"], data["ruta"]), ("crear_ruta", ["Extrusión", "Confección"]))
         self.assertIn("pendiente de revisión comercial", data["bloqueo"])
+        lista = self.api.get(f"{API}ejecucion/").data["ids"]
+        self.assertEqual(next(i for i in lista if i["orden_produccion"]["id"] == self.orden.id)["bloqueo"], data["bloqueo"])
         self.assertEqual(self.api.get(f"{API}ejecucion/999999/").status_code, 404)
 
     def test_revision_comercial_por_api_desbloquea_el_inicio(self):
