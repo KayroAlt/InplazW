@@ -381,11 +381,11 @@
   background: var(--pid-btn-blue);
 }
 
-.reg-boton.verde:hover {
+.reg-boton.verde:hover:not(:disabled) {
   background: var(--reg-verde-hover);
 }
 
-.reg-boton.azul:hover {
+.reg-boton.azul:hover:not(:disabled) {
   background: var(--pid-btn-blue-hover);
 }
 

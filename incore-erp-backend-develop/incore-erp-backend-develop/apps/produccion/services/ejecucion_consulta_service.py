@@ -16,6 +16,7 @@ from apps.produccion.models import OrdenProduccion, OrdenRuta, ProduccionOperaci
 from apps.produccion.permisos import puede_ejecutar, puede_gestionar
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
+from apps.produccion.services.liberacion_service import RUTAS_VERSION
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.productos.services.homologacion_service import (
     mensaje_bloqueo_homologacion,
@@ -60,7 +61,7 @@ def _ordenes(ids):
     return (
         OrdenProduccion.objects.filter(id__in=list(ids))
         .exclude(estado=OrdenProduccion.Estado.CANCELADA)
-        .select_related("pedido_detalle")
+        .select_related("pedido_detalle", *[f"{ruta}__producto" for ruta in RUTAS_VERSION])
         .prefetch_related(Prefetch(
             "rutas",
             queryset=OrdenRuta.objects.exclude(estado=OrdenRuta.Estado.CANCELADA)
@@ -240,6 +241,19 @@ def _paso(orden, operaciones):
     return "completada", None
 
 
+def _bloqueo(orden):
+    """Motivo por el que el ID todavía no puede iniciar, además de su ruta."""
+    if orden.estado == OrdenProduccion.Estado.COMPLETADA:
+        return None
+    if orden.pedido_detalle_id and (
+        orden.estado_revision_comercial != OrdenProduccion.EstadoRevisionComercial.ACEPTADA
+    ):
+        return f"Orden de trabajo: {orden.get_estado_revision_comercial_display().lower()}."
+    return mensaje_bloqueo_homologacion(
+        producto_version_de_pedido_detalle(orden.pedido_detalle, orden.evaluacion_viabilidad)
+    )
+
+
 def _id_json(orden, ctx, lineas, flujo):
     ruta = next(iter(orden.rutas.all()), None)
     etapas = list(ruta.operaciones.all()) if ruta else []
@@ -255,6 +269,7 @@ def _id_json(orden, ctx, lineas, flujo):
         "revision_comercial_label": orden.get_estado_revision_comercial_display(),
         "paso": paso,
         "paso_label": PASOS[paso],
+        "bloqueo": _bloqueo(orden),
         "operacion_actual": actual["id"] if actual else None,
         "operaciones": operaciones,
     }
@@ -269,19 +284,6 @@ def listar(usuario):
         "puede_ejecutar": puede_ejecutar(usuario),
         "ids": [_id_json(orden, indice[orden.id], lineas, flujos.get(orden.id)) for orden in _ordenes(indice)],
     }
-
-
-def _bloqueo(orden):
-    """Motivo por el que el ID todavía no puede iniciar, además de su ruta."""
-    if orden.estado == OrdenProduccion.Estado.COMPLETADA:
-        return None
-    if orden.pedido_detalle_id and (
-        orden.estado_revision_comercial != OrdenProduccion.EstadoRevisionComercial.ACEPTADA
-    ):
-        return f"Orden de trabajo: {orden.get_estado_revision_comercial_display().lower()}."
-    return mensaje_bloqueo_homologacion(
-        producto_version_de_pedido_detalle(orden.pedido_detalle, orden.evaluacion_viabilidad)
-    )
 
 
 def detalle(orden_id, usuario):
@@ -329,6 +331,5 @@ def detalle(orden_id, usuario):
     return {
         "puede_gestionar": puede_gestionar(usuario),
         "puede_ejecutar": puede_ejecutar(usuario),
-        "bloqueo": _bloqueo(orden),
         **data,
     }

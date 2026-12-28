@@ -72,6 +72,8 @@ export interface IdEjecucion extends IdBasico {
   revision_comercial_label: string;
   paso: PasoId;
   paso_label: string;
+  /** Falta que Comercial acepte la orden o que Almacenes homologue el producto. */
+  bloqueo: string | null;
   operacion_actual: number | null;
   operaciones: Operacion[];
 }
@@ -110,7 +112,6 @@ export interface OperacionDetalle extends Operacion {
 }
 
 export interface IdEjecucionDetalle extends Omit<IdEjecucion, "operaciones">, Permisos {
-  bloqueo: string | null;
   operaciones: OperacionDetalle[];
 }
 

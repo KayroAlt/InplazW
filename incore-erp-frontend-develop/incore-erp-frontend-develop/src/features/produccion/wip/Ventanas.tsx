@@ -22,14 +22,16 @@ interface Cierre {
 
 function useEnvio({ onCerrar, onHecho }: Cierre) {
   const accion = useAccionEjecucion();
-  const enviar = (fn: () => Promise<Respuesta>) =>
-    accion.mutate(fn, { onSuccess: r => { onHecho(r.mensaje); onCerrar(); } });
+  // mutateAsync avisa aunque el formulario ya no esté: al refrescar los datos puede haber desaparecido.
+  const enviar = (fn: () => Promise<Respuesta>) => {
+    accion.mutateAsync(fn).then(r => { onHecho(r.mensaje); onCerrar(); }, () => { /* lo muestra accion.error */ });
+  };
   return { accion, enviar };
 }
 
 const claveDe = (l: Listo) => `${l.operacion}-${l.area_origen ?? ""}-${l.sin_procesar ? "s" : ""}`;
 
-function FormEntregar({ listo, ...cierre }: { listo: Listo } & Cierre) {
+export function FormEntregar({ listo, ...cierre }: { listo: Listo } & Cierre) {
   const { accion, enviar } = useEnvio(cierre);
   const maximo = listo.kg === null ? null : num(listo.kg);
   const [cantidad, setCantidad] = useState(listo.kg === null ? "" : editable(listo.kg));
@@ -144,7 +146,7 @@ export function VentanaMerma({ listo, ...cierre }: { listo: Listo } & Cierre) {
   );
 }
 
-export function VentanaRecibir({ entrega, ...cierre }: { entrega: Entrega } & Cierre) {
+export function FormRecibir({ entrega, ...cierre }: { entrega: Entrega } & Cierre) {
   const { accion, enviar } = useEnvio(cierre);
   const enviados = num(entrega.kg);
   const [cantidad, setCantidad] = useState(editable(entrega.kg));
@@ -159,19 +161,25 @@ export function VentanaRecibir({ entrega, ...cierre }: { entrega: Entrega } & Ci
   };
 
   return (
+    <form className="mat-form" onSubmit={alEnviar}>
+      <Aviso error={accion.error} />
+      <Campo label="Kg recibidos"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
+      {excede && <p className="eje-error" role="alert">Se entregaron {kg(entrega.kg)}. Si llegó de más, devuelve la entrega para que la corrijan.</p>}
+      {menos && (
+        <Campo label={`Motivo de la diferencia (${kg(enviados - valor)} menos)`}>
+          <input className="pid-input" maxLength={255} value={motivo} onChange={e => setMotivo(e.target.value)} />
+        </Campo>
+      )}
+      {menos && entrega.es_nepa && <p>El avance sube con lo recibido. La diferencia queda por aclarar.</p>}
+      <button type="submit" className="pid-btn blue" disabled={valor === null || excede || (menos && !motivo.trim()) || accion.isPending}>Confirmar recepción</button>
+    </form>
+  );
+}
+
+export function VentanaRecibir({ entrega, ...cierre }: { entrega: Entrega } & Cierre) {
+  return (
     <Ventana abierta onCerrar={cierre.onCerrar} titulo={`Recibir ${entrega.numero}`} subtitulo={`${entrega.orden_produccion.numero} · ${entrega.origen} → ${entrega.destino} · ${kg(entrega.kg)} entregados`}>
-      <form className="mat-form" onSubmit={alEnviar}>
-        <Aviso error={accion.error} />
-        <Campo label="Kg recibidos"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
-        {excede && <p className="eje-error" role="alert">Se entregaron {kg(entrega.kg)}. Si llegó de más, devuelve la entrega para que la corrijan.</p>}
-        {menos && (
-          <Campo label={`Motivo de la diferencia (${kg(enviados - valor)} menos)`}>
-            <input className="pid-input" maxLength={255} value={motivo} onChange={e => setMotivo(e.target.value)} />
-          </Campo>
-        )}
-        {menos && entrega.es_nepa && <p>El avance sube con lo recibido. La diferencia queda por aclarar.</p>}
-        <button type="submit" className="pid-btn blue" disabled={valor === null || excede || (menos && !motivo.trim()) || accion.isPending}>Confirmar recepción</button>
-      </form>
+      <FormRecibir entrega={entrega} {...cierre} />
     </Ventana>
   );
 }

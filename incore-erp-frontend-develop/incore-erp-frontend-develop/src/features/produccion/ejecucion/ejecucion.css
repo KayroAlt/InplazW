@@ -28,15 +28,6 @@
   white-space: normal;
 }
 
-.eje-paso p {
-  margin: 0 0 8px;
-  font-size: 12.5px;
-}
-
-.eje-paso {
-  margin-bottom: 10px;
-}
-
 .eje-etapa {
   padding: 10px 12px;
   margin-bottom: 8px;
@@ -158,5 +149,200 @@
 @media (max-width: 1100px) {
   .eje-cols {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------- Lista y detalle de Ejecución */
+
+.eje .eje-cols {
+  display: grid;
+  grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.eje-trabajos,
+.eje-detalle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.eje-trabajos > .pid-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 16px;
+}
+
+.eje-trabajo {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.eje-trabajo > span {
+  display: grid;
+  gap: 5px;
+}
+
+.reg .eje-trabajo strong {
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.eje-trabajo > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--pid-muted-2);
+}
+
+.eje-camino {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eje-camino li {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.eje-camino b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pid-muted-2);
+}
+
+.eje-camino .actual b {
+  font-weight: 800;
+  color: var(--pid-text);
+}
+
+.eje-camino small {
+  font-size: 13px;
+  color: var(--pid-muted-2);
+}
+
+.eje-ahora {
+  border-width: 2px;
+}
+
+.eje-ahora .pid-badge {
+  font-size: 14px;
+}
+
+.reg .eje-ahora h2 {
+  margin-top: 8px;
+  font-size: 23px;
+}
+
+.eje-avance {
+  display: grid;
+  gap: 8px;
+}
+
+.eje-atencion {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--pid-badge-pend);
+}
+
+.eje-detalle > .eje-atencion {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--pid-badge-pend-bg);
+}
+
+.eje .eje-motivo {
+  margin: 0;
+  font-size: 15px;
+}
+
+.eje-opciones {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.eje-opciones .reg-opcion {
+  padding-inline: 4px;
+}
+
+.eje-entrega {
+  display: grid;
+  gap: 12px;
+}
+
+.eje-entrega + .eje-entrega {
+  padding-top: 14px;
+  border-top: 1px solid var(--pid-divider);
+}
+
+.eje-enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.eje-ficha > .reg-datos {
+  margin: 8px 0 14px;
+}
+
+/* Los formularios compartidos con WIP y Anotar producción, con el tamaño de esta pantalla. */
+.eje-ahora :is(.eje-form, .mat-form) {
+  gap: 14px;
+  justify-items: stretch;
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: 16px;
+}
+
+.eje-ahora .eje-campos {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.eje-ahora :is(.eje-form, .mat-form) button[type="submit"] {
+  justify-content: center;
+  width: 100%;
+  min-height: 56px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--reg-verde);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.eje-ahora :is(.eje-form, .mat-form) button[type="submit"]:hover:not(:disabled) {
+  background: var(--reg-verde-hover);
+}
+
+.eje-ahora :is(.eje-form, .mat-form) button[type="submit"]:disabled {
+  background: var(--pid-badge-neutral-bg);
+  color: var(--pid-badge-neutral);
+}
+
+/* Celular y tableta: primero la lista y, al elegir, solo ese trabajo. */
+@media (max-width: 900px) {
+  .eje .eje-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .eje:not(.eje-elegida) .eje-detalle,
+  .eje.eje-elegida :is(.pid-top, .eje-trabajos) {
+    display: none;
+  }
+
+  .eje-camino b {
+    font-size: 12.5px;
   }
 }
