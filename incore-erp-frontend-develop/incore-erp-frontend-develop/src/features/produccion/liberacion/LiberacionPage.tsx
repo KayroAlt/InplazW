@@ -7,6 +7,7 @@ import { RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
+import { useListaDetalle } from "@/hooks/usePosicion";
 import { fmt, mensajeError } from "../programacion/programacion.model";
 import { DetalleOrden } from "./DetalleOrden";
 import { useLiberacion } from "./liberacion.api";
@@ -15,6 +16,7 @@ import type { PasoOrden } from "./liberacion.types";
 import "../pedidos-ids/pedidos-ids.css";
 import "../programacion/programacion.css";
 import "../ejecucion/ejecucion.css";
+import "../listas.css";
 import "./liberacion.css";
 
 export default function LiberacionPage() {
@@ -27,10 +29,12 @@ export default function LiberacionPage() {
   const elegido = Number(params.get("id")) || null;
   const orden = ordenes.find(o => o.orden_produccion.id === elegido);
 
+  const { lista, detalle } = useListaDetalle(elegido, !q.isLoading);
+
   if (q.isLoading) return <LoadingState message="Cargando órdenes de trabajo…" />;
 
   return (
-    <main className="pid prg mx-auto w-full max-w-[1600px]">
+    <main className={`pid prg lib pagina-larga mx-auto w-full max-w-[1600px]${elegido ? " lib-elegida" : ""}`}>
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
@@ -68,8 +72,8 @@ export default function LiberacionPage() {
       </div>
 
       <div className="eje-cols">
-        <section className="pid-card prg-card" aria-label="Órdenes de trabajo">
-          <div className="pid-scroll">
+        <section className="pid-card prg-card lista-fija" aria-label="Órdenes de trabajo">
+          <div ref={lista} className="pid-scroll lista-filas">
             <table className="pid-table prg-table eje-lista">
               <thead>
                 <tr>
@@ -85,9 +89,9 @@ export default function LiberacionPage() {
                   <tr><td colSpan={5} className="pid-empty">{ordenes.length ? "No hay órdenes con este filtro." : "No hay órdenes de trabajo en seguimiento."}</td></tr>
                 )}
                 {visibles.map(o => (
-                  <tr key={o.orden_produccion.id} className={`pid-row${o.orden_produccion.id === elegido ? " open" : ""}`}>
+                  <tr key={o.orden_produccion.id} data-elegida={o.orden_produccion.id === elegido} className={`pid-row${o.orden_produccion.id === elegido ? " open" : ""}`}>
                     <td className="left prg-idcell">
-                      <button type="button" className="pid-link" aria-pressed={o.orden_produccion.id === elegido} onClick={() => setParams({ id: String(o.orden_produccion.id) }, { replace: true })}>
+                      <button type="button" className="pid-link" aria-pressed={o.orden_produccion.id === elegido} onClick={() => setParams({ id: String(o.orden_produccion.id) })}>
                         {o.orden_produccion.numero}
                       </button>
                       <br />{o.pedido?.numero ?? "—"}
@@ -103,7 +107,8 @@ export default function LiberacionPage() {
           </div>
         </section>
 
-        <section className="pid-card prg-card" aria-label="Detalle de la orden">
+        <section ref={detalle} className="pid-card prg-card" aria-label="Detalle de la orden">
+          <button type="button" className="pid-btn lib-volver" onClick={() => setParams({})}>‹ Todas las órdenes</button>
           {orden && q.data ? <DetalleOrden key={elegido} orden={orden} permisos={q.data} />
             : <p className="pid-empty">{elegido ? "La orden no está en seguimiento o ya terminó." : "Elige una orden para aceptarla u homologar su producto."}</p>}
         </section>

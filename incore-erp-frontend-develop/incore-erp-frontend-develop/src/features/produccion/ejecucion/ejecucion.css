@@ -162,13 +162,25 @@
 }
 
 .eje-trabajos,
+.eje-filas,
 .eje-detalle {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
+/* Aire para que el borde de lo elegido no se corte. */
+.eje-filas {
+  margin: 0 -4px;
+  padding: 4px;
+}
+
+.eje-lado {
+  min-width: 0;
+}
+
 .eje-trabajos > .pid-input {
+  flex: none;
   width: 100%;
   min-height: 48px;
   padding: 0 12px;

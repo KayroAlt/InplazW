@@ -1,0 +1,30 @@
+/* Listas largas. `.pagina-larga` va en la raíz de la pantalla. */
+
+/* El contenedor de la aplicación recorta a los lados con `hidden`, y eso anula `position: sticky`. */
+main:has(> .pagina-larga) {
+  overflow-x: clip;
+}
+
+/* La confirmación acompaña a la persona: no hay que subir a leerla ni se pierde el punto de la lista. */
+.pagina-larga > .aviso-fijo {
+  position: sticky;
+  top: 72px;
+  z-index: 5;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+/* Lista y detalle lado a lado: la lista se queda a la vista y se desplaza por dentro. */
+@media (min-width: 901px) {
+  .pagina-larga .lista-fija {
+    position: sticky;
+    top: 80px;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 128px);
+  }
+
+  .pagina-larga .lista-filas {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}

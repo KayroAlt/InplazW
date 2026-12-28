@@ -796,6 +796,18 @@
 
 /* ------------------------------------------------------ Responsive */
 
+/* Los ID pendientes siguen a la vista al bajar por un programa con muchas máquinas. */
+@media (min-width: 1201px) {
+  .prg-cols > [aria-label="ID pendientes"] {
+    position: sticky;
+    top: 80px;
+  }
+
+  .prg-pend-scroll {
+    max-height: min(640px, calc(100dvh - 330px));
+  }
+}
+
 @media (max-width: 1200px) {
   .prg-top,
   .prg-cols {

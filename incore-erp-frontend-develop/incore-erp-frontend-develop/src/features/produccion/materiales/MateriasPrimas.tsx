@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 
 import { LoadingState } from "@/components/ui/States";
+import { useAbiertoALaVista } from "@/hooks/usePosicion";
 import { fmt, num } from "../programacion/programacion.model";
 import { kgTexto, lista } from "../programacion/trabajos-dia.model";
 import { useMaterias } from "./materiales.api";
@@ -87,6 +88,7 @@ export function MateriasPrimas() {
   const [ventana, setVentana] = useState<Ventana | null>(null);
   const [aviso, setAviso] = useState("");
   const [opcion, setOpcion] = useState<OpcionMateria | null>(null);
+  useAbiertoALaVista(abierta, ".mat-tarjeta.sel");
   const materias = useMemo(() => q.data?.materias_primas ?? [], [q.data]);
   const tipos = useMemo(() => [...new Set(materias.map(m => m.categoria).filter(Boolean))].sort(), [materias]);
 

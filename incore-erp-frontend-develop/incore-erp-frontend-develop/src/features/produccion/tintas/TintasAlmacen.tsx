@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 
 import { LoadingState } from "@/components/ui/States";
+import { useAbiertoALaVista } from "@/hooks/usePosicion";
 import { alEnviar, useEnvio } from "../materiales/envio";
 import { coincide, fechaHora, leerKilos, leerNumero } from "../materiales/materiales.model";
 import { Aviso, Campo } from "../materiales/partes";
@@ -233,6 +234,7 @@ export function TintasAlmacen() {
   const [busqueda, setBusqueda] = useState("");
   const [aviso, setAviso] = useState("");
   const [opcion, setOpcion] = useState<OpcionTintas | null>(null);
+  useAbiertoALaVista(abierta, ".mat-tarjeta.sel");
   const d = q.data;
   if (!d) return q.error ? <Aviso error={q.error} /> : <LoadingState message="Cargando tintas y solventes…" />;
 

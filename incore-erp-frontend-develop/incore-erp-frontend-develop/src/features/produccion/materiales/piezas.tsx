@@ -1,5 +1,5 @@
 /** Piezas de las cuatro pestañas: formularios dentro de la tarjeta, avisos, buscador y «Más opciones». */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Motivos } from "../registro/Motivos";
 import type { Envio } from "./envio";
@@ -9,11 +9,9 @@ export function Falla({ texto }: { texto: string }) {
   return texto ? <p className="reg-error" role="alert">{texto}</p> : null;
 }
 
-/** La confirmación sale arriba, aunque el botón esté más abajo. */
+/** La confirmación sale arriba y queda a la vista aunque el botón esté más abajo (ver ../listas.css). */
 export function Hecho({ mensaje }: { mensaje: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (mensaje) ref.current?.scrollIntoView?.({ block: "nearest" }); }, [mensaje]);
-  return mensaje ? <div ref={ref} className="pid-banner ok reg-aviso" role="status">{mensaje}</div> : null;
+  return mensaje ? <div className="pid-banner ok reg-aviso aviso-fijo" role="status">{mensaje}</div> : null;
 }
 
 export function CampoKg({ label, valor, onChange, unidad = "kg", foco }: {

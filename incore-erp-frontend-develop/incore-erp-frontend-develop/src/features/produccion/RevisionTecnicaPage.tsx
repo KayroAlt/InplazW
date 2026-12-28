@@ -5,10 +5,12 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { LoadingState } from "@/components/ui/States";
+import { useListaDetalle } from "@/hooks/usePosicion";
 import Toast from "@/components/ui/Toast";
 import type { EspecificacionTecnicaSnapshot, RevisionTecnicaOferta, SnapshotValor } from "@/features/comercial/comercial.types";
 import { useEvaluarProductoRevision, useRevisionTecnica, useRevisionesTecnicas } from "./revision-tecnica.hooks";
 import { useAuthStore } from "@/app/store/auth.store";
+import "./listas.css";
 
 type EstadoFiltro = "todas" | "pendiente" | "observada" | "aprobada";
 
@@ -36,7 +38,7 @@ function errorMessage(error: unknown) {
 
 export default function RevisionTecnicaPage() {
   const { data: revisiones = [], isLoading, isError, error, refetch, isFetching } = useRevisionesTecnicas();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedRevisionId = Number(searchParams.get("revision"));
   const { data: linkedRevision } = useRevisionTecnica(requestedRevisionId > 0 ? requestedRevisionId : null);
   const [filter, setFilter] = useState<EstadoFiltro>("pendiente");
@@ -62,7 +64,17 @@ export default function RevisionTecnicaPage() {
   );
   const selected = linkedRevision?.id === requestedRevisionId
     ? linkedRevision
-    : visible.find(revision => revision.id === selectedId) ?? visible[0] ?? null;
+    : revisiones.find(revision => revision.id === selectedId) ?? visible[0] ?? null;
+  // Lo que eligió la persona: con poco ancho se ve solo eso, sin la lista.
+  const elegida = selectedId !== null || requestedRevisionId > 0 ? selected?.id ?? null : null;
+  const { lista, detalle } = useListaDetalle(elegida, !isLoading);
+  const elegir = (id: number | null) => {
+    setSelectedId(id);
+    setFeedback(null);
+    // El enlace del aviso ya cumplió: si se queda, vuelve a abrir su revisión.
+    if (requestedRevisionId) setSearchParams({}, { replace: true });
+  };
+  const soloLista = elegida !== null ? "max-xl:hidden" : "";
 
   const submitEvaluation = async (productoId: number, resultado: "aprobar" | "observar") => {
     const observacion = (observaciones[productoId] ?? "").trim();
@@ -88,43 +100,44 @@ export default function RevisionTecnicaPage() {
 
   if (isLoading) return <LoadingState message="Cargando revisiones técnicas…" />;
 
-  return <main className="mx-auto w-full max-w-[1500px] space-y-5 text-foreground">
+  return <main className="pagina-larga mx-auto w-full max-w-[1500px] space-y-5 text-foreground">
     {toast && <Toast open title={toast.title} description={toast.description} onClose={() => setToast(null)} />}
-    <PageHeader
+    <div className={soloLista}><PageHeader
       title="Revisión técnica de ofertas"
       subtitle="Evalúa las especificaciones aceptadas, producto por producto."
       breadcrumb={[{ label: "Producción" }, { label: "Revisión técnica" }]}
       actions={<Button variant="outline" onClick={() => void refetch()} disabled={isFetching}><RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />Actualizar</Button>}
-    />
+    /></div>
 
     {isError && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">No se pudieron cargar las revisiones. {errorMessage(error)}</div>}
 
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className={`grid gap-3 sm:grid-cols-3 ${soloLista}`}>
       <SummaryCard label="Pendientes" value={revisiones.filter(item => item.estado === "pendiente").length} />
       <SummaryCard label="Observadas" value={revisiones.filter(item => item.estado === "observada").length} />
       <SummaryCard label="Aprobadas" value={revisiones.filter(item => item.estado === "aprobada").length} />
     </div>
 
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar revisiones">
+    <div className={`flex flex-wrap gap-2 ${soloLista}`} role="group" aria-label="Filtrar revisiones">
       {(["pendiente", "observada", "aprobada", "todas"] as EstadoFiltro[]).map(value => <button
         key={value}
         type="button"
-        onClick={() => { setFilter(value); setSelectedId(null); setFeedback(null); }}
+        onClick={() => { setFilter(value); elegir(null); }}
         aria-pressed={filter === value}
         className={`rounded-full border px-3 py-1.5 text-sm font-medium transition ${filter === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground hover:bg-muted"}`}
       >{value === "todas" ? "Todas" : stateLabels[value]}</button>)}
     </div>
 
-    {!isError && visible.length === 0 ? <Card className="p-10 text-center">
+    {!isError && visible.length === 0 && !selected ? <Card className="p-10 text-center">
       <ClipboardCheck className="mx-auto h-8 w-8 text-muted-foreground" />
       <h2 className="mt-3 font-semibold">No hay revisiones {filter === "todas" ? "vigentes" : stateLabels[filter].toLowerCase()}</h2>
       <p className="mt-1 text-sm text-muted-foreground">Las revisiones de productos nuevos aparecen antes del envío de la cotización.</p>
     </Card> : <div className="grid gap-5 xl:grid-cols-[minmax(290px,0.75fr)_minmax(0,1.7fr)]">
-      <section aria-label="Lista de revisiones" className="space-y-3">
-        {visible.map(review => <button
+      <section aria-label="Lista de revisiones" className={`xl:sticky xl:top-20 xl:max-h-[calc(100dvh-8rem)] xl:overflow-y-auto ${soloLista}`} ref={lista}>
+        <div className="space-y-3">{visible.map(review => <button
           key={review.id}
           type="button"
-          onClick={() => { setSelectedId(review.id); setFeedback(null); }}
+          data-elegida={selected?.id === review.id}
+          onClick={() => elegir(review.id)}
           className={`w-full rounded-xl border p-4 text-left transition hover:border-primary/40 hover:shadow-sm ${selected?.id === review.id ? "border-primary bg-primary/5" : "border-border bg-card"}`}
         >
           <div className="flex items-start justify-between gap-3">
@@ -134,9 +147,11 @@ export default function RevisionTecnicaPage() {
           <p className="mt-3 text-sm">{review.cotizacion?.numero ?? review.version_aceptada?.cotizacion} · V{String(review.cotizacion?.version ?? review.version_aceptada?.numero ?? "—").padStart(2, "0")}</p>
           <div className="mt-1 flex justify-between gap-2 text-xs text-muted-foreground"><span>{review.version_aceptada ? `Aceptación: ${dateTime(review.version_aceptada.fecha_aceptacion)}` : "Pendiente de envío"}</span><span>{money(review.cotizacion?.precio_total ?? review.version_aceptada?.precio_total ?? "0", review.cotizacion?.moneda ?? review.version_aceptada?.moneda ?? "BOB")}</span></div>
           <p className="mt-2 text-xs text-muted-foreground">{review.productos.filter(item => item.estado !== "pendiente").length} de {review.productos.length} productos evaluados</p>
-        </button>)}
+        </button>)}</div>
       </section>
 
+      <div ref={detalle} className="min-w-0">
+      {elegida !== null && <Button variant="outline" className="mb-3 xl:hidden" onClick={() => elegir(null)}>‹ Todas las revisiones</Button>}
       {selected && <ReviewDetail
         revision={selected}
         observaciones={observaciones}
@@ -147,6 +162,7 @@ export default function RevisionTecnicaPage() {
         canEvaluate={canEvaluate}
         onEvaluate={submitEvaluation}
       />}
+      </div>
     </div>}
   </main>;
 }

@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 
 import { LoadingState } from "@/components/ui/States";
+import { useAbiertoALaVista } from "@/hooks/usePosicion";
 import { Ventana } from "../programacion/components/Reportes";
 import { fmt, num } from "../programacion/programacion.model";
 import { Barra } from "../registro/Barra";
@@ -171,6 +172,7 @@ export function Recetas() {
   const [formulario, setFormulario] = useState<{ receta: Mezcla | null; copia: boolean } | null>(null);
   const [aviso, setAviso] = useState("");
   const [opcion, setOpcion] = useState<"materiales" | null>(null);
+  useAbiertoALaVista(formulario, ".mat-tarjeta.sel, .mat-receta.sel");
   if (q.isLoading) return <LoadingState message="Cargando recetas…" />;
   if (!q.data) return <Aviso error={q.error} />;
 

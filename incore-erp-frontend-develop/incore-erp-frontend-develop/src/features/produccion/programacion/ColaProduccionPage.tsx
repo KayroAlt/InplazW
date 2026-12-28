@@ -2,10 +2,12 @@
  * Trabajos del día: qué hace cada máquina en la jornada, cómo va y qué falta ponerle del plan de la semana.
  * Los datos vienen de /api/v1/produccion/cronogramas/trabajos-dia/; poner, quitar y ordenar usan la misma cola que Plan semanal.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
+import { useAbiertoALaVista, usePosicion } from "@/hooks/usePosicion";
+import { Hecho } from "../materiales/piezas";
 import { Barra } from "../registro/Barra";
 import { HistorialCola } from "./components/HistorialCola";
 import { MaquinasDia } from "./components/MaquinasDia";
@@ -21,10 +23,12 @@ import "./programacion.css";
 import "../ejecucion/ejecucion.css";
 import "../registro/registro.css";
 import "./trabajos-dia.css";
+import "../listas.css";
 
 const TODAS = "todas";
 
 export default function ColaProduccionPage() {
+  usePosicion();
   const [params, setParams] = useSearchParams();
   const areasQ = useAreasProgramacion();
   const areas = useMemo(() => ordenarAreas(areasQ.data?.areas ?? []), [areasQ.data]);
@@ -58,7 +62,7 @@ export default function ColaProduccionPage() {
   const actual = area && resumen.get(area.id);
 
   return (
-    <main className="pid prg reg dia mx-auto w-full max-w-[1600px]">
+    <main className="pid prg reg dia pagina-larga mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
         <h1 className="pid-title">Trabajos del día</h1>
         <div className="pid-top-actions">
@@ -156,9 +160,7 @@ function DiaDeArea({ datos, area, puede, onJornada }: {
   const [aviso, setAviso] = useState("");
   const [error, setError] = useState("");
 
-  // El trabajo se pone o se quita más abajo; la confirmación sale arriba.
-  const avisoRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (aviso) avisoRef.current?.scrollIntoView?.({ block: "nearest" }); }, [aviso]);
+  useAbiertoALaVista(cambiando ?? poniendo, ".dia-cambiar");
 
   const editable = puede && detalle !== null && !detalle.bloqueo;
   const ocupado = acciones.habilitar.isPending || acciones.retirar.isPending || acciones.reordenar.isPending;
@@ -196,7 +198,7 @@ function DiaDeArea({ datos, area, puede, onJornada }: {
 
   return (
     <>
-      {aviso && <div ref={avisoRef} className="pid-banner ok reg-aviso" role="status">{aviso}</div>}
+      <Hecho mensaje={aviso} />
       {detalle && detalle.sin_reponer.length > 0 && (
         <div className="pid-banner reg-aviso">El plan cambió: vuelve a poner {lista(detalle.sin_reponer)}.</div>
       )}

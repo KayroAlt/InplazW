@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { LoadingState } from "@/components/ui/States";
 import { fechaHora } from "../ejecucion/ejecucion.model";
 import { Aviso } from "../materiales/partes";
+import { Hecho } from "../materiales/piezas";
 import { fmt } from "../programacion/programacion.model";
 import { VentanaDevolver, VentanaEntregar, VentanaMerma, VentanaMover, VentanaRecibir } from "./Ventanas";
 import { useEntregas } from "./wip.api";
@@ -24,7 +25,7 @@ export function Entregas() {
   return (
     <>
       <Aviso error={q.error} />
-      {mensaje && <div className="pid-banner ok" role="status">{mensaje}</div>}
+      <Hecho mensaje={mensaje} />
       <section className="pid-card prg-card pid-scroll" aria-label="Listo para entregar">
         <div className="prg-card-head">
           <h2>Listo para entregar</h2>
