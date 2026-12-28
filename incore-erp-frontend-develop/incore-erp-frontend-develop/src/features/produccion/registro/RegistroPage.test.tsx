@@ -18,9 +18,10 @@ vi.mock("./registro.api", async () => {
 });
 
 vi.mock("../tintas/TintasEtapa", () => ({ TintasEtapa: () => null }));
+vi.mock("../tintas/tintas.api", () => ({ useTintasEtapa: () => ({ data: { pedidos: [{ estado: "entregado" }] } }) }));
 
 import RegistroPage from "./RegistroPage";
-import { leerPeso, trabajosDe } from "./registro.model";
+import { estadoDe, leerPeso, siguienteNumero, trabajosDe } from "./registro.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
@@ -66,94 +67,135 @@ describe("RegistroPage", () => {
     [...Object.values(eje), ...Object.values(reg)].forEach(fn => fn.mockReset().mockResolvedValue({ exito: true, mensaje: "Hecho." }));
   });
 
-  it("calcula el neto, guarda la bobina y deja el formulario listo para la siguiente", async () => {
+  it("pide solo el peso, propone lo demás y queda listo para la siguiente bobina", async () => {
     const user = userEvent.setup();
-    abrir(hoja(operacion()));
+    reg.pieza.mockResolvedValue({ exito: true, mensaje: "Hecho.", id: 9 });
+    abrir(hoja(operacion(), { piezas: [pieza()] }));
     const form = await screen.findByRole("form", { name: "Registrar bobina" });
-    await user.type(within(form).getByLabelText("Peso bruto (kg)"), "51,7");
-    expect(within(form).getByRole("status")).toHaveTextContent("50,00 kg");
-    expect(within(form).getByLabelText("Hora inicio")).toHaveValue("09:00");
-    await user.type(within(form).getByLabelText("Scrap (kg)"), "2.5");
-    await user.type(within(form).getByLabelText("Motivo del scrap"), "Arranque");
-    await user.click(within(form).getByRole("button", { name: "Guardar bobina" }));
+    expect(within(form).getByRole("heading", { name: "Pesa la bobina 2" })).toBeInTheDocument();
+    expect(within(form).getByText("Ana · desde las 09:00 hasta ahora")).toBeInTheDocument();
+    await user.type(within(form).getByLabelText("Peso que marca la balanza"), "51,7");
+    expect(within(form).getByLabelText("Peso neto")).toHaveTextContent("50,00 kg");
+    await user.click(within(form).getByRole("button", { name: "+ Hubo desperdicio" }));
+    await user.type(within(form).getByLabelText("Desperdicio (kg)"), "2.5");
+    await user.type(within(form).getByLabelText("¿Por qué?"), "Arranque");
+    await user.click(within(form).getByRole("button", { name: "Guardar bobina 2" }));
     expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({
       peso_bruto: "51.700", peso_cono: "1.700", peso_forro: "0.000", scrap_kg: "2.50", scrap_motivo: "Arranque", operadores: "Ana",
       hora_inicio: "09:00", hora_fin: null, conforme: true,
     }));
-    await waitFor(() => expect(screen.getByLabelText("Peso bruto (kg)")).toHaveValue(""));
+    await waitFor(() => expect(screen.getByLabelText("Peso que marca la balanza")).toHaveValue(""));
+    expect(screen.getByText("Bobina 1: 50,00 kg guardados.")).toBeInTheDocument();
   });
 
-  it("no envía un neto negativo ni un no conforme sin defecto", async () => {
+  it("en la primera bobina pide operador, cono y forro, y «Cambiar» los vuelve a abrir", async () => {
+    const user = userEvent.setup();
+    const h = hoja(operacion());
+    abrir({ ...h, sugerido: { ...h.sugerido, operadores: "", peso_cono: "" } });
+    await user.type(await screen.findByLabelText("Peso que marca la balanza"), "20");
+    await user.type(screen.getByLabelText("Peso del cono (kg)"), "1,5");
+    await user.type(screen.getByLabelText("Peso del forro (kg)"), "0,5");
+    expect(screen.getByLabelText("Peso neto")).toHaveTextContent("18,00 kg");
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 1" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("quién opera");
+    await user.type(screen.getByLabelText("Operador(es)"), "Luis");
+    await user.type(screen.getByLabelText("Nota"), "Tensión alta");
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 1" }));
+    expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ operadores: "Luis", peso_forro: "0.500", observaciones: "Tensión alta" }));
+  });
+
+  it("no envía un neto negativo ni un defecto sin describir", async () => {
     const user = userEvent.setup();
     abrir(hoja(operacion()));
-    const bruto = await screen.findByLabelText("Peso bruto (kg)");
+    const bruto = await screen.findByLabelText("Peso que marca la balanza");
     await user.type(bruto, "1");
-    await user.click(screen.getByRole("button", { name: "Guardar bobina" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("mayor que conos y forros");
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 1" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("mayor que el cono y el forro");
     await user.type(bruto, "0");
-    await user.click(screen.getByLabelText("No conforme"));
-    await user.click(screen.getByRole("button", { name: "Guardar bobina" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Indica el defecto");
+    await user.click(screen.getByRole("button", { name: "Con defecto" }));
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 1" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("qué defecto tiene");
     expect(reg.pieza).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("¿Qué defecto tiene?"), "Líneas negras");
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 1" }));
+    expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ conforme: false, defecto: "Líneas negras" }));
   });
 
-  it("en Flexografía propone el peso de la bobina y guarda las cámaras", async () => {
+  it("en Flexografía se toca la bobina pesada en Extrusión y se guardan las cámaras", async () => {
     const user = userEvent.setup();
     const camara = { camara: 1, color: "Azul", lpi_bcm: "", viscosidad: "", tinta_tipo: "", tinta_estado: "", tinta_inicial: null, tinta_final: null, solvente_tipo: "", solvente_inicial: null, solvente_final: null, tesa_metros: null, raclas_metros: null, obturadores: null, otros: "", guardada: false };
-    abrir(hoja(operacion({ clave: "flexografia", etapa: "Flexografía" }), { bobinas_disponibles: [{ bobina: "4", peso: "31.80", usada: false }], insumos: [camara] }));
-    await user.type(await screen.findByLabelText("N.º de bobina"), "4");
-    expect(screen.getByLabelText("Peso de bobina (kg)")).toHaveValue("31,8");
-    await user.type(screen.getByLabelText("Metros"), "1.700");
-    await user.type(screen.getByLabelText("Peso bruto (kg)"), "30");
+    abrir(hoja(operacion({ clave: "flexografia", etapa: "Flexografía" }), { bobinas_disponibles: [{ bobina: "3", peso: "20.00", usada: true }, { bobina: "4", peso: "31.80", usada: false }], insumos: [camara] }));
+    await user.type(await screen.findByLabelText("Peso al salir"), "30");
     await user.click(screen.getByRole("button", { name: "Guardar bobina" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Elige la bobina");
+    expect(screen.queryByRole("button", { name: /N.º 3/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "N.º 4 · 31,80 kg" }));
+    expect(screen.getByText("Entra con 31,8 kg")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Metros impresos"), "1.700");
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 4" }));
     expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ bobina_entrada: "4", peso_entrada: "31.800", metros: "1700.00" }));
+    await user.click(screen.getByText("1 pedido por recibir"));
     await user.click(screen.getByRole("button", { name: "Completar" }));
     await user.type(screen.getByLabelText("Tinta inicial (kg)"), "7");
     await user.type(screen.getByLabelText("Tinta final (kg)"), "0");
     await user.click(screen.getByRole("button", { name: "Guardar cámara" }));
     expect(reg.insumo).toHaveBeenCalledWith(1, expect.objectContaining({ camara: 1, color: "Azul", tinta_inicial: "7.000", tinta_final: "0.000", obturadores: null }));
-    expect(screen.queryByText(/velocidad/i)).not.toBeInTheDocument();
   });
 
-  it("en Confección registra bobinas y paquetes por separado", async () => {
+  it("deja escribir una bobina que no está en la lista", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(operacion({ clave: "flexografia", etapa: "Flexografía" }), { bobinas_disponibles: [{ bobina: "4", peso: "31.80", usada: false }] }));
+    await user.click(await screen.findByRole("button", { name: "Otra" }));
+    await user.type(screen.getByLabelText("N.º de bobina"), "12");
+    await user.type(screen.getByLabelText("Peso de bobina (kg)"), "25");
+    await user.type(screen.getByLabelText("Peso al salir"), "24");
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 12" }));
+    expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ bobina_entrada: "12", peso_entrada: "25.000" }));
+  });
+
+  it("en Confección anota un paquete listo o una bobina usada, de a uno", async () => {
     const user = userEvent.setup();
     abrir(hoja(operacion({ clave: "confeccion", etapa: "Confección" })));
-    const bobina = await screen.findByRole("form", { name: "Registrar bobina confeccionada" });
-    await user.type(within(bobina).getByLabelText("N.º de bobina"), "14");
-    await user.type(within(bobina).getByLabelText("Bolsas confeccionadas"), "1.100");
-    await user.click(within(bobina).getByRole("button", { name: "Guardar bobina" }));
-    expect(reg.bobina).toHaveBeenCalledWith(1, expect.objectContaining({ bobina: "14", peso: null, unidades: 1100 }));
-    const paquete = screen.getByRole("form", { name: "Registrar paquete" });
-    await user.type(within(paquete).getByLabelText("Peso neto (kg)"), "20,8");
-    await user.click(within(paquete).getByRole("button", { name: "Guardar paquete" }));
+    const paquete = await screen.findByRole("form", { name: "Registrar paquete" });
+    expect(screen.queryByRole("form", { name: "Registrar bobina usada" })).not.toBeInTheDocument();
+    await user.type(within(paquete).getByLabelText("Peso del paquete"), "20,8");
+    await user.click(within(paquete).getByRole("button", { name: "Guardar paquete 1" }));
     expect(within(paquete).getByRole("alert")).toHaveTextContent("cuántas bolsas");
-    await user.type(within(paquete).getByLabelText("Bolsas por paquete"), "500");
-    await user.click(within(paquete).getByRole("button", { name: "Guardar paquete" }));
-    expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ unidades: 500, peso_bruto: "20.800" }));
+    await user.type(within(paquete).getByLabelText("Bolsas en el paquete"), "500");
+    await user.click(within(paquete).getByRole("button", { name: "Guardar paquete 1" }));
+    expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ unidades: 500, peso_bruto: "20.800", peso_cono: "0.000" }));
+    await user.click(screen.getByRole("button", { name: "Una bobina usada" }));
+    const bobina = screen.getByRole("form", { name: "Registrar bobina usada" });
+    await user.type(within(bobina).getByLabelText("N.º de bobina"), "14");
+    await user.type(within(bobina).getByLabelText("Bolsas que salieron"), "1.100");
+    await user.click(within(bobina).getByRole("button", { name: "Guardar bobina 14" }));
+    expect(reg.bobina).toHaveBeenCalledWith(1, expect.objectContaining({ bobina: "14", peso: null, unidades: 1100 }));
   });
 
-  it("en Refilado corta una bobina en varias y calcula el scrap", async () => {
+  it("en Refilado corta una bobina en varias y calcula el desperdicio", async () => {
     const user = userEvent.setup();
     abrir(hoja(operacion({ clave: "refilado", etapa: "Refilado" }), { bobinas_disponibles: [{ bobina: "4", peso: "50.00", usada: false }] }));
     const form = await screen.findByRole("form", { name: "Registrar corte" });
-    await user.type(within(form).getByLabelText("N.º de bobina"), "4");
-    await user.type(within(form).getByLabelText("Peso bruto (kg)"), "26,7");
-    expect(within(form).getByLabelText("Scrap calculado")).toHaveTextContent("25,00 kg");
-    await user.click(within(form).getByRole("button", { name: "+ Otra bobina que sale" }));
-    const segunda = within(form).getByRole("group", { name: "Bobina 2 que sale" });
-    expect(within(segunda).getByLabelText("Conos (kg)")).toHaveValue("1,7");
-    await user.type(within(segunda).getByLabelText("Peso bruto (kg)"), "36");
+    await user.click(within(form).getByRole("button", { name: "N.º 4 · 50,00 kg" }));
+    await user.type(within(form).getByLabelText("Peso que marca la balanza"), "26,7");
+    expect(within(form).getByLabelText("Desperdicio calculado")).toHaveTextContent("25,00 kg");
+    await user.click(within(form).getByRole("button", { name: "+ Salió otra bobina" }));
+    const segunda = within(form).getByRole("group", { name: "Bobina 2 que salió" });
+    expect(within(segunda).getByText(/cono \(1,7 kg\)/)).toBeInTheDocument();
+    const peso = within(segunda).getByLabelText("Peso que marca la balanza");
+    await user.type(peso, "36");
     await user.click(within(form).getByRole("button", { name: "Guardar corte" }));
     expect(within(form).getByRole("alert")).toHaveTextContent("9,30 kg más que la que entró");
     expect(reg.corte).not.toHaveBeenCalled();
-    await user.clear(within(segunda).getByLabelText("Peso bruto (kg)"));
-    await user.type(within(segunda).getByLabelText("Peso bruto (kg)"), "25,2");
-    expect(within(form).getByLabelText("Scrap calculado")).toHaveTextContent("1,50 kg");
-    await user.type(within(form).getByLabelText("Motivo del scrap"), "Orillas");
+    await user.clear(peso);
+    await user.type(peso, "25,2");
+    expect(within(form).getByLabelText("Desperdicio calculado")).toHaveTextContent("1,50 kg");
+    await user.type(within(form).getByLabelText("¿Por qué?"), "Orillas");
     await user.click(within(form).getByRole("button", { name: "Guardar corte" }));
     const enviado = reg.corte.mock.calls[0][1];
     expect(enviado).toMatchObject({ bobina: "4", peso: "50.000", scrap_motivo: "Orillas", salidas: [{ peso_bruto: "26.700", conforme: true }, { peso_bruto: "25.200" }] });
     expect(enviado).not.toHaveProperty("scrap_kg");
+    expect(enviado.salidas[0]).not.toHaveProperty("abierta");
   });
 
   it("anula un corte completo", async () => {
@@ -161,33 +203,72 @@ describe("RegistroPage", () => {
     abrir(hoja(operacion({ clave: "refilado", etapa: "Refilado" }), {
       cortes: [{ ...pieza(), id: 7, bobina: "4", peso: "50.000", scrap_kg: "1.50", piezas: [pieza({ id: 1, peso_neto: "25.00" }), pieza({ id: 2, numero: 2, peso_neto: "23.50" })] }],
     }));
-    expect(await screen.findByText("23,50 kg")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Anular" }));
-    await user.type(screen.getByLabelText("Motivo"), "Mal pesada");
+    expect(await screen.findByText(/sale N.º 2: 23,50 kg/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Anular Bobina 4" }));
+    expect(screen.getByRole("button", { name: "Confirmar anulación" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Peso mal anotado" }));
+    expect(reg.anular).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Confirmar anulación" }));
-    expect(reg.anular).toHaveBeenCalledWith(1, "cortes", 7, "Mal pesada");
+    expect(reg.anular).toHaveBeenCalledWith(1, "cortes", 7, "Peso mal anotado");
   });
 
-  it("anula con motivo y, detenida, solo deja reanudar", async () => {
+  it("con la máquina parada solo deja anular y volver a arrancar", async () => {
     const user = userEvent.setup();
     abrir(hoja(operacion({ detenida: true, registros: 1 }), {
       piezas: [pieza()], paradas: [{ id: 1, motivo: "Cambio de malla", inicio: "2026-01-05T14:00:00Z", fin: null, minutos: null, usuario: "ana" }],
     }));
-    expect(await screen.findByText(/Máquina detenida desde las 10:00: Cambio de malla/)).toBeInTheDocument();
+    expect(await screen.findByText(/Cambio de malla, desde las 10:00/)).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Registrar bobina" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Anular" }));
-    await user.type(screen.getByLabelText("Motivo"), "Mal pesada");
+    expect(screen.queryByRole("button", { name: "Terminar trabajo" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Anular Bobina 1" }));
+    await user.click(screen.getByRole("button", { name: "Otro motivo" }));
+    await user.type(screen.getByLabelText("Escribe el motivo"), "Mal pesada");
     await user.click(screen.getByRole("button", { name: "Confirmar anulación" }));
     expect(reg.anular).toHaveBeenCalledWith(1, "piezas", 9, "Mal pesada");
-    await user.click(screen.getByRole("button", { name: "Reanudar máquina" }));
+    // Dos botones: el de la tarjeta de la lista y el de la hoja.
+    await user.click(within(screen.getByRole("region", { name: "Máquina parada" })).getByRole("button", { name: "Volver a arrancar" }));
     expect(reg.reanudar).toHaveBeenCalledWith(1);
   });
 
-  it("muestra la mezcla que queda y bloquea el inicio si falta", async () => {
+  it("para la máquina con un toque y pide confirmar antes de terminar", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(operacion({ registros: 1 }), { fase: { etapa: "Extrusión", objetivo_kg: "200", hecho_kg: "50", pendiente_kg: "150", avance: 25, estado: "" } }));
+    await user.click(await screen.findByRole("button", { name: "Parar la máquina" }));
+    await user.click(screen.getByRole("button", { name: "Corte de luz" }));
+    expect(reg.detener).toHaveBeenCalledWith(1, "Corte de luz");
+    await user.click(await screen.findByRole("button", { name: "Terminar trabajo" }));
+    expect(screen.getByRole("heading", { name: "Faltan 150,00 kg. ¿Por qué terminas antes?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Se acabó el material" }));
+    expect(eje.finalizar).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Terminar trabajo" }));
+    expect(eje.finalizar).toHaveBeenCalledWith(1, "Se acabó el material");
+  });
+
+  it("anota desperdicio que no es de una bobina", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(operacion()));
+    expect(await screen.findByRole("button", { name: "Terminar trabajo" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Anotar desperdicio aparte" }));
+    const form = screen.getByRole("form", { name: "Registrar merma" });
+    await user.type(within(form).getByLabelText("Cantidad"), "3");
+    await user.click(within(form).getByRole("button"));
+    expect(eje.registrarMerma).toHaveBeenCalledWith(1, expect.objectContaining({ cantidad: "3.00" }));
+  });
+
+  it("dice qué falta para iniciar y lleva a resolverlo", async () => {
     abrir(hoja(operacion({ estado: "pendiente", paso: "iniciar", mezcla: { disponible: "0.00", en_transito: "0.00", impide_iniciar: "El ID no tiene mezcla recibida." } })));
-    expect(await screen.findByText(/El ID no tiene mezcla recibida/)).toBeInTheDocument();
-    expect(screen.getByText("Mezcla sin usar")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Iniciar Extrusión" })).toBeDisabled();
+    expect(await screen.findByRole("heading", { name: "Falta una cosa para iniciar" })).toBeInTheDocument();
+    expect(screen.getByText("El ID no tiene mezcla recibida.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a recibir la mezcla" })).toHaveAttribute("href", "/produccion/materiales?vista=distribucion");
+    expect(screen.getByRole("button", { name: "Iniciar en EXT-01" })).toBeDisabled();
+  });
+
+  it("no deja iniciar mientras el material viene en camino", async () => {
+    const o = operacion({ clave: "confeccion", etapa: "Confección", estado: "pendiente", paso: "recibir" });
+    abrir(hoja({ ...o, wip: { ...o.wip, por_recibir: "40" } }));
+    expect(await screen.findByText(/Vienen 40,00 kg en camino/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a recibir el material" })).toHaveAttribute("href", "/produccion/wip");
+    expect(screen.getByRole("button", { name: "Iniciar en EXT-01" })).toBeDisabled();
   });
 
   it("permite trabajar en otra máquina antes de iniciar", async () => {
@@ -196,11 +277,12 @@ describe("RegistroPage", () => {
       estado: "pendiente", paso: "iniciar", maquina_programada: maquina(12, "EXT-02"),
       alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true }, { ...maquina(12, "EXT-02"), recomendada: false }],
     })));
-    expect(await screen.findByText(/El cronograma lo tiene en EXT-02/)).toBeInTheDocument();
+    expect(await screen.findByText(/En el Plan semanal está en EXT-02/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cambiar máquina" }));
     await user.selectOptions(screen.getByLabelText("Máquina en la que se trabajará"), "12");
     expect(eje.cambiarMaquina).toHaveBeenCalledWith(1, 12);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Iniciar Extrusión" })).toBeEnabled());
-    await user.click(screen.getByRole("button", { name: "Iniciar Extrusión" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Iniciar en EXT-01" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Iniciar en EXT-01" }));
     expect(eje.iniciar).toHaveBeenCalledWith(1);
   });
 });
@@ -217,5 +299,11 @@ describe("registro.model", () => {
     ];
     expect(trabajosDe(ids, "extrusion").map(t => t.etapa.id)).toEqual([3, 1]);
     expect(trabajosDe(ids, "flexografia")).toEqual([]);
+  });
+
+  it("dice en la tarjeta qué toca y no reutiliza números", () => {
+    const de = (o: Partial<OperacionDetalle>) => estadoDe({ id: id([]), etapa: operacion(o), fase: undefined }, "confeccion").accion;
+    expect([de({}), de({ detenida: true }), de({ paso: "iniciar" }), de({ paso: "esperar" })]).toEqual(["Anotar paquete", "Volver a arrancar", "Iniciar", "Ver qué falta"]);
+    expect([siguienteNumero([]), siguienteNumero([pieza({ numero: 3, anulada: true }), pieza()])]).toEqual([1, 4]);
   });
 });

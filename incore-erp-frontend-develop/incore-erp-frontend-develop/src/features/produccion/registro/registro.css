@@ -1,25 +1,60 @@
-/* Registro por área. Usa las variables de ../pedidos-ids y ../programacion. */
+/*
+ * Anotar producción. Usa las variables de ../pedidos-ids y ../programacion.
+ * Letra y botones grandes: la usan operadores, muchas veces desde el celular.
+ */
+
+.reg {
+  --reg-verde: #15803d;
+  --reg-verde-hover: #166534;
+  --reg-sel: #1f3b82;
+
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.dark .reg {
+  --reg-sel: #3466aa;
+}
+
+.reg h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.reg p {
+  margin: 0;
+}
 
 .reg-cuerpo {
-  padding: 12px;
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding: 16px;
   border: 1px solid var(--pid-border);
   border-radius: 0 0 8px 8px;
-  background: var(--prg-board-bg);
+  background: var(--prg-info-bg);
 }
+
+.reg-vacio {
+  grid-column: 1 / -1;
+}
+
+/* ------------------------------------------------------------------ Trabajos */
 
 .reg-trabajos {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 10px;
-  margin-bottom: 12px;
 }
 
 .reg-trabajo {
   display: grid;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 14px;
   border: 1px solid var(--pid-border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--pid-card);
   color: var(--pid-text);
   font: inherit;
@@ -28,30 +63,52 @@
 }
 
 .reg-trabajo.sel {
-  border-color: var(--pid-btn-blue);
-  box-shadow: 0 0 0 1px var(--pid-btn-blue);
+  border-color: var(--pid-blue);
+  box-shadow: 0 0 0 1px var(--pid-blue);
 }
 
 .reg-trabajo strong {
-  font-size: 17px;
+  font-size: 19px;
 }
 
 .reg-trabajo small {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--pid-muted-2);
+}
+
+.reg-trabajo .pid-badge {
+  font-size: 13px;
+}
+
+.reg-toca {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--pid-btn-blue);
+  color: #fff;
+  font-weight: 700;
+}
+
+.reg-toca.falta {
+  border: 1px solid var(--pid-btn-border);
+  background: none;
+  color: var(--pid-btn-text);
 }
 
 .reg-linea {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 10px;
 }
 
 .reg-barra {
-  height: 6px;
+  display: block;
+  height: 10px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: 5px;
   background: var(--pid-track);
 }
 
@@ -61,10 +118,97 @@
   background: var(--pid-green);
 }
 
+/* ---------------------------------------------------------------------- Hoja */
+
+/* La última fila absorbe lo que sobra: así un formulario alto no separa las tarjetas del costado. */
 .reg-hoja {
   display: grid;
+  grid-template-columns: minmax(320px, 5fr) minmax(300px, 6fr);
+  grid-template-rows: repeat(3, auto) 1fr;
+  align-items: start;
+  gap: 16px;
+}
+
+.reg-hoja > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.reg-hoja > .reg-ahora {
+  grid-column: 1;
+  grid-row: 1 / span 4;
+}
+
+.reg-ahora,
+.reg-acciones,
+.reg-anotar,
+.reg-tarjeta,
+.reg-motivos {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 14px;
+}
+
+.reg-tarjeta {
+  padding: 16px;
+}
+
+.reg-volver {
+  display: none;
+}
+
+.reg-hecho {
+  font-size: 19px;
+}
+
+.reg-parada {
+  border-color: var(--pid-badge-pend);
+  background: var(--pid-badge-pend-bg);
+}
+
+.reg-parada h2 {
+  color: var(--pid-badge-pend);
+}
+
+.reg .reg-aviso {
+  margin: 0;
+  scroll-margin-top: 80px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.reg-nota,
+.reg-resumen,
+.reg-fila > span,
+.reg-lista small {
+  font-size: 15px;
+  color: var(--pid-muted-2);
+}
+
+.reg-resumen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 10px;
+}
+
+.reg-mas summary,
+.reg-plegado > summary {
+  min-height: 44px;
+  cursor: pointer;
+  align-content: center;
+}
+
+.reg-mas summary {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--pid-blue);
+}
+
+.reg-paradas {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 15px;
 }
 
 .reg-datos,
@@ -72,40 +216,293 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 22px;
-  margin: 0 0 8px;
+  margin: 0;
 }
 
 .reg-datos dt,
 .reg-totales dt {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--pid-muted-2);
 }
 
 .reg-datos dd,
 .reg-totales dd {
   margin: 0;
-  font-size: 14px;
   font-weight: 700;
 }
 
 .reg-totales {
-  margin: 10px 0 0;
-  padding: 10px 12px;
-  border-radius: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
   background: var(--prg-info-bg);
 }
 
-.reg-totales dd {
-  font-size: 16px;
-}
-
-.reg-form {
+.reg-pasos,
+.reg-lista {
   display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reg-pasos {
+  gap: 12px;
+}
+
+.reg-pasos li {
+  display: flex;
+  align-items: flex-start;
   gap: 10px;
-  margin: 8px 0 12px;
-  padding: 12px;
-  border-radius: 6px;
+}
+
+.reg-pasos svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--pid-badge-done-bg);
+  color: var(--pid-badge-done);
+  stroke-width: 3;
+}
+
+.reg-pasos .falta svg {
+  padding: 0;
+  background: none;
+  color: var(--pid-badge-pend);
+  stroke-width: 2;
+}
+
+.reg-pasos small {
+  display: block;
+  font-size: 15px;
+  color: var(--pid-muted-2);
+}
+
+.reg-lista li {
+  padding: 10px 0;
+  border-top: 1px solid var(--pid-divider);
+}
+
+.reg-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.reg-fila b {
+  flex: 1;
+}
+
+.reg-lista .anulada :is(.reg-fila, small) {
+  color: var(--pid-muted-2);
+  text-decoration: line-through;
+}
+
+.reg .reg-mal {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--pid-red);
+}
+
+.reg-plegado {
+  padding: 6px 16px;
+}
+
+.reg-plegado[open] {
+  padding-bottom: 16px;
+}
+
+/* `display: list-item` se conserva: es la flecha que indica que se abre. */
+.reg-plegado > summary > span {
+  display: inline-block;
+  vertical-align: middle;
+  padding: 6px;
+}
+
+.reg-plegado > summary small {
+  display: block;
+  font-size: 15px;
+  color: var(--pid-muted-2);
+}
+
+.reg-plegado > .pid-card {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* ------------------------------------------------------------------- Botones */
+
+.reg-boton,
+.reg-opcion,
+.reg-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 14px;
+  border: 1px solid var(--pid-input-border);
+  border-radius: 10px;
+  background: var(--pid-card);
+  color: var(--pid-btn-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.reg-chip {
+  width: auto;
+  min-height: 44px;
+  border-radius: 22px;
+}
+
+.reg-opcion.sel,
+.reg-chip.sel {
+  border-color: var(--reg-sel);
+  background: var(--reg-sel);
+  color: #fff;
+}
+
+.reg-boton.verde,
+.reg-boton.azul {
+  min-height: 56px;
+  border: 0;
+  background: var(--reg-verde);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.reg-boton.azul {
+  background: var(--pid-btn-blue);
+}
+
+.reg-boton.verde:hover {
+  background: var(--reg-verde-hover);
+}
+
+.reg-boton.azul:hover {
+  background: var(--pid-btn-blue-hover);
+}
+
+.reg-boton:disabled {
+  border: 0;
+  background: var(--pid-badge-neutral-bg);
+  color: var(--pid-badge-neutral);
+  cursor: not-allowed;
+}
+
+.reg-enlace {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--pid-blue);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.reg-fila .reg-enlace {
+  min-height: 32px;
+}
+
+.reg :is(.reg-trabajo, .reg-boton, .reg-opcion, .reg-chip, .reg-enlace, summary):focus-visible {
+  outline: 3px solid var(--pid-blue);
+  outline-offset: 2px;
+}
+
+.reg-dos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.reg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reg-pregunta {
+  display: grid;
+  gap: 8px;
+}
+
+.reg-pregunta > span,
+.reg-grande label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------- Formularios */
+
+.reg-grande {
+  display: grid;
+  gap: 6px;
+}
+
+.reg-grande > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.reg-grande b {
+  font-size: 21px;
+}
+
+.reg-grande .pid-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 68px;
+  border: 2px solid var(--pid-btn-blue);
+  border-radius: 12px;
+  padding: 0 16px;
+  font-size: 34px;
+  font-weight: 700;
+}
+
+.reg-neto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 6px 14px;
+  border-radius: 10px;
   background: var(--prg-info-bg);
+  font-size: 15px;
+}
+
+.reg-neto .reg-enlace {
+  margin-right: 8px;
+  padding: 0;
+}
+
+.reg-neto output {
+  min-height: 44px;
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 44px;
+  white-space: nowrap;
+  color: var(--pid-green);
+}
+
+.reg-error {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--pid-error-bg);
+  color: var(--pid-red);
+  font-weight: 600;
 }
 
 .reg-campos {
@@ -115,24 +512,73 @@
   gap: 10px;
 }
 
+.reg-campos .ancho {
+  grid-column: span 2;
+}
+
+.reg-datos-renglon {
+  padding-top: 14px;
+  border-top: 1px solid var(--pid-divider);
+}
+
+.reg :is(.reg-anotar, .reg-motivos, .reg-tarjeta) .eje-campo > span {
+  font-size: 15px;
+  color: var(--pid-text);
+}
+
+.reg :is(.reg-anotar, .reg-motivos, .reg-tarjeta) .eje-campo :is(.pid-input, .pid-select) {
+  width: 100%;
+  min-height: 48px;
+  font-size: 17px;
+  text-align: left;
+}
+
 .reg-salida {
   display: grid;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
   margin: 0;
-  padding: 8px 12px 10px;
+  padding: 8px 14px 14px;
   border: 1px solid var(--pid-border);
-  border-radius: 6px;
+  border-radius: 10px;
 }
 
 .reg-salida legend {
   padding: 0 6px;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
 }
 
-.reg-campos .ancho {
-  grid-column: span 2;
+.reg-marcas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 18px;
+}
+
+.reg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.reg-check input {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--reg-sel);
+}
+
+/* Tintas e insumos por cámara: también los usa ../tintas. */
+.reg-form {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--prg-info-bg);
 }
 
 .reg-form .eje-campo .pid-input {
@@ -144,27 +590,6 @@
 .pid-modal .reg-form .eje-campo .pid-input {
   width: 100%;
   text-align: left;
-}
-
-.eje-campo .reg-maquina {
-  max-width: 280px;
-  margin-bottom: 10px;
-}
-
-.reg-neto small {
-  display: block;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--pid-muted-2);
-}
-
-.reg-neto output {
-  display: block;
-  min-height: 42px;
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 42px;
-  color: var(--pid-green);
 }
 
 .reg-pie {
@@ -179,33 +604,53 @@
   padding-inline: 20px;
 }
 
-.reg-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 42px;
-  font-size: 14px;
+/* ----------------------------------------------------------------- Pantallas */
+
+@media (max-width: 1280px) {
+  .reg-hoja {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .reg-hoja > *,
+  .reg-hoja > .reg-ahora {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
-.reg-check input {
-  width: 18px;
-  height: 18px;
+/* Celular y tableta: primero la lista y, al elegir, solo la hoja. */
+@media (max-width: 900px) {
+  .reg-cuerpo {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+
+  .reg:not(.reg-elegida) .reg-hoja,
+  .reg.reg-elegida :is(.pid-top, .prg-tabs, .reg-trabajos) {
+    display: none;
+  }
+
+  .reg.reg-elegida .reg-cuerpo {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .reg-volver {
+    display: inline-block;
+    text-decoration: none;
+  }
 }
 
-.reg-anulada td {
-  color: var(--pid-muted-2);
-  text-decoration: line-through;
-}
+@media (max-width: 600px) {
+  .reg .prg-tab {
+    flex: 1;
+    padding-inline: 4px;
+    font-size: 13px;
+  }
 
-.reg-anulada td.reg-notas {
-  text-decoration: none;
-}
-
-.prg-table td.reg-notas {
-  white-space: normal;
-}
-
-.reg-paradas {
-  margin: 6px 0 0;
-  padding-left: 18px;
+  .reg-cuenta {
+    display: none;
+  }
 }
