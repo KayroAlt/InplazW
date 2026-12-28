@@ -24,6 +24,7 @@ from apps.produccion.programacion_serializers import (
 from apps.produccion.services import cola_trabajo_service as cola_svc
 from apps.produccion.services import panel_service
 from apps.produccion.services import programacion_service as svc
+from apps.produccion.services import trabajos_dia_service
 from apps.recursos.models import AreaProduccion
 
 
@@ -250,12 +251,12 @@ class CronogramaViewSet(viewsets.GenericViewSet):
         entrada.is_valid(raise_exception=True)
         plan = self.get_object()
         try:
-            h = cola_svc.retirar(plan, request.user, entrada.validated_data["habilitacion"],
-                                 entrada.validated_data["motivo"])
+            retiradas = cola_svc.retirar_varias(plan, request.user, entrada.validated_data["habilitaciones"],
+                                                entrada.validated_data["motivo"])
             datos = cola_svc.cola(plan, jornada=_fecha_param(request.query_params.get("jornada"), "jornada"))
         except svc.ProgramacionError as exc:
             return _error(exc)
-        datos["mensaje"] = f"Saldo de {h.referencia} retirado. Lo hecho se conserva."
+        datos["mensaje"] = f"Saldo de {', '.join(h.referencia for h in retiradas)} retirado. Lo hecho se conserva."
         return Response(datos)
 
     @action(detail=True, methods=["post"], url_path="reordenar-cola")
@@ -303,6 +304,17 @@ class CronogramaViewSet(viewsets.GenericViewSet):
         except (AreaProduccion.DoesNotExist, ValueError, TypeError):
             return Response({"detail": "Indica un área válida.", "campo": "area"}, status=status.HTTP_400_BAD_REQUEST)
         return Response(panel_service.panel(area))
+
+    @action(detail=False, methods=["get"], url_path="trabajos-dia")
+    def trabajos_dia(self, request):
+        """Trabajos del día por máquina y resumen de cada área. Parámetros opcionales: jornada, area (su detalle)."""
+        try:
+            return Response(trabajos_dia_service.trabajos_dia(
+                jornada=_fecha_param(request.query_params.get("jornada"), "jornada"),
+                area_id=_entero_param(request.query_params.get("area"), "area"),
+            ))
+        except svc.ProgramacionError as exc:
+            return _error(exc)
 
     @action(detail=False, methods=["get"])
     def areas(self, request):

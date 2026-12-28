@@ -11,6 +11,7 @@ import type {
   PanelArea,
   Tablero,
   TableroIntegral,
+  TrabajosDia,
   VersionCronograma,
 } from "./programacion.types";
 
@@ -58,12 +59,14 @@ export const programacionApi = {
 
   panel: (area: number) => api.get<PanelArea>(`${BASE}panel/`, { params: { area } }),
 
+  trabajosDia: (params: { jornada?: string; area?: number }) => api.get<TrabajosDia>(`${BASE}trabajos-dia/`, { params }),
+
   habilitar: (id: number, data: { jornada: string; lineas: Array<{ orden_produccion: number; kg: string }> }) =>
     api.post<ColaTrabajo>(`${BASE}${id}/habilitar/`, data),
 
   reordenarCola: (id: number, data: { jornada: string; equipo: number; habilitaciones: number[] }) =>
     api.post<ColaTrabajo>(`${BASE}${id}/reordenar-cola/`, data),
 
-  retirarHabilitacion: (id: number, data: { habilitacion: number; motivo: string }, jornada?: string) =>
+  retirarHabilitacion: (id: number, data: { habilitaciones: number[]; motivo: string }, jornada?: string) =>
     api.post<ColaTrabajo>(`${BASE}${id}/retirar-habilitacion/`, data, { params: jornada ? { jornada } : {} }),
 };

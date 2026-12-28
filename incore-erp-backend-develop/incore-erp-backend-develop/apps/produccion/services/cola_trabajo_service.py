@@ -140,7 +140,13 @@ def resultados_por_maquina(orden_ids: set[int], area: str, desde: datetime, hast
 
 def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
               indice: dict[int, ContextoId], hasta: datetime | None = None) -> dict[int, Decimal]:
-    """Kg producidos que corresponden a cada habilitación (id → kg), en la semana o hasta un momento.
+    """Kg producidos que corresponden a cada habilitación (id → kg), en la semana o hasta un momento."""
+    return kg_hechos_en(plan, habilitaciones, indice, [hasta])[0]
+
+
+def kg_hechos_en(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada], indice: dict[int, ContextoId],
+                 momentos: list[datetime | None]) -> list[dict[int, Decimal]]:
+    """Kg producidos de cada habilitación hasta cada momento, en orden (None: toda la semana), con una sola consulta.
 
     Cada resultado se asigna a la habilitación más antigua del mismo ID que ya existía y
     había empezado, seguía abierta y tenía saldo; lo que sobra no se imputa. Si el ID está
@@ -148,20 +154,22 @@ def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
     """
     hechos = {h.id: CERO for h in habilitaciones}
     if not habilitaciones or not plan.fecha_inicio or not plan.area_produccion_id:
-        return hechos
-    _, fin = ventana_semana(plan.fecha_inicio)
-    if hasta:
-        fin = min(fin, hasta)
+        return [dict(hechos) for _ in momentos]
+    _, cierre = ventana_semana(plan.fecha_inicio)
+    limites = [min(m or cierre, cierre) for m in momentos]
     desde = min(inicio_jornada(h.jornada) for h in habilitaciones)
     ids = {h.orden_produccion_id for h in habilitaciones}
     grupos: dict[int, list[HabilitacionJornada]] = {}
     for h in sorted(habilitaciones, key=lambda x: (x.jornada, x.id)):
         grupos.setdefault(h.orden_produccion_id, []).append(h)
-    for r in sorted(resultados_por_maquina(ids, plan.area_produccion.nombre, desde, fin, indice),
+    cortes: list[dict[int, Decimal]] = []
+    for r in sorted(resultados_por_maquina(ids, plan.area_produccion.nombre, desde, limites[-1], indice),
                     key=lambda x: x["momento"]):
+        kg, momento = r["kg"], r["momento"]
+        while limites[len(cortes)] <= momento:
+            cortes.append(dict(hechos))
         # El orden es estable: dentro de cada máquina se conserva el de las jornadas.
         grupo = sorted(grupos.get(r["orden_id"], []), key=lambda h: h.equipo_id != r["equipo_id"])
-        kg, momento = r["kg"], r["momento"]
         for h in grupo:
             if kg <= 0:
                 break
@@ -176,7 +184,7 @@ def kg_hechos(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada],
             toma = min(libre, kg)
             hechos[h.id] += toma
             kg -= toma
-    return hechos
+    return cortes + [dict(hechos) for _ in limites[len(cortes):]]
 
 
 def cumplimiento_jornada(plan: PlanProduccion, habilitaciones: list[HabilitacionJornada], jornada: date,
@@ -604,3 +612,10 @@ def retirar(plan: PlanProduccion, usuario, habilitacion_id, motivo: str,
     h.motivo_liberacion = motivo[:255]
     h.save(update_fields=["liberado_en", "liberado_por", "causa_liberacion", "motivo_liberacion"])
     return h
+
+
+@transaction.atomic
+def retirar_varias(plan: PlanProduccion, usuario, habilitacion_ids: list[int], motivo: str) -> list[HabilitacionJornada]:
+    """Retira juntas las habilitaciones de un trabajo: todas o ninguna."""
+    ahora = timezone.now()
+    return [retirar(plan, usuario, i, motivo, ahora) for i in dict.fromkeys(habilitacion_ids)]

@@ -1,4 +1,4 @@
-/** Piezas de la cola que comparten la ventana «Cola de trabajo» y la página «Cola de producción». */
+/** Piezas de la ventana «Cola de trabajo» de Plan semanal. */
 import { DIAS_CORTOS, fmt, num, parseIso } from "../programacion.model";
 import { totalBorrador } from "../programacion.reportes";
 import type { ColaTrabajo, TrabajoCola } from "../programacion.types";

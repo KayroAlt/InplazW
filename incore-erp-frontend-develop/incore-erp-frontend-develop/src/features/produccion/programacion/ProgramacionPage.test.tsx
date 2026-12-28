@@ -285,7 +285,7 @@ describe("ProgramacionPage", () => {
     expect(await within(cola).findByRole("alert")).toHaveTextContent("motivo");
     await user.type(within(cola).getByLabelText("Motivo para retirar COLA-00001"), "Falta material");
     await user.click(within(cola).getByRole("button", { name: "Confirmar" }));
-    await waitFor(() => expect(api.retirarHabilitacion).toHaveBeenCalledWith(50, { habilitacion: 5, motivo: "Falta material" }, HOY));
+    await waitFor(() => expect(api.retirarHabilitacion).toHaveBeenCalledWith(50, { habilitaciones: [5], motivo: "Falta material" }, HOY));
   });
 
   it("en modo consulta la cola no permite habilitar", async () => {

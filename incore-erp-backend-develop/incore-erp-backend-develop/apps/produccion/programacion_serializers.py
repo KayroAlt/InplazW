@@ -52,5 +52,16 @@ class ReordenarColaSerializer(serializers.Serializer):
 
 
 class RetirarHabilitacionSerializer(serializers.Serializer):
-    habilitacion = serializers.IntegerField()
+    """Una habilitación o, si el trabajo se puso en varias jornadas, todas ellas en `habilitaciones`."""
+
+    habilitacion = serializers.IntegerField(required=False)
+    habilitaciones = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, required=False)
     motivo = serializers.CharField()
+
+    def validate(self, datos):
+        una = datos.pop("habilitacion", None)
+        if una is not None:
+            datos["habilitaciones"] = [una, *datos.get("habilitaciones", [])]
+        if not datos.get("habilitaciones"):
+            raise serializers.ValidationError({"habilitacion": "Indica qué trabajo retirar."})
+        return datos
