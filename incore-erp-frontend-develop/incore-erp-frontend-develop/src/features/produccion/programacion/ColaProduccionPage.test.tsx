@@ -109,7 +109,7 @@ describe("ColaProduccionPage", () => {
     api.listar.mockResolvedValue([cronograma({ estado: "borrador", estado_visual: "borrador" })]);
     abrir();
     expect(await screen.findByText(/está en borrador/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ir a Programación" })).toHaveAttribute("href", "/produccion/programacion");
+    expect(screen.getByRole("link", { name: "Ir a Plan semanal" })).toHaveAttribute("href", "/produccion/programacion");
     expect(api.cola).not.toHaveBeenCalled();
   });
 

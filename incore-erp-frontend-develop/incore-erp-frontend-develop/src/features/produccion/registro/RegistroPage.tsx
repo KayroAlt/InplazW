@@ -33,7 +33,7 @@ export default function RegistroPage() {
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Producción</div>
-          <h1 className="pid-title">Registro por área</h1>
+          <h1 className="pid-title">Anotar producción</h1>
           <p className="pid-subtitle">Hoja de trabajo del operador</p>
         </div>
       </header>

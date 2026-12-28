@@ -45,7 +45,7 @@ export default function PanelAeropuertoPage() {
     return () => clearTimeout(id);
   }, [rotando, proxima, setParams]);
 
-  if (areasQ.isLoading) return <LoadingState message="Cargando panel…" />;
+  if (areasQ.isLoading) return <LoadingState message="Cargando pantalla de planta…" />;
 
   const alerta = !q.error ? null
     : q.data ? `Sin conexión con el sistema. Datos de las ${hora(q.dataUpdatedAt)}.` : mensajeError(q.error);
@@ -55,11 +55,11 @@ export default function PanelAeropuertoPage() {
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">Panel aeropuerto</h1>
+          <h1 className="pid-title">Pantalla de planta</h1>
           <p className="pid-subtitle">Qué hace cada máquina ahora, para el monitor de la planta</p>
         </div>
         <div className="pid-top-actions">
-          <Link className="pid-btn" to={area ? `/produccion/cola?area=${area.id}` : "/produccion/cola"}>Volver a la cola</Link>
+          <Link className="pid-btn" to={area ? `/produccion/cola?area=${area.id}` : "/produccion/cola"}>Volver a Trabajos del día</Link>
           <button type="button" className="pid-btn" aria-pressed={rotar} disabled={!area || conMaquinas.length < 2} onClick={() => area && ver(area.id, !rotar)}>
             <RefreshCw /> {rotar ? "Dejar de rotar" : "Rotar áreas"}
           </button>

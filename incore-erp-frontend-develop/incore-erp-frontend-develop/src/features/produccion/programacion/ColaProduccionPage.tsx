@@ -56,20 +56,20 @@ export default function ColaProduccionPage() {
     setParams(siguiente, { replace: true });
   };
 
-  if (areasQ.isLoading) return <LoadingState message="Cargando cola de producción…" />;
+  if (areasQ.isLoading) return <LoadingState message="Cargando trabajos del día…" />;
 
   return (
     <main className="pid prg mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">Cola de producción</h1>
+          <h1 className="pid-title">Trabajos del día</h1>
           <p className="pid-subtitle">Trabajos habilitados por jornada, en el orden de cada máquina</p>
         </div>
         <div className="pid-top-actions">
           <span className="pid-chip">{puede ? "Jefatura de Producción" : "Consulta"}</span>
-          <Link className="pid-btn" to={area ? `/produccion/panel?area=${area.id}` : "/produccion/panel"}>Panel aeropuerto</Link>
-          <Link className="pid-btn" to="/produccion/programacion">Programación</Link>
+          <Link className="pid-btn" to={area ? `/produccion/panel?area=${area.id}` : "/produccion/panel"}>Pantalla de planta</Link>
+          <Link className="pid-btn" to="/produccion/programacion">Plan semanal</Link>
         </div>
       </header>
 
@@ -112,7 +112,7 @@ export default function ColaProduccionPage() {
                 {cronograma
                   ? `El cronograma ${etiquetaCronograma(cronograma)} de ${area.nombre} está en borrador: publícalo para habilitar trabajos.`
                   : `${area.nombre} no tiene cronograma en la semana del ${lunes}.`}{" "}
-                <Link className="pid-link" to="/produccion/programacion">Ir a Programación</Link>
+                <Link className="pid-link" to="/produccion/programacion">Ir a Plan semanal</Link>
               </div>
             ) : (
               <ColaDeJornada

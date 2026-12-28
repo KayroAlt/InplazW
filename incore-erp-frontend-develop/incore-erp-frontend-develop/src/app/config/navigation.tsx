@@ -73,19 +73,19 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     id: "programacion",
-    label: "Programación",
+    label: "Plan semanal",
     href: "/produccion/programacion",
     icon: <CalendarRange className="size-5" />,
   },
   {
     id: "cola-produccion",
-    label: "Cola de producción",
+    label: "Trabajos del día",
     href: "/produccion/cola",
     icon: <ListOrdered className="size-5" />,
   },
   {
     id: "panel-aeropuerto",
-    label: "Panel aeropuerto",
+    label: "Pantalla de planta",
     href: "/produccion/panel",
     icon: <MonitorPlay className="size-5" />,
   },
@@ -109,7 +109,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     id: "registro",
-    label: "Registro por área",
+    label: "Anotar producción",
     href: "/produccion/registro",
     icon: <NotebookPen className="size-5" />,
   },
