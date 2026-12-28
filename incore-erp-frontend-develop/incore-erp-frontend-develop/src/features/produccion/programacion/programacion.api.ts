@@ -26,7 +26,7 @@ export const programacionApi = {
   tablero: (id: number) => api.get<Tablero>(`${BASE}${id}/tablero/`),
 
   integral: (semana: string) =>
-    api.get<TableroIntegral>(`${BASE}tablero-integral/`, { params: { semana } }),
+    api.get<TableroIntegral>(`${BASE}tablero-integral/`, { params: { semana, incluir_borradores: 1 } }),
 
   pendientes: (params: { area: number; cronograma?: number; search?: string }) =>
     api.get<IdPendiente[]>(`${BASE}pendientes/`, { params }),

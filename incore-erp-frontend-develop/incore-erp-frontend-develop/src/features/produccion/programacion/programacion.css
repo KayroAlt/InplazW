@@ -54,15 +54,6 @@
 
 /* ------------------------------------------------------------ Pestañas */
 
-.prg-section-label {
-  margin: 4px 0 6px;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 1.3px;
-  text-transform: uppercase;
-  color: var(--pid-muted-2);
-}
-
 .prg-tabs {
   display: flex;
   gap: 4px;
@@ -98,154 +89,7 @@
   padding-top: 8px;
 }
 
-.prg-board {
-  background: var(--prg-board-bg);
-  border: 1px solid var(--pid-border);
-  border-radius: 0 0 12px 12px;
-  padding: 12px;
-  margin-bottom: 12px;
-}
-
-.prg-top {
-  display: grid;
-  grid-template-columns: minmax(0, 46%) minmax(0, 54%);
-  gap: 14px;
-  align-items: start;
-}
-
-/* ------------------------------------------------------------ Calendario */
-
-.prg-cal {
-  border: 1px solid var(--pid-border-2);
-  border-radius: 8px;
-  padding: 8px 8px 6px;
-}
-
-.prg-cal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 2px 6px;
-}
-
-.prg-cal-head h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.prg-cal-nav {
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--pid-btn-border);
-  border-radius: 6px;
-  background: var(--pid-card);
-  color: var(--pid-text);
-  cursor: pointer;
-}
-
-.prg-cal-nav svg {
-  width: 13px;
-  height: 13px;
-}
-
-.prg-cal table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 12.5px;
-}
-
-.prg-cal th {
-  padding: 4px 2px;
-  background: var(--pid-th-bg);
-  color: var(--pid-muted-2);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-}
-
-.prg-cal td {
-  padding: 0;
-  text-align: center;
-  border-bottom: 1px solid var(--pid-border-2);
-}
-
-.prg-week {
-  cursor: pointer;
-}
-
-.prg-week td {
-  height: 40px;
-}
-
-.prg-week:hover td {
-  background: var(--pid-row-hover);
-}
-
-.prg-week.now td {
-  background: var(--prg-week-now-bg);
-  border-top: 2px solid var(--prg-week-now-border);
-  border-bottom: 2px solid var(--prg-week-now-border);
-}
-
-.prg-week.now td:first-child {
-  border-left: 2px solid var(--prg-week-now-border);
-}
-
-.prg-week.now td:last-child {
-  border-right: 2px solid var(--prg-week-now-border);
-}
-
-.prg-week.sel td {
-  background: var(--prg-week-sel-bg);
-  border-top: 2px solid var(--prg-week-sel-border);
-  border-bottom: 2px solid var(--prg-week-sel-border);
-}
-
-.prg-week.sel td:first-child {
-  border-left: 2px solid var(--prg-week-sel-border);
-}
-
-.prg-week.sel td:last-child {
-  border-right: 2px solid var(--prg-week-sel-border);
-}
-
-.prg-weeknum {
-  font-weight: 700;
-  line-height: 1.1;
-}
-
-.prg-weeknum small {
-  display: block;
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--prg-week-now-border);
-}
-
-.prg-day {
-  position: relative;
-}
-
-.prg-day.out {
-  color: var(--pid-muted);
-  opacity: 0.6;
-}
-
-.prg-day.today::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 5px;
-  width: 4px;
-  height: 4px;
-  margin-left: -2px;
-  border-radius: 50%;
-  background: var(--pid-blue);
-}
+/* ------------------------------------------------------------ Estados */
 
 .prg-chip {
   display: inline-block;
@@ -261,36 +105,6 @@
 .prg-chip.close { background: var(--prg-chip-close); color: var(--prg-chip-close-text); }
 .prg-chip.closed { background: var(--prg-chip-closed); color: var(--prg-chip-closed-text); }
 .prg-chip.none { color: var(--pid-muted); font-weight: 500; }
-
-.prg-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 6px 2px 0;
-  font-size: 10.5px;
-  color: var(--pid-muted-2);
-}
-
-.prg-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.prg-legend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  border: 1px solid var(--pid-border);
-}
-
-.prg-legend i.pub { background: var(--prg-chip-pub); }
-.prg-legend i.draft { background: var(--prg-chip-draft); }
-.prg-legend i.close { background: var(--prg-chip-close); }
-.prg-legend i.closed { background: var(--prg-chip-closed); }
-.prg-legend i.now { background: var(--prg-week-now-bg); border-color: var(--prg-week-now-border); }
-.prg-legend i.sel { background: var(--prg-week-sel-bg); border-color: var(--prg-week-sel-border); }
 
 /* ------------------------------------------------------------ Panel */
 
@@ -366,10 +180,6 @@
   color: var(--pid-muted-2);
 }
 
-.prg-select-full {
-  width: 100%;
-}
-
 .prg-btn-lg {
   padding: 10px 14px !important;
   font-size: 13px !important;
@@ -387,60 +197,13 @@
 
 /* ------------------------------------------------------------ KPIs */
 
-.prg-kpi-title {
-  margin: 14px 0 6px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
 .prg-kpis {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 
-.prg-kpi {
-  padding: 9px 11px;
-  border: 1px solid var(--pid-border);
-  border-left: 3px solid #c6d4e5;
-  border-radius: 6px;
-  background: var(--pid-card);
-}
-
-.dark .prg-kpi {
-  border-left-color: var(--pid-btn-blue);
-}
-
-.prg-kpi small {
-  display: block;
-  font-size: 12px;
-  color: var(--pid-muted-2);
-}
-
-.prg-kpi b {
-  display: block;
-  margin-top: 4px;
-  font-size: 18px;
-  font-weight: 800;
-}
-
-.prg-kpis.prg-kpis-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 /* ------------------------------------------------------- Columnas */
-
-.prg-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-  margin-bottom: 12px;
-}
-
-.prg-cols.max {
-  grid-template-columns: minmax(0, 1fr);
-}
 
 .prg-card {
   padding: 12px;
@@ -497,47 +260,12 @@
   font-weight: 700;
 }
 
-.prg-group-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.prg-group button.pid-link,
-.prg-group-name button.pid-link {
+.prg-group button.pid-link {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   font-weight: 800;
   white-space: nowrap;
-}
-
-.prg-group-name small {
-  font-weight: 600;
-  color: var(--pid-muted-2);
-}
-
-.prg-assign {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 22px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--pid-btn-blue);
-  color: #fff;
-  cursor: pointer;
-}
-
-.prg-assign:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.prg-assign svg {
-  width: 13px;
-  height: 13px;
 }
 
 .prg-total > td {
@@ -639,10 +367,6 @@
   height: 13px;
 }
 
-.prg-edit-row > td {
-  background: var(--prg-edit-bg);
-}
-
 .prg-input-kg {
   width: 84px;
   min-height: 28px !important;
@@ -651,126 +375,7 @@
   text-align: right;
 }
 
-.prg-input-sm {
-  min-height: 28px !important;
-  padding: 3px 6px !important;
-  font-size: 11.5px !important;
-}
-
-.prg-empty-machine td {
-  color: var(--pid-muted);
-  font-size: 11px;
-  text-align: left !important;
-  padding-left: 28px !important;
-}
-
-/* ------------------------------------------------------ ID pendientes */
-
-.prg-pend-search {
-  width: 100%;
-  margin-bottom: 8px;
-}
-
-.prg-pend-scroll {
-  max-height: 640px;
-  overflow: auto;
-  border: 1px solid var(--pid-border-2);
-  border-radius: 6px;
-}
-
-.prg-pend {
-  min-width: 470px;
-  font-size: 11.5px;
-}
-
-.prg-pend .pid-number,
-.prg-pend .pid-number b {
-  white-space: nowrap;
-}
-
-.prg-pend td.prg-prod {
-  min-width: 150px;
-}
-
-.prg-pend td.num {
-  white-space: nowrap;
-}
-
-.prg-pend th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-
-.prg-pend td {
-  vertical-align: top;
-  padding: 6px 5px;
-}
-
-.prg-pend .saldo {
-  text-align: right;
-  white-space: nowrap;
-  font-size: 10.5px;
-  color: var(--pid-muted-2);
-  line-height: 1.35;
-}
-
-.prg-pend .saldo b {
-  display: block;
-  font-size: 12px;
-  color: var(--pid-text-2);
-}
-
-.prg-pend .in-plan > td {
-  opacity: 0.55;
-}
-
-.prg-mini-bar {
-  display: inline-block;
-  min-width: 46px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, #b9d3f2 var(--pct, 0%), var(--pid-track) var(--pct, 0%));
-  color: var(--pid-text-2);
-  font-size: 10.5px;
-  font-weight: 700;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.prg-pend-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 8px;
-  font-size: 12px;
-}
-
-.prg-pend-foot .pid-select {
-  min-height: 34px;
-  padding: 5px 8px;
-}
-
 /* ------------------------------------------------------ Edición */
-
-.prg-edit-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.prg-edit-bar label {
-  flex: 1;
-  min-width: 260px;
-}
-
-.prg-edit-bar .pid-input {
-  width: 100%;
-}
 
 .prg-banner-edit {
   border-color: #f0d79a;
@@ -778,41 +383,7 @@
   color: var(--pid-badge-pend);
 }
 
-.prg-banner-saldos {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.prg-chip-saldo {
-  display: inline-block;
-  margin-top: 2px;
-  background: var(--pid-badge-open-bg);
-  color: var(--pid-badge-open);
-  white-space: normal;
-}
-
-/* ------------------------------------------------------ Responsive */
-
-/* Los ID pendientes siguen a la vista al bajar por un programa con muchas máquinas. */
-@media (min-width: 1201px) {
-  .prg-cols > [aria-label="ID pendientes"] {
-    position: sticky;
-    top: 80px;
-  }
-
-  .prg-pend-scroll {
-    max-height: min(640px, calc(100dvh - 330px));
-  }
-}
-
 @media (max-width: 1200px) {
-  .prg-top,
-  .prg-cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
 
   .prg-kpis {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -987,39 +558,7 @@
   background: var(--prg-edit-bg);
 }
 
-.prg-bar-btn {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-
-.prg-bar-btn:hover .pid-track {
-  outline: 2px solid var(--pid-btn-blue, #2f6db5);
-  outline-offset: 1px;
-}
-
 /* ------------------------------------------------------------ Arrastrar y soltar */
-
-.prg-grip {
-  display: inline-flex;
-  margin-right: 2px;
-  color: var(--pid-muted-2);
-  cursor: grab;
-  vertical-align: middle;
-}
-
-.prg-grip svg,
-.prg-grip-icon {
-  width: 13px;
-  height: 13px;
-  color: var(--pid-muted-2);
-  flex: 0 0 auto;
-}
 
 .prg-draggable {
   cursor: grab;
@@ -1029,22 +568,8 @@
   cursor: grabbing;
 }
 
-.prg-drop-over > td {
-  background: var(--prg-week-sel-bg) !important;
-  box-shadow: inset 0 0 0 1px var(--prg-week-sel-border);
-}
-
-.prg-drop-empty > td {
-  padding: 10px !important;
-  border: 1px dashed var(--prg-info-border);
-  color: var(--pid-muted-2);
-  font-size: 12px;
-  text-align: center !important;
-}
-
 @media (max-width: 900px) {
   .prg-info.prg-info-3,
-  .prg-kpis.prg-kpis-4,
   .prg-kpis.prg-kpis-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

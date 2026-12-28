@@ -1,0 +1,883 @@
+/* Plan semanal. Usa las variables y los botones de ../pedidos-ids y los estados de programacion.css. */
+
+.pse {
+  --pse-sel: #1f3b82;
+  --pse-llena: #fdeeee;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.dark .pse {
+  --pse-sel: #3466aa;
+  --pse-llena: rgba(248, 113, 113, 0.12);
+}
+
+.pse > :is(.pid-top, .pid-banner) {
+  margin: 0;
+}
+
+.pse > .pid-top {
+  align-items: center;
+}
+
+.pse-jornada {
+  color: var(--pid-muted);
+}
+
+.pse .pid-card {
+  border-radius: 8px;
+}
+
+.pse h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.pse small {
+  font-size: 12px;
+  color: var(--pid-muted);
+}
+
+.pse .pid-link {
+  min-height: 32px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.pse .prg-chip {
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pse .prg-chip.none {
+  background: var(--prg-chip-closed);
+  color: var(--prg-chip-closed-text);
+}
+
+.pse-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--pid-btn-border);
+  border-radius: 5px;
+  background: var(--pid-card);
+  color: var(--pid-btn-text);
+  cursor: pointer;
+}
+
+.pse-ico svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pse-ico.quitar {
+  color: var(--pid-late);
+}
+
+.pse-ico:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pse :is(.pse-ico, .pse-tabs button, .pse-cal td button):focus-visible {
+  outline: 2px solid var(--pid-blue);
+  outline-offset: 1px;
+}
+
+/* --------------------------------------------------------------- Pestañas y columnas */
+
+.pse-tabs {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--pid-btn-border);
+}
+
+.pse-tabs button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--pid-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pse-tabs button[aria-pressed="true"] {
+  border-color: var(--pid-blue);
+  color: var(--pid-btn-text);
+}
+
+.pse-cols {
+  display: grid;
+  grid-template-columns: minmax(400px, 5fr) minmax(0, 8fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.pse-cols.arriba {
+  align-items: stretch;
+}
+
+.pse-cols > * {
+  min-width: 0;
+}
+
+.pse-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.pse-card-head .pid-input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
+.pse-vacio {
+  margin: 0;
+  padding: 18px;
+  color: var(--pid-muted);
+  text-align: center;
+}
+
+/* --------------------------------------------------------------- Calendario */
+
+.pse-cal {
+  overflow: hidden;
+}
+
+.pse-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+}
+
+.pse-cal table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.pse-cal th {
+  padding: 5px 0;
+  background: var(--pid-th-bg);
+  color: var(--pid-th-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.pse-cal .sem {
+  width: 46px;
+}
+
+.pse-cal .plan {
+  width: 142px;
+  padding: 0 8px;
+  text-align: left;
+}
+
+.pse-cal td {
+  padding: 0;
+  border-bottom: 1px solid var(--pid-divider);
+  text-align: center;
+}
+
+.pse-cal tbody tr {
+  cursor: pointer;
+}
+
+.pse-cal tbody tr:hover td {
+  background: var(--pid-row-hover);
+}
+
+.pse-cal tbody tr.sel td {
+  background: var(--prg-week-sel-bg);
+}
+
+.pse-cal tbody tr.sel td:first-child {
+  box-shadow: inset 4px 0 0 var(--pid-blue);
+}
+
+.pse-cal td button {
+  width: 100%;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pid-blue);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pse-dia {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+}
+
+.pse-dia.fuera {
+  color: var(--pid-muted);
+}
+
+.pse-dia.hoy {
+  background: var(--pse-sel);
+  color: #fff;
+  font-weight: 700;
+}
+
+.pse-dia i,
+.pse-leyenda .entrega {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pid-red);
+}
+
+.pse-dia i {
+  position: absolute;
+  bottom: 0;
+}
+
+.pse-dia.hoy i {
+  background: #ffb4bb;
+}
+
+.pse-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 8px 12px;
+  color: var(--pid-muted);
+  font-size: 12px;
+}
+
+.pse-leyenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pse-leyenda .hoy {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--pse-sel);
+}
+
+/* --------------------------------------------------------------- Plan elegido */
+
+.pse-plan {
+  display: flex;
+  flex-direction: column;
+}
+
+.pse-plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--pid-divider);
+}
+
+.pse-plan-head h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 18px;
+}
+
+.pse-plan-head p,
+.pse-puntos p {
+  margin: 0;
+  color: var(--pid-muted);
+}
+
+.pse-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pse-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.2fr);
+  gap: 1px;
+  margin: 0;
+  border-bottom: 1px solid var(--pid-divider);
+  background: var(--pid-divider);
+}
+
+.pse-kpis > div {
+  padding: 9px 10px 9px 14px;
+  background: var(--pid-card);
+}
+
+.pse-kpis dt {
+  color: var(--pid-muted);
+  font-size: 12px;
+}
+
+.pse-kpis dd {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pse-motivo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--pid-divider);
+  font-weight: 600;
+}
+
+.pse-motivo span {
+  flex: none;
+}
+
+.pse-motivo .pid-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
+.pse-puntos {
+  flex: 1;
+  padding: 10px 14px;
+}
+
+.pse-puntos h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pse-puntos ul {
+  max-height: 210px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pse-puntos li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 33px;
+  border-top: 1px solid var(--pid-divider);
+}
+
+.pse-puntos li > span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 2px;
+  background: var(--pid-yellow);
+}
+
+.pse-puntos li.mal > span::before {
+  background: var(--pid-red);
+}
+
+.pse-puntos .pid-link {
+  flex: none;
+  max-width: 45%;
+  text-align: right;
+}
+
+.pse-enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  padding: 4px 14px;
+  border-top: 1px solid var(--pid-divider);
+}
+
+/* --------------------------------------------------------------- Tablas */
+
+.pse-tabla {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.pse-tabla thead th {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--pid-border);
+  background: var(--pid-th-bg);
+  color: var(--pid-th-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.pse-tabla td,
+.pse-tabla .maq th {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--pid-divider);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.pse-tabla :is(td, th).n,
+.pse-tabla thead th.n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pse-tabla td small {
+  display: block;
+}
+
+.pse-tabla .id,
+.pse-tabla .entrega {
+  white-space: nowrap;
+}
+
+.pse-tabla .id .pid-link {
+  min-height: 0;
+  font-weight: 700;
+}
+
+.pse-tabla small.saldo {
+  color: var(--pid-badge-open);
+}
+
+.pse-entrega.sin {
+  color: var(--pid-muted);
+}
+
+.pse-entrega.pronto {
+  color: var(--pid-badge-pend);
+  font-weight: 700;
+}
+
+.pse-entrega.vencida {
+  color: var(--pid-late);
+  font-weight: 700;
+}
+
+/* Programa */
+
+.pse-tabla .maq > * {
+  background: var(--pid-row-open);
+  font-weight: 700;
+}
+
+.pse-tabla .maq.llena > * {
+  background: var(--pse-llena);
+}
+
+.pse-tabla .maq th > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.pse-tabla .maq b {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.pse-tabla .maq small {
+  font-weight: 400;
+}
+
+.pse-tabla .maq em {
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.pse-tabla .maq.llena em {
+  color: var(--pid-late);
+}
+
+.pse-tabla .maq .caben {
+  color: var(--pid-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.pse-carga {
+  flex: 0 1 150px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--pid-gray) 28%, transparent);
+}
+
+.pse-carga i {
+  display: block;
+  height: 100%;
+  background: var(--pid-btn-blue);
+}
+
+.maq.llena .pse-carga i {
+  background: var(--pid-red);
+}
+
+.pse-tabla tbody.sobre > tr > * {
+  background: var(--prg-week-sel-bg);
+}
+
+.pse-tabla :is(.kg, .maquina, .dia) :is(.pid-input, .pid-select) {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px;
+  border-radius: 5px;
+}
+
+.pse-tabla.edita .kg {
+  width: 84px;
+  text-align: right;
+}
+
+.pse-tabla .kg .pid-input {
+  text-align: right;
+}
+
+.pse-tabla .maquina {
+  width: 100px;
+}
+
+.pse-tabla .dia {
+  width: 108px;
+}
+
+.pse-tabla .pid-input.mal {
+  border: 2px solid var(--pid-red);
+}
+
+.pse-tabla .pid-select.ojo {
+  border: 2px solid var(--pid-yellow);
+}
+
+.pse-tabla .orden > span {
+  display: inline-flex;
+  gap: 3px;
+}
+
+/* Pendientes */
+
+.pse-pend-lista {
+  max-height: 620px;
+  overflow-y: auto;
+}
+
+.pse-pend-lista thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.pse-tabla .marca {
+  width: 32px;
+  padding-right: 0;
+}
+
+.pse-tabla .marca input {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.pse-tabla tr.sel > td {
+  background: var(--prg-week-sel-bg);
+}
+
+.pse-saldos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 10px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--pid-divider);
+  background: var(--pid-note-bg);
+}
+
+.pse-asignar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--pid-th-bg);
+}
+
+.pse-asignar > b {
+  flex: 1 1 100%;
+}
+
+.pse-asignar label {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.pse-asignar .pid-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 8px;
+}
+
+/* --------------------------------------------------------------- Pantallas angostas */
+
+@media (max-width: 1180px) {
+  .pse-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pse-pend-lista {
+    max-height: 440px;
+  }
+}
+
+@media (max-width: 760px) {
+  .pse-tabs button {
+    padding: 0 6px;
+    font-size: 13px;
+  }
+
+  .pse-ico,
+  .pse-tabla .marca input {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pse-tabla .marca input {
+    width: 22px;
+    height: 22px;
+  }
+
+  .pse .pid-link,
+  .pse-cal td button,
+  .pse .pid-btn,
+  .pse-tabla :is(.kg, .maquina, .dia) :is(.pid-input, .pid-select),
+  .pse :is(.pse-card-head, .pse-motivo, .pse-asignar) :is(.pid-input, .pid-select) {
+    min-height: 44px;
+  }
+
+  /* Con menos de 16 px, el celular acerca la página al escribir. */
+  .pse :is(.pid-input, .pid-select) {
+    font-size: 16px;
+  }
+
+  /* En el celular no se arrastra: se marca y se asigna. */
+  .pse-programa .pse-card-head small {
+    display: none;
+  }
+
+  .pse-cal .sem {
+    width: 34px;
+  }
+
+  .pse-cal .plan {
+    width: 116px;
+    padding: 0 4px;
+  }
+
+  .pse-cal .plan .prg-chip {
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+
+  .pse-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pse-motivo {
+    flex-wrap: wrap;
+  }
+
+  .pse-motivo .pid-input {
+    flex: 1 1 100%;
+  }
+
+  .pse-botones,
+  .pse-botones .pid-btn {
+    flex: 1 1 auto;
+  }
+
+  /* Cada fila de las tablas pasa a ser un bloque de 12 columnas. */
+  .pse-tabla,
+  .pse-tabla tbody {
+    display: block;
+  }
+
+  .pse-tabla thead {
+    display: none;
+  }
+
+  .pse-tabla tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 6px;
+    align-items: start;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--pid-divider);
+  }
+
+  .pse-tabla td,
+  .pse-tabla .maq th {
+    grid-column: span 3;
+    width: auto !important;
+    padding: 0;
+    border: 0;
+  }
+
+  .pse-tabla .maq {
+    background: var(--pid-row-open);
+  }
+
+  .pse-tabla .maq.llena {
+    background: var(--pse-llena);
+  }
+
+  .pse-tabla .maq > * {
+    background: none !important;
+  }
+
+  .pse-tabla td.n[data-t] {
+    text-align: left;
+  }
+
+  .pse-tabla td[data-t]::before {
+    content: attr(data-t);
+    display: block;
+    color: var(--pid-muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .pse-tabla .maq th,
+  .pse-tabla :is(.prod, .orden, .caben, .pse-vacio, .abrir) {
+    grid-column: 1 / -1;
+  }
+
+  .pse-tabla td {
+    order: 2;
+  }
+
+  .pse-tabla :is(.id, .entrega) {
+    order: 0;
+  }
+
+  .pse-tabla .prod {
+    order: 1;
+  }
+
+  .pse-tabla td.id {
+    grid-column: span 7;
+  }
+
+  .pse-tabla td.entrega {
+    grid-column: span 5;
+    text-align: right;
+  }
+
+  .pse-tabla td:is(.kg, .maquina, .dia) {
+    grid-column: span 4;
+  }
+
+  .pse-tabla.edita .maq .plan {
+    grid-column: span 4;
+  }
+
+  .pse-tabla.edita .maq .caben {
+    grid-column: span 8;
+    align-self: end;
+  }
+
+  .pse-tabla.marca tr,
+  .pse-pend-lista tr {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+  }
+
+  .pse-pend-lista .pse-tabla:not(.marca) tr {
+    grid-template-columns: 0 minmax(0, 1fr) auto;
+    column-gap: 0;
+  }
+
+  .pse-pend-lista td.marca {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .pse-pend-lista td.id {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .pse-pend-lista td.prod {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .pse-pend-lista td.entrega {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .pse-pend-lista td.kg {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .pse-pend-lista td.kg::after {
+    content: " kg";
+  }
+
+  .pse-tabla.areas td:is(.id, .prod, .entrega, [data-t]) {
+    grid-column: span 4;
+  }
+
+  .pse-tabla.areas .prod {
+    order: 0;
+  }
+
+  .pse-tabla.areas .abrir {
+    grid-column: 1 / -1;
+  }
+
+  .pse-tabla .abrir .pid-btn {
+    width: 100%;
+  }
+}

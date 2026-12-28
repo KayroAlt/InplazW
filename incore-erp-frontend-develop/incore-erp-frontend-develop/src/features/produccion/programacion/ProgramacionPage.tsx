@@ -1,19 +1,19 @@
 /**
- * Programación de producción — replica del prototipo INCORE V0.52-T.1.
+ * Plan semanal: qué hace cada máquina del área en la semana.
  * API: /api/v1/produccion/cronogramas/
  */
-import { useMemo, useRef, useState } from "react";
-import { Factory, Layers, RefreshCw } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
 import { aLaVista, usePosicion } from "@/hooks/usePosicion";
 import { CalendarioSemanas } from "./components/CalendarioSemanas";
 import { ColaTrabajoModal } from "./components/ColaTrabajoModal";
 import { IdsPendientes } from "./components/IdsPendientes";
+import { PlanElegido, type AccionPlan, type ResumenValores } from "./components/PlanElegido";
 import { ProgramaTrabajo } from "./components/ProgramaTrabajo";
-import { AvanceProductivoModal, DocumentoCronogramaModal, EvaluacionModal } from "./components/Reportes";
-import { ResumenKpis, type ResumenValores } from "./components/ResumenKpis";
-import { ArchivoCronogramas, ConsolidadoMateriales, IntegralTabla, VersionAnterior } from "./components/Secundarios";
+import { AvanceProductivoModal, DocumentoCronogramaModal, EvaluacionModal, Ventana } from "./components/Reportes";
+import { ArchivoCronogramas, ConsolidadoMateriales, TodasLasAreas, VersionesCronograma } from "./components/Secundarios";
 import {
   useAccionesProgramacion,
   useAreasProgramacion,
@@ -24,7 +24,6 @@ import {
   useTableroIntegral,
 } from "./programacion.hooks";
 import {
-  ESTADO_LABEL,
   addDays,
   agregarSaldos,
   asignar,
@@ -32,7 +31,7 @@ import {
   cronogramaDeSemana,
   erroresBorrador,
   etiquetaCronograma,
-  fmt,
+  fechaCorta,
   lineasParaGuardar,
   lunesDe,
   mensajeError,
@@ -46,12 +45,15 @@ import {
   tonoEstado,
   type LineaBorrador,
 } from "./programacion.model";
-import type { Cronograma, CronogramaListado, IdBasico, IdPendiente } from "./programacion.types";
+import { ESTADO_CORTO, entregaDe, kgDe, kgPorProgramar, maquinaMasLibre, porProgramar, puntosPorRevisar, type Punto } from "./plan-semanal.model";
+import type { Cronograma, CronogramaListado, IdBasico } from "./programacion.types";
 import "../pedidos-ids/pedidos-ids.css";
 import "./programacion.css";
+import "./plan-semanal.css";
 import "../listas.css";
 
-type Tab = "integral" | number;
+const TODAS = "todas";
+type Tab = typeof TODAS | number;
 
 interface Edicion {
   modo: "nuevo" | "borrador" | "reprogramar";
@@ -70,6 +72,7 @@ function mesDe(iso: string) {
 }
 
 export default function ProgramacionPage() {
+  const navegar = useNavigate();
   const areasQ = useAreasProgramacion();
   const areas = useMemo(() => ordenarAreas(areasQ.data?.areas ?? []), [areasQ.data]);
   const puede = areasQ.data?.puede_programar ?? false;
@@ -80,75 +83,89 @@ export default function ProgramacionPage() {
   const [vistaMes, setVistaMes] = useState(() => mesDe(lunesDe(toIso(new Date()))));
   const [edicion, setEdicion] = useState<Edicion | null>(null);
   const [seleccion, setSeleccion] = useState<Set<number>>(new Set());
-  const [destino, setDestino] = useState<number | null>(null);
-  const [versionVista, setVersionVista] = useState<number | null>(null);
-  const [maximizado, setMaximizado] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [ventana, setVentana] = useState<"materiales" | "archivo" | "versiones" | null>(null);
   const [documento, setDocumento] = useState<{ planId: number; version: number | null } | null>(null);
-  const [cola, setCola] = useState<{ planId: number; version: number | null } | null>(null);
+  const [colaId, setColaId] = useState<number | null>(null);
   const [evaluacionId, setEvaluacionId] = useState<number | null>(null);
   const [avance, setAvance] = useState<IdBasico | null>(null);
-  const tableroRef = useRef<HTMLElement>(null);
+  const planRef = useRef<HTMLDivElement>(null);
+  const pendientesRef = useRef<HTMLDivElement>(null);
   usePosicion();
 
-  const tabActual: Tab = tab ?? (areas.find(a => normalizar(a.nombre).includes("extrus"))?.id ?? areas[0]?.id ?? "integral");
-  const area = typeof tabActual === "number" ? areas.find(a => a.id === tabActual) ?? null : null;
+  const tabActual: Tab = tab ?? (areas.find(a => normalizar(a.nombre).includes("extrus"))?.id ?? areas[0]?.id ?? TODAS);
+  const area = areas.find(a => a.id === tabActual) ?? null;
 
   const semanas = useMemo(() => semanasDelMes(vistaMes.anio, vistaMes.mes), [vistaMes]);
   const listaQ = useCronogramas(semanas[0].lunes, semanas[semanas.length - 1].domingo);
+  // La semana elegida puede no estar en el mes que se mira: su cronograma se consulta aparte.
+  const semanaQ = useCronogramas(semana, addDays(semana, 6));
   const lista = useMemo(() => listaQ.data ?? [], [listaQ.data]);
-  const cronograma = area ? cronogramaDeSemana(lista, area.id, semana) : null;
+  const deSemana = useMemo(() => (semanaQ.isPlaceholderData ? [] : semanaQ.data ?? []), [semanaQ.data, semanaQ.isPlaceholderData]);
+  const semanaLista = semanaQ.isSuccess && !semanaQ.isPlaceholderData;
+  const cronograma = area ? cronogramaDeSemana(deSemana, area.id, semana) : null;
 
   const tableroQ = useTablero(cronograma?.id ?? null);
   const tablero = tableroQ.data && tableroQ.data.cronograma.id === cronograma?.id ? tableroQ.data : undefined;
-  const historialQ = useHistorial(cronograma && cronograma.version > 0 ? cronograma.id : null);
-  const pendQ = usePendientes(area?.id ?? null, cronograma?.id ?? null);
-  const integralQ = useTableroIntegral(semana, tabActual === "integral");
+  const historialQ = useHistorial(ventana === "versiones" ? cronograma?.id ?? null : null);
+  const pendQ = usePendientes(semanaLista ? area?.id ?? null : null, cronograma?.id ?? null);
+  const integralQ = useTableroIntegral(semana, tabActual === TODAS);
+  const integral = integralQ.data;
   const acciones = useAccionesProgramacion();
-
+  const ocupado = Object.values(acciones).some(m => m.isPending);
   const semanaTerminada = addDays(semana, 6) < hoy;
 
   /* Edición: explícita (Reprogramar o cambios hechos) o implícita (borrador / semana vacía). */
   const implicita: Edicion | null = useMemo(() => {
     if (!puede || !area) return null;
+    const base = { areaId: area.id, lunes: semana, motivo: "", cambios: false };
     if (cronograma?.estado === "borrador") {
-      return tablero
-        ? { modo: "borrador", planId: cronograma.id, areaId: area.id, lunes: semana, lineas: borradorDesdeTablero(tablero), motivo: "", cambios: false }
-        : null;
+      return tablero ? { ...base, modo: "borrador", planId: cronograma.id, lineas: borradorDesdeTablero(tablero) } : null;
     }
-    if (!cronograma && listaQ.isSuccess && !semanaTerminada) {
-      return { modo: "nuevo", planId: null, areaId: area.id, lunes: semana, lineas: [], motivo: "", cambios: false };
-    }
-    return null;
-  }, [puede, area, cronograma, tablero, listaQ.isSuccess, semana, semanaTerminada]);
+    return !cronograma && semanaLista && !semanaTerminada ? { ...base, modo: "nuevo", planId: null, lineas: [] } : null;
+  }, [puede, area, cronograma, tablero, semanaLista, semana, semanaTerminada]);
 
   const activa = edicion && area && edicion.areaId === area.id && edicion.lunes === semana && edicion.planId === (cronograma?.id ?? null)
     ? edicion
     : implicita;
-  const destinoActual = destino !== null && area?.maquinas.some(m => m.id === destino) ? destino : area?.maquinas[0]?.id ?? null;
+  const reprograma = activa?.modo === "reprogramar";
 
-  /* Lo que quedó sin terminar en cronogramas cerrados y aún no está en el programa. */
-  const saldosAnteriores = activa
-    ? (pendQ.data ?? []).filter(p => p.arrastre && !activa.lineas.some(l => l.orden_produccion === p.orden_produccion.id))
+  /* Lo que el cronograma de la pantalla ya toma de cada ID; uno cerrado o vencido no reserva kg. */
+  const enPlan = activa
+    ? activa.lineas.map(l => ({ orden_produccion: l.orden_produccion, kg: kgDe(l), conforme: l.conforme }))
+    : cronograma?.estado !== "cerrado" && !semanaTerminada
+      ? (tablero?.maquinas ?? []).flatMap(m => m.lineas).map(l => ({ orden_produccion: l.orden_produccion.id, kg: num(l.kg_plan), conforme: num(l.kg_conformes) }))
+      : [];
+  const sinProgramar = porProgramar(cronograma && !tablero ? [] : pendQ.data ?? [], enPlan);
+  const saldos = activa ? sinProgramar.filter(p => p.arrastre && !activa.lineas.some(l => l.orden_produccion === p.orden_produccion.id)) : [];
+  const puntos = activa && area
+    ? puntosPorRevisar({ lineas: activa.lineas, maquinas: area.maquinas, pendientes: pendQ.data, sinProgramar, lunes: semana, reprograma })
     : [];
-
-  const ocupado = Object.values(acciones).some(m => m.isPending);
 
   /* ------------------------------------------------------------ navegación */
 
-  function puedeSalir() {
-    if (activa?.cambios && !window.confirm("Hay cambios sin guardar en el programa. ¿Descartarlos?")) return false;
+  function limpiar() {
     setEdicion(null);
     setSeleccion(new Set());
-    setVersionVista(null);
+  }
+
+  function puedeSalir() {
+    if (activa?.cambios && !window.confirm("Hay cambios sin guardar en el programa. ¿Descartarlos?")) return false;
+    limpiar();
     return true;
+  }
+
+  function abrirSemana(lunes: string) {
+    setSemana(lunes);
+    setVistaMes(mesDe(lunes));
   }
 
   function irASemana(lunes: string) {
     if (lunes === semana || !puedeSalir()) return;
+    setMensaje(null);
     setSemana(lunes);
-    const m = mesDe(lunes);
-    if (m.anio !== vistaMes.anio || m.mes !== vistaMes.mes) setVistaMes(m);
+    // Se queda en el mes que se mira si la semana está en él.
+    if (!semanas.some(s => s.lunes === lunes)) setVistaMes(mesDe(lunes));
   }
 
   function cambiarTab(t: Tab) {
@@ -165,453 +182,331 @@ export default function ProgramacionPage() {
   /* ---------------------------------------------------------------- edición */
 
   function actualizar(lineas: LineaBorrador[]) {
-    if (!activa) return;
-    setEdicion({ ...activa, lineas, cambios: true });
+    if (activa) setEdicion({ ...activa, lineas, cambios: true });
   }
 
-  function agregar(ids: IdPendiente[], equipo: number) {
-    if (!activa) return;
-    actualizar(asignar(activa.lineas, ids, equipo));
+  function agregar(ids: number[], equipo: number) {
+    if (!activa || !area) return;
+    const elegidos = sinProgramar.filter(p => ids.includes(p.orden_produccion.id));
+    if (!elegidos.length) return;
+    const yaEstaban = activa.lineas.filter(l => l.equipo !== equipo && ids.includes(l.orden_produccion));
+    actualizar(asignar(activa.lineas, elegidos, equipo));
     setSeleccion(new Set());
+    // Hay una línea por ID: los kg que faltaban van a la máquina donde ya estaba.
+    setMensaje(yaEstaban.length ? {
+      tipo: "ok",
+      texto: `${yaEstaban.map(l => `${l.numero} ya estaba en ${area.maquinas.find(m => m.id === l.equipo)?.codigo ?? "otra máquina"}`).join(", ")}: los kg se sumaron ahí.`,
+    } : null);
   }
 
   function agregarSaldosAnteriores() {
-    if (!activa || !area || destinoActual === null) return;
-    actualizar(agregarSaldos(activa.lineas, saldosAnteriores, area.maquinas, destinoActual));
+    const respaldo = area && maquinaMasLibre(area.maquinas, activa?.lineas ?? [])?.id;
+    if (!activa || !area || !respaldo) return;
+    actualizar(agregarSaldos(activa.lineas, saldos, area.maquinas, respaldo));
     setSeleccion(new Set());
   }
 
-  async function ejecutar(accion: () => Promise<string | void>) {
+  function resolver({ arreglo }: Punto) {
+    if (!arreglo) return;
+    if ("lineas" in arreglo) return actualizar(arreglo.lineas);
+    setSeleccion(new Set(arreglo.marcar));
+    aLaVista(pendientesRef.current);
+  }
+
+  async function ejecutar(accion: () => Promise<string>) {
     setMensaje(null);
     try {
-      const texto = await accion();
-      if (texto) setMensaje({ tipo: "ok", texto });
+      setMensaje({ tipo: "ok", texto: await accion() });
     } catch (error) {
       setMensaje({ tipo: "error", texto: mensajeError(error) });
     }
   }
 
-  function lineasValidas() {
-    if (!activa || !area) return null;
+  function guardarCon(accion: (lineas: ReturnType<typeof lineasParaGuardar>, edicion: Edicion, areaId: number) => Promise<string>) {
+    if (!activa || !area) return;
     const error = erroresBorrador(activa.lineas);
-    if (error) {
-      setMensaje({ tipo: "error", texto: error });
-      return null;
-    }
-    return lineasParaGuardar(activa.lineas, area.maquinas);
+    if (error) return setMensaje({ tipo: "error", texto: error });
+    void ejecutar(async () => {
+      const texto = await accion(lineasParaGuardar(activa.lineas, area.maquinas), activa, area.id);
+      limpiar();
+      return texto;
+    });
   }
 
-  const guardarBorrador = () => {
-    const lineas = lineasValidas();
-    if (!lineas || !activa || !area) return;
-    void ejecutar(async () => {
-      const r = activa.modo === "nuevo"
-        ? await acciones.crear.mutateAsync({ area_produccion: area.id, fecha_inicio: semana, lineas })
-        : await acciones.guardar.mutateAsync({ id: activa.planId!, lineas });
-      setEdicion(null);
-      return `Borrador del cronograma N° ${r.cronograma.numero} guardado.`;
-    });
-  };
+  const guardarBorrador = () => guardarCon(async (lineas, { modo, planId }, areaId) => {
+    const r = modo === "nuevo"
+      ? await acciones.crear.mutateAsync({ area_produccion: areaId, fecha_inicio: semana, lineas })
+      : await acciones.guardar.mutateAsync({ id: planId!, lineas });
+    return `Borrador del cronograma N° ${r.cronograma.numero} guardado.`;
+  });
 
-  const publicar = () => {
-    const lineas = lineasValidas();
-    if (!lineas || !activa || !area) return;
-    if (!lineas.length) {
-      setMensaje({ tipo: "error", texto: "Añade al menos un ID antes de publicar." });
-      return;
-    }
-    void ejecutar(async () => {
-      let id = activa.planId;
-      if (activa.modo === "nuevo") {
-        id = (await acciones.crear.mutateAsync({ area_produccion: area.id, fecha_inicio: semana, lineas })).cronograma.id;
-        const r = await acciones.publicar.mutateAsync({ id });
-        setEdicion(null);
-        return `Cronograma N° ${r.cronograma.numero} publicado.`;
-      }
-      const r = await acciones.publicar.mutateAsync({ id: id!, lineas });
-      setEdicion(null);
-      return `Cronograma N° ${r.cronograma.numero} publicado.`;
-    });
-  };
+  const publicar = () => guardarCon(async (lineas, { modo, planId }, areaId) => {
+    const r = modo === "nuevo"
+      ? await acciones.publicar.mutateAsync({
+        id: (await acciones.crear.mutateAsync({ area_produccion: areaId, fecha_inicio: semana, lineas })).cronograma.id,
+      })
+      : await acciones.publicar.mutateAsync({ id: planId!, lineas });
+    return `Cronograma N° ${r.cronograma.numero} publicado.`;
+  });
 
-  const guardarReprogramacion = () => {
-    const lineas = lineasValidas();
-    if (!lineas || !activa) return;
-    if (!activa.motivo.trim()) {
-      setMensaje({ tipo: "error", texto: "Indica el motivo de la reprogramación." });
-      return;
-    }
-    void ejecutar(async () => {
-      const r = await acciones.reprogramar.mutateAsync({ id: activa.planId!, motivo: activa.motivo, lineas });
-      setEdicion(null);
-      return `Cronograma N° ${r.cronograma.numero} reprogramado: ahora está vigente la V${r.cronograma.version}.`;
-    });
-  };
+  const guardarVersion = () => guardarCon(async (lineas, { planId, motivo }) => {
+    const r = await acciones.reprogramar.mutateAsync({ id: planId!, motivo, lineas });
+    return `Cronograma N° ${r.cronograma.numero} reprogramado: ahora vale la V${r.cronograma.version}.`;
+  });
 
   const eliminarBorrador = () => {
     if (!cronograma || !window.confirm(`¿Eliminar el borrador N° ${cronograma.numero}? No afecta inventarios ni ejecución.`)) return;
     void ejecutar(async () => {
       await acciones.eliminar.mutateAsync(cronograma.id);
-      setEdicion(null);
+      limpiar();
       return "Borrador eliminado.";
     });
   };
 
-  const siguienteCicloDe = (c: Cronograma) => {
+  const siguienteCiclo = (c: Cronograma) => {
+    if (!puedeSalir()) return;
     void ejecutar(async () => {
       const r = await acciones.siguienteCiclo.mutateAsync(c.id);
-      const lunes = r.cronograma.fecha_inicio!;
       setEvaluacionId(null);
-      setEdicion(null);
-      setSeleccion(new Set());
-      setVersionVista(null);
       if (r.cronograma.area) setTab(r.cronograma.area.id);
-      setSemana(lunes);
-      setVistaMes(mesDe(lunes));
+      abrirSemana(r.cronograma.fecha_inicio!);
       return `Se creó el borrador N° ${r.cronograma.numero} con los saldos pendientes.`;
     });
   };
 
-  const siguienteCiclo = () => {
-    if (cronograma) siguienteCicloDe(cronograma);
-  };
-
   const reprogramar = () => {
     if (!cronograma || !tablero || !area) return;
-    setVersionVista(null);
+    setMensaje(null);
     setEdicion({ modo: "reprogramar", planId: cronograma.id, areaId: area.id, lunes: semana, lineas: borradorDesdeTablero(tablero), motivo: "", cambios: false });
+  };
+
+  const cargarDesdeArchivo = (c: CronogramaListado) => {
+    if (!c.area || !c.fecha_inicio || !puedeSalir()) return;
+    setVentana(null);
+    setTab(c.area.id);
+    abrirSemana(c.fecha_inicio);
+    aLaVista(planRef.current);
   };
 
   /* -------------------------------------------------------------- vistas */
 
   if (areasQ.isLoading) return <LoadingState message="Cargando plan semanal…" />;
 
-  const iso = semanaIso(semana);
-  const integral = integralQ.data;
-  const publicadas = integral?.areas.length ?? 0;
-
-  const celda = (s: { lunes: string }) => {
-    if (tabActual === "integral") {
-      const pub = lista.filter(c => c.area && c.fecha_inicio === s.lunes && (c.estado === "publicado" || c.estado === "cerrado")).length;
-      return <span className={`prg-chip ${pub ? "pub" : "none"}`}>{pub}/{areas.length} pub.</span>;
+  const publicadasDe = (cronogramas: CronogramaListado[], lunes: string) =>
+    cronogramas.filter(c => c.area && c.fecha_inicio === lunes && (c.estado === "publicado" || c.estado === "cerrado")).length;
+  const celda = ({ lunes }: { lunes: string }) => {
+    if (tabActual === TODAS) {
+      const publicadas = publicadasDe(lista, lunes);
+      return <span className={`prg-chip ${publicadas ? "pub" : "none"}`}>{publicadas} de {areas.length}</span>;
     }
-    const c = area ? cronogramaDeSemana(lista, area.id, s.lunes) : null;
-    return c ? <span className={`prg-chip ${tonoEstado(c.estado_visual)}`}>{etiquetaCronograma(c)}</span> : <span className="prg-chip none">—</span>;
+    const c = area && cronogramaDeSemana(lista, area.id, lunes);
+    return c ? <span className={`prg-chip ${tonoEstado(c.estado_visual)}`}>N° {c.numero ?? "—"} · {ESTADO_CORTO[c.estado_visual]}</span> : "—";
   };
 
-  // Resumen
+  const entregas = new Set(tabActual === TODAS
+    ? (integral?.cartera ?? []).flatMap(a => a.entregas_sin_programar)
+    : sinProgramar.map(entregaDe).filter((f): f is string => f !== null));
+
+  const { semana: numeroSemana } = semanaIso(semana);
+  const lineasTablero = (tabActual === TODAS ? integral?.areas ?? [] : tablero ? [tablero] : []).flatMap(t => t.maquinas.flatMap(m => m.lineas));
+
   let resumen: ResumenValores;
-  if (tabActual === "integral") {
-    const r = integral?.resumen;
+  if (activa) {
+    const plan = activa.lineas.reduce((s, l) => s + kgDe(l), 0);
+    const cumplido = activa.lineas.reduce((s, l) => s + Math.min(l.conforme, kgDe(l)), 0);
+    resumen = {
+      ids: activa.lineas.length, kgPlan: plan, kgProc: activa.lineas.reduce((s, l) => s + l.procesado, 0), kgSaldo: plan - cumplido,
+      monto: activa.lineas.reduce((s, l) => s + num(l.info.importe_bs), 0), montoParcial: activa.lineas.some(l => l.info.importe_bs === null),
+      cumplimiento: plan > 0 ? (cumplido / plan) * 100 : null, sinProgramar: kgPorProgramar(sinProgramar),
+    };
+  } else {
+    const r = tabActual === TODAS ? integral?.resumen : tablero?.resumen;
     resumen = {
       ids: r?.ids ?? 0, kgPlan: num(r?.kg_plan), kgProc: num(r?.kg_procesados), kgSaldo: num(r?.kg_saldo),
       monto: num(r?.monto_bs), montoParcial: r?.monto_parcial ?? false, cumplimiento: r?.cumplimiento ?? null,
+      sinProgramar: tabActual === TODAS ? (integral?.cartera ?? []).reduce((s, a) => s + num(a.kg_libres), 0) : kgPorProgramar(sinProgramar),
     };
+  }
+
+  // Panel de la semana elegida
+  const rango = `${fechaCorta(semana)} al ${fechaCorta(addDays(semana, 6))} · corte ${fechaCorta(addDays(semana, 7))}, 07:00`;
+  let titulo = `Semana ${numeroSemana}`;
+  let estado = { texto: "Sin plan", tono: "none" };
+  let nota: ReactNode = semanaTerminada ? "Semana terminada sin cronograma." : "Todavía no hay cronograma para esta semana.";
+  const botones: AccionPlan[] = [];
+  const enlaces: Array<{ texto: string; onClick: () => void }> = [];
+  const espera = ocupado ? "Guardando…" : null;
+
+  if (tabActual === TODAS) {
+    titulo = `Semana ${numeroSemana} · fábrica`;
+    const publicadas = publicadasDe(deSemana, semana);
+    estado = { texto: `${publicadas} de ${areas.length} áreas publicadas`, tono: publicadas ? "pub" : "none" };
+    nota = "Abre un área en la tabla para armar o cambiar su plan.";
+    if (integral?.areas.length) enlaces.push({ texto: "Materiales del plan", onClick: () => setVentana("materiales") });
   } else {
-    const r = tablero?.resumen;
-    const pend = pendQ.data ?? [];
-    const areaStats = r?.ids_pendientes_area !== undefined
-      ? { idsPendientes: r.ids_pendientes_area ?? 0, kgObjetivo: num(r.kg_objetivo_cartera), kgPendientes: num(r.kg_pendientes_area), kgLibres: num(r.kg_libres) }
-      : {
-        idsPendientes: pend.length,
-        kgObjetivo: pend.reduce((s, p) => s + num(p.kg_objetivo), 0),
-        kgPendientes: pend.reduce((s, p) => s + num(p.kg_saldo_area), 0),
-        kgLibres: pend.reduce((s, p) => s + num(p.kg_libre), 0),
-      };
+    if (!semanaLista) {
+      estado = { texto: "Cargando…", tono: "none" };
+      nota = "";
+    }
+    if (cronograma) {
+      const { estado_visual: visual, version } = cronograma;
+      titulo = `Cronograma ${etiquetaCronograma({ ...cronograma, version: reprograma ? version + 1 : version })}`;
+      estado = reprograma ? { texto: "En cambio", tono: "draft" } : { texto: ESTADO_CORTO[visual], tono: tonoEstado(visual) };
+      if (cronograma.estado === "cerrado") {
+        nota = `Se cerró${cronograma.cierre_automatico ? ` solo el ${fechaCorta(addDays(semana, 7))} a las 07:00` : ""}. Lo que no se terminó se sugiere al armar otra semana.`;
+      } else if (cronograma.puede_reprogramar) {
+        nota = `${visual === "vigente" ? "Vigente." : `Empieza el ${fechaCorta(semana)}.`}${puede ? " Para cambiar ID, kg o máquinas, usa Reprogramar; la versión actual queda en el historial." : ""}`;
+      } else {
+        nota = "";
+      }
+      if (version > 0 && cronograma.motivo_ultimo_cambio) nota = <>{nota}<br />Último cambio: {cronograma.motivo_ultimo_cambio}</>;
+    }
     if (activa) {
-      const plan = activa.lineas.reduce((s, l) => s + num(String(l.cantidad).replace(",", ".")), 0);
-      const proc = activa.lineas.reduce((s, l) => s + l.procesado, 0);
-      const conformePlan = activa.lineas.reduce((s, l) => s + Math.min(l.conforme, num(String(l.cantidad).replace(",", "."))), 0);
-      resumen = {
-        ids: new Set(activa.lineas.map(l => l.orden_produccion)).size,
-        kgPlan: plan, kgProc: proc, kgSaldo: Math.max(plan - conformePlan, 0),
-        monto: activa.lineas.reduce((s, l) => s + num(l.info.importe_bs), 0),
-        montoParcial: activa.lineas.some(l => l.info.importe_bs === null),
-        cumplimiento: plan > 0 ? (conformePlan / plan) * 100 : null,
-        area: areaStats,
-      };
-    } else {
-      resumen = {
-        ids: r?.ids ?? 0, kgPlan: num(r?.kg_plan), kgProc: num(r?.kg_procesados), kgSaldo: num(r?.kg_saldo),
-        monto: num(r?.monto_bs), montoParcial: r?.monto_parcial ?? false, cumplimiento: r?.cumplimiento ?? null, area: areaStats,
-      };
+      const bloqueo = espera ?? (!activa.lineas.length ? "Añade al menos un ID." : puntos.some(p => p.bloquea) ? "Corrige los kg marcados en rojo." : null);
+      if (reprograma) {
+        botones.push({ texto: "Cancelar", onClick: limpiar, bloqueo: espera });
+        botones.push({ texto: `Guardar V${cronograma!.version + 1}`, principal: true, onClick: guardarVersion, bloqueo: bloqueo ?? (activa.motivo.trim() ? null : "Escribe el motivo del cambio.") });
+      } else {
+        botones.push({ texto: "Guardar borrador", onClick: guardarBorrador, bloqueo: activa.modo === "nuevo" ? bloqueo : espera });
+        botones.push({ texto: "Publicar", principal: true, onClick: publicar, bloqueo });
+      }
+      nota = activa.lineas.length ? "Nada por revisar." : "Marca o arrastra ID pendientes a sus máquinas para armar el plan.";
+      if (activa.cambios && !reprograma) enlaces.push({ texto: "Descartar cambios", onClick: limpiar });
+    } else if (cronograma) {
+      if (cronograma.puede_reprogramar) {
+        if (puede) botones.push({ texto: "Reprogramar", onClick: reprogramar, bloqueo: espera ?? (tablero ? null : "Cargando…") });
+        const jornada = semana > hoy ? `&jornada=${semana}` : "";
+        botones.push({ texto: "Trabajos del día", principal: true, onClick: () => navegar(`/produccion/cola?area=${area!.id}${jornada}`) });
+      } else if (cronograma.estado !== "borrador") {
+        botones.push({ texto: "Evaluar", principal: true, onClick: () => setEvaluacionId(cronograma.id) });
+      }
+    }
+    if (cronograma) {
+      enlaces.push({ texto: "Ver cronograma", onClick: () => setDocumento({ planId: cronograma.id, version: null }) });
+      if (cronograma.puede_reprogramar) enlaces.push({ texto: "Evaluar", onClick: () => setEvaluacionId(cronograma.id) });
+      if (cronograma.version > 0) enlaces.push({ texto: "Versiones", onClick: () => setVentana("versiones") });
+      enlaces.push({ texto: "Materiales del plan", onClick: () => setVentana("materiales") });
     }
   }
+  enlaces.push({ texto: "Archivo de cronogramas", onClick: () => setVentana("archivo") });
+  if (cronograma?.estado === "borrador" && puede && !ocupado) enlaces.push({ texto: "Eliminar borrador", onClick: eliminarBorrador });
 
-  // Panel
-  let titulo = "Sin cronograma registrado";
-  let subtitulo = semanaTerminada ? "Semana terminada sin cronograma" : puede ? "Programa vacío · Disponible para programar" : "Programa vacío";
-  if (tabActual === "integral") {
-    titulo = "Cronograma integral de fábrica";
-    subtitulo = `${publicadas} / ${areas.length} áreas publicadas`;
-  } else if (cronograma) {
-    titulo = `Cronograma ${etiquetaCronograma(cronograma)}`;
-    subtitulo = ESTADO_LABEL[cronograma.estado_visual];
-    if (cronograma.cierre_automatico) subtitulo += ` automáticamente el ${addDays(semana, 7)} a las 07:00`;
-    if (activa?.modo === "reprogramar") {
-      titulo = `Cronograma N° ${cronograma.numero} · V${cronograma.version + 1}`;
-      subtitulo = "Reprogramación en edición";
-    } else if (activa?.modo === "borrador") {
-      subtitulo = "Borrador en edición";
-    }
-    if (cronograma.origen) subtitulo += ` · arrastre de N° ${cronograma.origen.numero}`;
-  }
-
-  const lineasTablero = tabActual === "integral"
-    ? (integral?.areas ?? []).flatMap(t => t.maquinas.flatMap(m => m.lineas))
-    : (tablero?.maquinas ?? []).flatMap(m => m.lineas);
-  const version = versionVista !== null ? historialQ.data?.find(v => v.version === versionVista) : undefined;
-  const enBorrador = new Set((activa?.lineas ?? []).map(l => l.orden_produccion));
-
-  const cargarDesdeArchivo = (c: CronogramaListado) => {
-    if (!c.area || !c.fecha_inicio) return;
-    if (!puedeSalir()) return;
-    setTab(c.area.id);
-    setSemana(c.fecha_inicio);
-    setVistaMes(mesDe(c.fecha_inicio));
-    aLaVista(tableroRef.current);
-  };
+  const fallo = areasQ.error ?? listaQ.error ?? semanaQ.error ?? tableroQ.error ?? pendQ.error ?? integralQ.error;
+  const cerrarVentana = () => setVentana(null);
 
   return (
-    <main className="pid prg pagina-larga mx-auto w-full max-w-[1600px]">
+    <main className="pid prg pse pagina-larga mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
-        <div>
-          <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">Plan semanal</h1>
-          <p className="pid-subtitle">Plan previsto, independiente de la ejecución real</p>
-        </div>
-        <div className="pid-top-actions">
-          <span className="pid-chip">{puede ? "Jefatura de Producción" : "Consulta"}</span>
-          <span className="pid-date-today">Jornada {hoy}</span>
-          <button
-            type="button"
-            className="pid-btn"
-            disabled={listaQ.isFetching}
-            onClick={() => { void listaQ.refetch(); void tableroQ.refetch(); void pendQ.refetch(); void integralQ.refetch(); }}
-          >
-            <RefreshCw className={listaQ.isFetching ? "pid-spin" : undefined} /> Actualizar
-          </button>
-        </div>
+        <h1 className="pid-title">Plan semanal</h1>
+        <span className="pse-jornada">Jornada {fechaCorta(hoy)} {hoy.slice(0, 4)}</span>
       </header>
 
-      {!puede && <div className="pid-banner">Modo consulta: solo el Jefe de Producción puede crear, publicar o reprogramar cronogramas.</div>}
+      {areasQ.isSuccess && !puede && <div className="pid-banner">Modo consulta: solo el Jefe de Producción puede crear, publicar o reprogramar cronogramas.</div>}
+      {fallo && <div className="pid-banner error" role="alert">{mensajeError(fallo)}</div>}
       {mensaje && (
-        <div className={`pid-banner aviso-fijo ${mensaje.tipo === "error" ? "error" : "ok"}`} role={mensaje.tipo === "error" ? "alert" : "status"}>
+        <div className={`pid-banner aviso-fijo ${mensaje.tipo}`} role={mensaje.tipo === "error" ? "alert" : "status"}>
           {mensaje.texto}{" "}
           <button type="button" className="pid-link" onClick={() => setMensaje(null)}>Cerrar</button>
         </div>
       )}
-      {areas.length === 0 && (
+      {areasQ.isSuccess && areas.length === 0 && (
         <div className="pid-banner">No hay áreas de producción registradas. Créalas en «Máquinas y límites» para poder programar.</div>
       )}
 
-      <div className="prg-section-label">Tableros de trabajo</div>
-      <nav className="prg-tabs" aria-label="Tableros de trabajo">
-        <button type="button" className={`prg-tab${tabActual === "integral" ? " sel" : ""}`} aria-pressed={tabActual === "integral"} onClick={() => cambiarTab("integral")}>
-          <Layers /> Integral
-        </button>
-        {areas.map(a => (
-          <button key={a.id} type="button" className={`prg-tab${tabActual === a.id ? " sel" : ""}`} aria-pressed={tabActual === a.id} onClick={() => cambiarTab(a.id)}>
-            <Factory /> {a.nombre}
-          </button>
-        ))}
-      </nav>
-
-      <section ref={tableroRef} className="prg-board">
-        <div className="prg-top">
-          <CalendarioSemanas
-            anio={vistaMes.anio}
-            mes={vistaMes.mes}
-            semanas={semanas}
-            hoy={hoy}
-            seleccion={semana}
-            onMes={cambiarMes}
-            onSelect={irASemana}
-            celda={celda}
-          />
-
-          <div>
-            <div className="prg-panel-head">
-              <small>Cronograma seleccionado</small>
-              <h2>{titulo}</h2>
-              <p>{subtitulo}</p>
-            </div>
-            <div className="prg-info">
-              <div><small>Semana N°</small><b>Semana {iso.semana} · {iso.anio}</b></div>
-              <div><small>Desde · 07:00</small><b>{semana}</b></div>
-              <div><small>Hasta · última jornada</small><b>{addDays(semana, 6)}</b></div>
-              <div><small>Corte · 07:00</small><b>{addDays(semana, 7)}</b></div>
-            </div>
-            <div className="prg-row">
-              <button type="button" className="pid-btn mini" onClick={() => irASemana(addDays(semana, -7))}>‹ Anterior</button>
-              <button type="button" className={`pid-btn mini${semana === lunesDe(hoy) ? " sel" : ""}`} onClick={() => irASemana(lunesDe(hoy))}>Esta semana</button>
-              <button type="button" className={`pid-btn mini${semana === addDays(lunesDe(hoy), 7) ? " sel" : ""}`} onClick={() => irASemana(addDays(lunesDe(hoy), 7))}>Próxima semana</button>
-              <button type="button" className="pid-btn mini" onClick={() => irASemana(addDays(semana, 7))}>Siguiente ›</button>
-            </div>
-
-            {cronograma && tabActual !== "integral" && (
-              <>
-                <label className="prg-field-label" htmlFor="prg-version">Versión</label>
-                <select
-                  id="prg-version"
-                  className="pid-select prg-select-full"
-                  value={versionVista ?? "actual"}
-                  disabled={activa?.modo === "reprogramar"}
-                  onChange={e => setVersionVista(e.target.value === "actual" ? null : Number(e.target.value))}
-                >
-                  <option value="actual">V{cronograma.version} · {ESTADO_LABEL[cronograma.estado_visual]}</option>
-                  {(historialQ.data ?? []).map(v => (
-                    <option key={v.version} value={v.version}>V{v.version} · Sustituida ({new Date(v.fecha).toLocaleDateString("es-BO")})</option>
-                  ))}
-                </select>
-              </>
-            )}
-
-            {cronograma && tabActual !== "integral" && (
-              <div className="prg-row" style={{ marginTop: 10 }}>
-                <button type="button" className="pid-btn" onClick={() => setDocumento({ planId: cronograma.id, version: versionVista })}>Ver cronograma</button>
-                {cronograma.estado !== "borrador" && (
-                  <>
-                    <button type="button" className="pid-btn blue" onClick={() => setCola({ planId: cronograma.id, version: versionVista })}>Cola de trabajo</button>
-                    <button type="button" className="pid-btn" onClick={() => setEvaluacionId(cronograma.id)}>Evaluar</button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {tabActual !== "integral" && puede && (
-              <div className="prg-row" style={{ marginTop: 10 }}>
-                {cronograma?.puede_reprogramar && activa?.modo !== "reprogramar" && (
-                  <button type="button" className="pid-btn blue prg-btn-lg" disabled={!tablero || ocupado} onClick={reprogramar}>Reprogramar</button>
-                )}
-                {cronograma?.estado === "cerrado" && (
-                  <button type="button" className="pid-btn blue prg-btn-lg" disabled={ocupado} onClick={siguienteCiclo}>Siguiente ciclo</button>
-                )}
-                {cronograma?.estado === "borrador" && (
-                  <button type="button" className="pid-btn danger prg-btn-lg" disabled={ocupado} onClick={eliminarBorrador}>Eliminar borrador</button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <ResumenKpis valores={resumen} integral={tabActual === "integral"} />
-      </section>
-
-      {tabActual === "integral" ? (
-        <>
-          <IntegralTabla integral={integral} areas={areas} onCargar={id => { if (puedeSalir()) { setTab(id); aLaVista(tableroRef.current); } }} onAvance={setAvance} />
-          <div style={{ height: 12 }} />
-          <ConsolidadoMateriales lineas={lineasTablero} onAvance={setAvance} />
-        </>
-      ) : area ? (
-        <>
-          {activa && (
-            <div className="pid-banner prg-banner-edit">
-              {activa.modo === "reprogramar"
-                ? "Reprogramación en edición: ajusta los IDs, indica el motivo y guarda la nueva versión. La versión actual queda en el historial."
-                : activa.modo === "nuevo"
-                  ? "Semana sin cronograma: añade IDs desde «ID pendientes» a una máquina y guarda el borrador o publícalo."
-                  : "Borrador en edición: los cambios no afectan a producción hasta que publiques."}
-            </div>
-          )}
-          {saldosAnteriores.length > 0 && !version && (
-            <div className="pid-banner prg-banner-saldos" role="note">
-              <span>
-                <b>Ya estaba en tu cronograma anterior:</b> {saldosAnteriores.length} ID sin terminar ·{" "}
-                {fmt(saldosAnteriores.reduce((s, p) => s + num(p.arrastre!.kg_saldo), 0))} kg. Se añaden a la máquina que tenían y puedes cambiarla.
-              </span>
-              <button type="button" className="pid-btn blue" disabled={destinoActual === null} onClick={agregarSaldosAnteriores}>Añadir saldos al programa</button>
-            </div>
-          )}
-          <div className={`prg-cols${maximizado ? " max" : ""}`}>
-            {version ? (
-              <VersionAnterior version={version} onVolver={() => setVersionVista(null)} />
-            ) : (
-              <ProgramaTrabajo
-                maquinas={area.maquinas}
-                grupos={tablero?.maquinas ?? []}
-                borrador={activa?.lineas}
-                onChange={activa ? actualizar : undefined}
-                lunes={semana}
-                seleccionados={seleccion.size}
-                onAsignar={equipo => agregar((pendQ.data ?? []).filter(p => seleccion.has(p.orden_produccion.id)), equipo)}
-                onSoltar={(ids, equipo) => agregar((pendQ.data ?? []).filter(p => ids.includes(p.orden_produccion.id)), equipo)}
-                onAvance={activa ? undefined : setAvance}
-                acciones={<button type="button" className="pid-btn mini" onClick={() => setMaximizado(m => !m)}>{maximizado ? "Restaurar" : "Maximizar"}</button>}
-              />
-            )}
-            {!maximizado && (
-              <IdsPendientes
-                pendientes={pendQ.data ?? []}
-                cargando={pendQ.isLoading}
-                editando={Boolean(activa) && !version}
-                enBorrador={enBorrador}
-                seleccion={seleccion}
-                onSeleccion={setSeleccion}
-                maquinas={area.maquinas}
-                maquinaDestino={destinoActual}
-                onMaquinaDestino={setDestino}
-                onAgregar={agregar}
-                hoy={hoy}
-              />
-            )}
-          </div>
-
-          {activa && !version && (
-            <div className="prg-edit-bar">
-              {activa.modo === "reprogramar" && (
-                <label>
-                  <span className="prg-field-label">Motivo de reprogramación</span>
-                  <input
-                    className="pid-input"
-                    placeholder="Motivo del cambio"
-                    value={activa.motivo}
-                    onChange={e => setEdicion({ ...activa, motivo: e.target.value, cambios: true })}
-                  />
-                </label>
-              )}
-              <span className="prg-row" style={{ marginLeft: "auto" }}>
-                {(activa.cambios || activa.modo === "reprogramar") && (
-                  <button type="button" className="pid-btn prg-btn-lg" disabled={ocupado} onClick={() => { setEdicion(null); setSeleccion(new Set()); }}>
-                    {activa.modo === "reprogramar" ? "Cancelar" : "Descartar cambios"}
-                  </button>
-                )}
-                {activa.modo === "reprogramar" ? (
-                  <button type="button" className="pid-btn blue prg-btn-lg" disabled={ocupado} onClick={guardarReprogramacion}>Guardar nueva versión</button>
-                ) : (
-                  <>
-                    <button type="button" className="pid-btn prg-btn-lg" disabled={ocupado || (activa.modo === "nuevo" && !activa.lineas.length)} onClick={guardarBorrador}>Guardar borrador</button>
-                    <button type="button" className="pid-btn blue prg-btn-lg" disabled={ocupado || !activa.lineas.length} onClick={publicar}>Publicar</button>
-                  </>
-                )}
-              </span>
-            </div>
-          )}
-
-          <ConsolidadoMateriales lineas={lineasTablero} onAvance={setAvance} />
-        </>
-      ) : null}
-
-      <ArchivoCronogramas
-        lista={lista}
-        areas={areas}
-        semana={semana}
-        onCargar={cargarDesdeArchivo}
-        onVer={c => setDocumento({ planId: c.id, version: null })}
-        onCola={c => setCola({ planId: c.id, version: null })}
-        onEvaluar={c => setEvaluacionId(c.id)}
-      />
-
-      {cola && (
-        <ColaTrabajoModal
-          key={`${cola.planId}-${cola.version ?? "v"}`}
-          planId={cola.planId}
-          versionInicial={cola.version}
-          puede={puede}
-          onCerrar={() => setCola(null)}
-        />
+      {areas.length > 0 && (
+        <nav className="pse-tabs" aria-label="Área">
+          {[...areas.map(a => ({ id: a.id as Tab, nombre: a.nombre })), { id: TODAS as Tab, nombre: "Todas" }].map(t => (
+            <button key={t.id} type="button" aria-pressed={t.id === tabActual} onClick={() => cambiarTab(t.id)}>{t.nombre}</button>
+          ))}
+        </nav>
       )}
+
+      <div ref={planRef} className="pse-cols arriba">
+        <CalendarioSemanas
+          anio={vistaMes.anio}
+          mes={vistaMes.mes}
+          semanas={semanas}
+          hoy={hoy}
+          seleccion={semana}
+          entregas={entregas}
+          onMes={cambiarMes}
+          onSelect={irASemana}
+          celda={celda}
+        />
+        <PlanElegido
+          titulo={titulo}
+          estado={estado}
+          fechas={cronograma ? `Semana ${numeroSemana} · ${rango}` : rango}
+          resumen={resumen}
+          acciones={botones}
+          enlaces={enlaces}
+          puntos={puntos}
+          onPunto={resolver}
+          nota={nota}
+          motivo={reprograma ? { valor: activa.motivo, onChange: motivo => setEdicion({ ...activa, motivo, cambios: true }) } : undefined}
+        />
+      </div>
+
+      {tabActual === TODAS ? (
+        areas.length > 0 && <TodasLasAreas areas={areas} integral={integral} lista={deSemana} lunes={semana} onAbrir={cambiarTab} />
+      ) : area && (
+        <div className="pse-cols">
+          <div ref={pendientesRef}>
+            <IdsPendientes
+              key={`${area.id}-${semana}`}
+              ids={sinProgramar}
+              cargando={pendQ.isPending || Boolean(cronograma && !tablero)}
+              borrador={activa?.lineas}
+              seleccion={seleccion}
+              onSeleccion={setSeleccion}
+              maquinas={area.maquinas}
+              saldos={saldos}
+              onSaldos={agregarSaldosAnteriores}
+              onAsignar={agregar}
+              hoy={hoy}
+              lunes={semana}
+            />
+          </div>
+          <ProgramaTrabajo
+            maquinas={area.maquinas}
+            grupos={tablero?.maquinas ?? []}
+            borrador={activa?.lineas}
+            onChange={actualizar}
+            onSoltar={agregar}
+            onAvance={setAvance}
+            lunes={semana}
+            hoy={hoy}
+            puntos={puntos}
+            cargando={!semanaLista || Boolean(cronograma && !tablero)}
+          />
+        </div>
+      )}
+
+      <Ventana abierta={ventana === "materiales"} onCerrar={cerrarVentana} ancha titulo="Materiales del plan" subtitulo={activa?.cambios ? "Según lo último guardado: los cambios sin guardar no están incluidos." : titulo}>
+        <ConsolidadoMateriales lineas={lineasTablero} onAvance={setAvance} />
+      </Ventana>
+      <Ventana abierta={ventana === "archivo"} onCerrar={cerrarVentana} ancha titulo="Archivo de cronogramas">
+        <ArchivoCronogramas
+          lista={[...new Map([...lista, ...deSemana].map(c => [c.id, c])).values()]}
+          areas={areas}
+          semana={semana}
+          onCargar={cargarDesdeArchivo}
+          onVer={c => setDocumento({ planId: c.id, version: null })}
+          onCola={c => setColaId(c.id)}
+          onEvaluar={c => setEvaluacionId(c.id)}
+        />
+      </Ventana>
+      {cronograma && (
+        <Ventana abierta={ventana === "versiones"} onCerrar={cerrarVentana} ancha titulo={`Versiones del cronograma N° ${cronograma.numero}`}>
+          <VersionesCronograma
+            cronograma={cronograma}
+            versiones={historialQ.data ?? []}
+            cargando={historialQ.isPending}
+            onVer={version => setDocumento({ planId: cronograma.id, version })}
+          />
+        </Ventana>
+      )}
+      {colaId !== null && <ColaTrabajoModal key={colaId} planId={colaId} versionInicial={null} puede={puede} onCerrar={() => setColaId(null)} />}
       {evaluacionId !== null && (
         <EvaluacionModal
           planId={evaluacionId}
@@ -619,11 +514,11 @@ export default function ProgramacionPage() {
           ocupado={ocupado}
           onCerrar={() => setEvaluacionId(null)}
           onVerCronograma={id => setDocumento({ planId: id, version: null })}
-          onSiguienteCiclo={siguienteCicloDe}
+          onSiguienteCiclo={siguienteCiclo}
         />
       )}
       <AvanceProductivoModal linea={avance} hoy={hoy} onCerrar={() => setAvance(null)} />
-      {/* Va al final para quedar encima si se abre desde «Evaluar». */}
+      {/* Va al final para quedar encima si se abre desde otra ventana. */}
       {documento && <DocumentoCronogramaModal planId={documento.planId} version={documento.version} onCerrar={() => setDocumento(null)} />}
     </main>
   );

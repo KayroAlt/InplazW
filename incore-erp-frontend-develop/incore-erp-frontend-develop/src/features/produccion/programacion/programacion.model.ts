@@ -98,6 +98,14 @@ export function semanasDelMes(anio: number, mes: number): SemanaCalendario[] {
   return semanas;
 }
 
+const MESES_CORTOS = MESES.map(m => m.slice(0, 3));
+
+/** «vie 1 ene». */
+export function fechaCorta(iso: string) {
+  const d = parseIso(iso);
+  return `${DIAS_CORTOS[(d.getDay() + 6) % 7].toLowerCase()} ${d.getDate()} ${MESES_CORTOS[d.getMonth()]}`;
+}
+
 export function tituloMes(anio: number, mes: number) {
   const nombre = MESES[mes];
   return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} de ${anio}`;
@@ -118,6 +126,15 @@ export function fmt(value: string | number | null | undefined, decimals = 1): st
   const n = num(value);
   const [entero, dec] = Math.abs(n).toFixed(decimals).split(".");
   return `${n < 0 ? "-" : ""}${entero.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}${dec ? `,${dec}` : ""}`;
+}
+
+/** Kg sin ceros de más: «900», «1.234,5». */
+export const kgTexto = (kg: string | number) => fmt(kg, 2).replace(/,00$|(,\d)0$/, "$1");
+
+/** «1.234,5», «25,5» o «25.5» → número; null si no lo es. El punto con tres cifras detrás separa miles, como se muestran. */
+export function leerKg(texto: string): number | null {
+  const limpio = texto.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+  return /^\d+(\.\d+)?$/.test(limpio) ? Number(limpio) : null;
 }
 
 export const fmtBs = (value: string | number | null | undefined) => `Bs ${fmt(value ?? 0, 2)}`;
@@ -180,8 +197,11 @@ export interface LineaBorrador {
   conforme: number;
   /** El área ya terminó con el ID: se conserva o se quita, sin cambiar kg ni máquina. */
   terminado: boolean;
-  /** Kg libres del ID al momento de añadirlo (referencia). */
-  libre: number | null;
+}
+
+/** ID pendiente con los kg que todavía no están en ningún cronograma; null si no se conoce su peso. */
+export interface IdPorProgramar extends IdPendiente {
+  kg: number | null;
 }
 
 export function borradorDesdeTablero(tablero: Tablero): LineaBorrador[] {
@@ -194,47 +214,47 @@ export function borradorDesdeTablero(tablero: Tablero): LineaBorrador[] {
       orden_produccion: l.orden_produccion.id,
       numero: l.orden_produccion.numero,
       equipo: l.equipo!.id,
-      cantidad: String(num(l.kg_plan)),
+      cantidad: kgTexto(l.kg_plan),
       fecha: l.fecha_programada,
       info: { pedido: l.pedido, producto: l.producto, importe_bs: l.importe_bs, avance_id: l.avance_id, kg_objetivo: l.kg_objetivo },
       procesado: num(l.kg_procesados),
       conforme: num(l.kg_conformes),
       terminado: l.terminado,
-      libre: null,
     }));
 }
 
-export function lineaDesdePendiente(p: IdPendiente, equipo: number): LineaBorrador {
-  const libre = p.kg_libre === null ? null : num(p.kg_libre);
-  // Si viene de un cronograma anterior se propone solo lo que quedó sin terminar.
-  const sugerido = p.arrastre ? num(p.arrastre.kg_saldo) : libre ?? num(p.kg_saldo_area ?? p.kg_objetivo);
+function lineaDesdePendiente(p: IdPorProgramar, equipo: number): LineaBorrador {
   return {
     key: `${p.orden_produccion.id}`,
     orden_produccion: p.orden_produccion.id,
     numero: p.orden_produccion.numero,
     equipo,
-    cantidad: sugerido > 0 ? String(Math.round(sugerido * 100) / 100) : "",
+    cantidad: p.kg ? kgTexto(p.kg) : "",
     fecha: null,
     info: { pedido: p.pedido, producto: p.producto, importe_bs: p.importe_bs, avance_id: p.avance_id, kg_objetivo: p.kg_objetivo },
     procesado: 0,
     conforme: 0,
     terminado: false,
-    libre,
   };
 }
 
-/** Añade IDs a una máquina sin duplicar los que ya están en el borrador. */
-export function asignar(borrador: LineaBorrador[], pendientes: IdPendiente[], equipo: number): LineaBorrador[] {
-  const existentes = new Set(borrador.map(l => l.orden_produccion));
-  return [...borrador, ...pendientes.filter(p => !existentes.has(p.orden_produccion.id)).map(p => lineaDesdePendiente(p, equipo))];
+/** Pone los kg sin programar de cada ID en la máquina. Hay una línea por ID: si ya está en el plan, se suman a la suya. */
+export function asignar(borrador: LineaBorrador[], pendientes: IdPorProgramar[], equipo: number): LineaBorrador[] {
+  const nuevos = new Map(pendientes.map(p => [p.orden_produccion.id, p]));
+  const lineas = borrador.map(l => {
+    const p = nuevos.get(l.orden_produccion);
+    nuevos.delete(l.orden_produccion);
+    return p?.kg ? { ...l, cantidad: kgTexto((leerKg(l.cantidad) ?? 0) + p.kg) } : l;
+  });
+  return [...lineas, ...[...nuevos.values()].map(p => lineaDesdePendiente(p, equipo))];
 }
 
 /** Añade los saldos de cronogramas anteriores, cada uno a la máquina que tenía (o a `respaldo` si ya no está en el área). */
-export function agregarSaldos(borrador: LineaBorrador[], pendientes: IdPendiente[], maquinas: Maquina[], respaldo: number): LineaBorrador[] {
+export function agregarSaldos(borrador: LineaBorrador[], pendientes: IdPorProgramar[], maquinas: Maquina[], respaldo: number): LineaBorrador[] {
   const validas = new Set(maquinas.map(m => m.id));
   return pendientes.filter(p => p.arrastre).reduce((lineas, p) => {
     const equipo = p.arrastre!.equipo;
-    return asignar(lineas, [p], equipo !== null && validas.has(equipo) ? equipo : respaldo);
+    return asignar(lineas, [{ ...p, kg: num(p.arrastre!.kg_saldo) }], equipo !== null && validas.has(equipo) ? equipo : respaldo);
   }, borrador);
 }
 
@@ -260,7 +280,7 @@ export function lineasParaGuardar(borrador: LineaBorrador[], maquinas: Maquina[]
   return ordenadas.map((l, i) => ({
     orden_produccion: l.orden_produccion,
     equipo: l.equipo,
-    cantidad_programada: String(l.cantidad).replace(",", "."),
+    cantidad_programada: (leerKg(l.cantidad) ?? 0).toFixed(2),
     fecha_programada: l.fecha || null,
     posicion: i + 1,
   }));
@@ -268,8 +288,7 @@ export function lineasParaGuardar(borrador: LineaBorrador[], maquinas: Maquina[]
 
 export function erroresBorrador(borrador: LineaBorrador[]): string | null {
   for (const l of borrador) {
-    const kg = Number(String(l.cantidad).replace(",", "."));
-    if (!Number.isFinite(kg) || kg <= 0) return `Indica los kg del ID ${l.numero} (mayor que 0).`;
+    if (!leerKg(l.cantidad)) return `Indica los kg del ID ${l.numero} (mayor que 0).`;
   }
   return null;
 }
