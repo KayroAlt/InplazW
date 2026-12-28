@@ -114,23 +114,6 @@
   padding: 6px 8px;
 }
 
-.eje-bobinas {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.eje-bobinas > span {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 3px;
-}
-
-.eje-bobinas .pid-input {
-  width: 100px;
-}
-
 .eje-error {
   color: var(--pid-red);
   font-weight: 600;

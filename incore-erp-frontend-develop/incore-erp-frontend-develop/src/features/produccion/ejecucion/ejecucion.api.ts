@@ -3,7 +3,6 @@ import type {
   EjecucionListado,
   IdEjecucionDetalle,
   RegistroMerma,
-  RegistroProduccion,
   Respuesta,
   ResultadoCalidad,
 } from "./ejecucion.types";
@@ -21,8 +20,6 @@ export const ejecucionApi = {
     api.post<Respuesta>(`${OPERACIONES}${operacionId}/modificar_maquina/`, { equipo_id: equipoId }),
 
   iniciar: (operacionId: number) => api.post<Respuesta>(`${OPERACIONES}${operacionId}/iniciar/`, {}),
-  registrarProduccion: (operacionId: number, datos: RegistroProduccion) =>
-    api.post<Respuesta>(`${OPERACIONES}${operacionId}/registrar-produccion/`, datos),
   registrarMerma: (operacionId: number, datos: RegistroMerma) =>
     api.post<Respuesta>(`${OPERACIONES}${operacionId}/registrar-merma/`, datos),
   finalizar: (operacionId: number, motivo: string) =>
