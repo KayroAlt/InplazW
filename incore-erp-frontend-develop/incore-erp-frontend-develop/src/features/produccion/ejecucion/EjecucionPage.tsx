@@ -12,6 +12,7 @@ import { fmt, fmtPct, mensajeError } from "../programacion/programacion.model";
 import { DetalleId } from "./components/DetalleId";
 import { useEjecucion } from "./ejecucion.hooks";
 import { enGrupo, FILTROS, filtrarIds, nombreProducto, tareaDe, TONO_GRUPO, type Grupo } from "./ejecucion.model";
+import { Reporte } from "./reporte/Reporte";
 import "../pedidos-ids/pedidos-ids.css";
 import "../programacion/programacion.css";
 import "../registro/registro.css";
@@ -32,6 +33,7 @@ export default function EjecucionPage() {
   const elegido = pedido ?? primero;
   const { lista, detalle } = useListaDetalle(pedido, !q.isLoading);
 
+  if (pedido && params.get("vista") === "reporte") return <Reporte key={pedido} id={pedido} onVolver={() => setParams({ id: String(pedido) })} />;
   if (q.isLoading) return <LoadingState message="Cargando ejecución…" />;
 
   return (
@@ -71,7 +73,7 @@ export default function EjecucionPage() {
           </div>
         </section>
         <div ref={detalle} className="eje-lado">
-          {elegido !== null && <DetalleId key={elegido} id={elegido} onVolver={() => setParams({})} />}
+          {elegido !== null && <DetalleId key={elegido} id={elegido} onVolver={() => setParams({})} onReporte={() => setParams({ id: String(elegido), vista: "reporte" })} />}
         </div>
       </div>
     </main>

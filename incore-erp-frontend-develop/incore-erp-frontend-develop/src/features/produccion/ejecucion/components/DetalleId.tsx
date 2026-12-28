@@ -45,7 +45,7 @@ function etapasPorHacer(d: IdEjecucionDetalle): OperacionDetalle[] {
 }
 
 /** Un ID: por dónde va, lo que toca ahora y, a pedido, el resto de los datos. */
-export function DetalleId({ id, onVolver }: { id: number; onVolver: () => void }) {
+export function DetalleId({ id, onVolver, onReporte }: { id: number; onVolver: () => void; onReporte: () => void }) {
   const q = useIdEjecucion(id);
   const accion = useAccionEjecucion();
   /** `antes`: a quién le tocaba al empezar la acción, para decir si ahora le toca a otro. */
@@ -89,9 +89,12 @@ export function DetalleId({ id, onVolver }: { id: number; onVolver: () => void }
     <div className="eje-detalle">
       {volver}
       <section className="pid-card reg-tarjeta" aria-label="Trabajo">
-        <div>
-          <p className="reg-nota">{[d.pedido?.cliente, d.pedido?.numero, d.kg_objetivo && `${fmt(d.kg_objetivo, 0)} kg`].filter(Boolean).join(" · ")}</p>
-          <h2>{[d.orden_produccion.numero, nombreProducto(d.producto)].join(" · ")}</h2>
+        <div className="eje-reporte">
+          <div>
+            <p className="reg-nota">{[d.pedido?.cliente, d.pedido?.numero, d.kg_objetivo && `${fmt(d.kg_objetivo, 0)} kg`].filter(Boolean).join(" · ")}</p>
+            <h2>{[d.orden_produccion.numero, nombreProducto(d.producto)].join(" · ")}</h2>
+          </div>
+          {d.operaciones.length > 0 && <button type="button" className="pid-btn" onClick={onReporte}>Reporte de producción</button>}
         </div>
         <Camino id={d} />
       </section>
