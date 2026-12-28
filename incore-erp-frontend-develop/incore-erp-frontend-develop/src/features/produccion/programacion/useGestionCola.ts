@@ -5,7 +5,7 @@ import { mensajeError } from "./programacion.model";
 import { lineasHabilitar } from "./programacion.reportes";
 import type { ColaParams } from "./programacion.types";
 
-/** Consulta de la cola de un cronograma y sus acciones: habilitar, retirar saldo y ordenar. */
+/** Consulta de la cola de un cronograma y sus acciones: habilitar y retirar saldo. */
 export function useGestionCola(planId: number | null, params: ColaParams) {
   const [borrador, setBorrador] = useState<Record<number, string>>({});
   const [retiro, setRetiro] = useState<{ id: number; motivo: string } | null>(null);
@@ -15,8 +15,7 @@ export function useGestionCola(planId: number | null, params: ColaParams) {
   const acciones = useAccionesCola();
   const cola = consulta.data && consulta.data.cronograma.id === planId ? consulta.data : undefined;
   // Mientras llega la jornada elegida se muestran los datos anteriores: no se permite escribir sobre ellos.
-  const ocupado = acciones.habilitar.isPending || acciones.retirar.isPending || acciones.reordenar.isPending
-    || consulta.isPlaceholderData;
+  const ocupado = acciones.habilitar.isPending || acciones.retirar.isPending || consulta.isPlaceholderData;
 
   const limpiar = () => {
     setBorrador({});
@@ -48,20 +47,13 @@ export function useGestionCola(planId: number | null, params: ColaParams) {
       setMensaje({ tipo: "error", texto: "Indica el motivo para retirar el saldo." });
       return;
     }
-    acciones.retirar.mutate({ id: planId, habilitacion: retiro.id, motivo: retiro.motivo, jornada: cola.jornada }, {
+    acciones.retirar.mutate({ id: planId, habilitaciones: [retiro.id], motivo: retiro.motivo, jornada: cola.jornada }, {
       onSuccess: data => {
         setRetiro(null);
         setMensaje({ tipo: "ok", texto: data.mensaje ?? "Saldo retirado." });
       },
       onError,
     });
-  };
-
-  /** Guarda el orden de una máquina: todos sus trabajos abiertos, del primero al último. */
-  const reordenar = (equipo: number, habilitaciones: number[]) => {
-    if (!cola || planId === null || ocupado) return;
-    setMensaje(null);
-    acciones.reordenar.mutate({ id: planId, jornada: cola.jornada, equipo, habilitaciones }, { onError });
   };
 
   return {
@@ -77,7 +69,6 @@ export function useGestionCola(planId: number | null, params: ColaParams) {
     limpiar,
     habilitar,
     retirar,
-    reordenar,
   };
 }
 

@@ -1,0 +1,336 @@
+/* Trabajos del día. Usa las variables de ../pedidos-ids y los botones y textos de ../registro. */
+
+.dia {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.dia > :is(.pid-top, .pid-banner) {
+  margin: 0;
+}
+
+.dia h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* --------------------------------------------------------------- Área y día */
+
+.dia-areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dia-area,
+.dia-dia {
+  border: 1px solid var(--pid-input-border);
+  border-radius: 12px;
+  background: var(--pid-card);
+  color: var(--pid-btn-text);
+  font: inherit;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.dia-area {
+  min-height: 56px;
+  padding: 6px 16px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.dia-area small {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dia-dias {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dia-dia {
+  display: grid;
+  gap: 1px;
+  min-height: 60px;
+  padding: 6px 2px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.dia-dia b {
+  font-size: 18px;
+}
+
+.dia-dia small {
+  font-size: 13px;
+}
+
+.dia-dia.hoy {
+  border: 2px solid var(--pid-blue);
+}
+
+.dia-area.sel,
+.dia-dia.sel {
+  border-color: var(--reg-sel);
+  background: var(--reg-sel);
+  color: #fff;
+}
+
+.dia :is(.dia-area, .dia-dia, .pid-input):focus-visible {
+  outline: 3px solid var(--pid-blue);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------- Qué sigue */
+
+.dia-sigue,
+.dia-repartir {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.dia-sigue {
+  padding: 18px;
+  border-width: 2px;
+}
+
+.reg .dia-sigue h2 {
+  font-size: 23px;
+}
+
+.dia-principal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+.dia-principal > div {
+  display: grid;
+  flex: 1 1 300px;
+  gap: 6px;
+}
+
+.dia-sigue .reg-boton {
+  width: auto;
+  padding-inline: 24px;
+}
+
+.dia-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dia-fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.dia-fila > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dia-fila small {
+  display: block;
+  font-size: 15px;
+  color: var(--pid-muted-2);
+}
+
+.dia-reparto {
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--pid-divider);
+}
+
+.dia-reparto > div {
+  flex-basis: 220px;
+}
+
+.dia-kg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.dia-kg .pid-input {
+  width: 120px;
+  min-height: 48px;
+  font-size: 17px;
+  text-align: right;
+}
+
+/* ------------------------------------------------- Máquinas y falta poner */
+
+.dia-pestanas {
+  display: none;
+}
+
+.dia-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  align-items: start;
+  gap: 24px;
+}
+
+.dia-cols.sola {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dia-cols > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.dia-maquinas,
+.dia-todas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.dia-maquina,
+.dia-falta,
+.dia-cambiar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.dia-maquina,
+.dia-falta {
+  padding: 16px;
+}
+
+.dia-maquina.parada {
+  border: 2px solid var(--pid-red);
+}
+
+.dia-falta.sel {
+  border-color: var(--pid-blue);
+  box-shadow: 0 0 0 1px var(--pid-blue);
+}
+
+.dia .dia-maquina .pid-badge {
+  font-size: 14px;
+}
+
+.dia .pid-badge.parada {
+  background: var(--pid-error-bg);
+  color: var(--pid-red);
+}
+
+.dia-trabajo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pid-divider);
+}
+
+.dia-avance,
+.dia-aviso {
+  font-size: 15px;
+}
+
+.dia-avance > span {
+  color: var(--pid-muted-2);
+}
+
+.dia-aviso {
+  font-weight: 600;
+}
+
+.dia-aviso.dato {
+  color: var(--pid-badge-open);
+}
+
+.dia-aviso.atencion {
+  color: var(--pid-badge-pend);
+}
+
+.dia-aviso.mal {
+  color: var(--pid-red);
+}
+
+/* ------------------------------------------------------------ Más opciones */
+
+.dia-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
+  margin-bottom: 10px;
+}
+
+.dia-opciones label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dia-opciones .pid-input {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.dia-opciones a.reg-enlace {
+  align-content: center;
+}
+
+/* Celular y tableta: una lista a la vez. */
+@media (max-width: 900px) {
+  .dia-pestanas {
+    display: flex;
+    gap: 8px;
+  }
+
+  .dia-pestanas .reg-chip {
+    flex: 1;
+  }
+
+  .dia-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dia-cols:not(.sola) > section > h2,
+  .dia-cols.ver-maquinas > section:last-child,
+  .dia-cols.ver-falta > section:first-child {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .dia-dias {
+    gap: 5px;
+  }
+
+  .dia-dia small {
+    display: none;
+  }
+
+  .dia-area {
+    padding-inline: 12px;
+  }
+
+  .dia-sigue .reg-boton {
+    width: 100%;
+  }
+}

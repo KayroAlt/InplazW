@@ -385,6 +385,79 @@ export type ColaParams = {
   historial?: 1;
 };
 
+/* ------------------------------------------------------------ Trabajos del día */
+
+type IdDeCola = Pick<TrabajoCola, "orden_produccion" | "pedido" | "producto">;
+
+/** Un ID en una máquina: junta lo puesto para el día y lo que quedó de los anteriores. */
+export interface TrabajoDia extends IdDeCola {
+  /** Lo que se puede quitar u ordenar; vacío si ya no le queda nada por hacer. */
+  habilitaciones: number[];
+  kg_carga: string;
+  kg_hechos: string;
+  kg_falta: string;
+  /** Parte de la carga que viene de los días anteriores. */
+  kg_viene: string;
+  /** Máquina en la que se hace o se hizo, solo si no es la del plan. */
+  equipo_real: Maquina | null;
+  en_marcha: boolean;
+  /** null: no es el día en curso, ya empezó o no le queda nada por hacer. */
+  material: MaterialPanel["estado"] | null;
+  /** Área de la que le llega el material; null si es la primera de su ruta. */
+  origen: string | null;
+}
+
+export interface MaquinaDia {
+  equipo: Maquina;
+  /** Solo en el día en curso. */
+  estado: EstadoMaquina | null;
+  parada: string | null;
+  /** ID en marcha que no está entre sus trabajos, y la máquina que le daba el plan si es otra. */
+  ajeno: { numero: string; equipo: string | null } | null;
+  en_plan: boolean;
+  /** ID del plan que se le puede poner; null si ya tiene trabajo o el plan no le deja nada. */
+  propuesta: number | null;
+  trabajos: TrabajoDia[];
+}
+
+export interface FaltaPoner extends IdDeCola {
+  equipo: Maquina;
+  kg_quedan: string;
+  kg_rechazados: string;
+}
+
+export interface DetalleDia {
+  area: { id: number; nombre: string };
+  cronograma: { id: number; numero: number | null; version: number };
+  /** Por qué no se puede poner trabajo ese día; null si se puede. */
+  bloqueo: string | null;
+  kg_rechazados: string;
+  /** ID que salieron de la cola al cambiar el plan y falta volver a poner. */
+  sin_reponer: string[];
+  maquinas: MaquinaDia[];
+  falta_poner: FaltaPoner[];
+}
+
+export interface ResumenAreaDia {
+  id: number;
+  nombre: string;
+  plan: EstadoCronograma | null;
+  trabajos: number;
+  kg_carga: string;
+  kg_hechos: string;
+  /** Máquinas sin nada por hacer y con trabajo en el plan. */
+  maquinas_libres: number;
+}
+
+export interface TrabajosDia {
+  jornada: string;
+  hoy: string;
+  dias: Array<{ fecha: string; kg_hechos: string }>;
+  areas: ResumenAreaDia[];
+  /** null: no se pidió un área o su plan de la semana no está publicado. */
+  detalle: DetalleDia | null;
+}
+
 /* ------------------------------------------------------------ Panel aeropuerto */
 
 export interface MaterialPanel {

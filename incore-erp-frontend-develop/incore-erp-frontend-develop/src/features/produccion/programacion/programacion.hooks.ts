@@ -89,6 +89,17 @@ export function usePanel(area: number | null) {
   });
 }
 
+/** Sin jornada, el servidor responde la que está en curso: así la pantalla pasa sola al día siguiente. */
+export function useTrabajosDia(jornada: string | null, area: number | null, enabled: boolean) {
+  return useQuery({
+    queryKey: [...KEY, "trabajos-dia", jornada, area],
+    queryFn: () => programacionApi.trabajosDia({ ...(jornada ? { jornada } : {}), ...(area ? { area } : {}) }),
+    enabled,
+    placeholderData: previous => previous,
+    refetchInterval: 60_000,
+  });
+}
+
 export function useAccionesCola() {
   const qc = useQueryClient();
   const refrescar = () => qc.invalidateQueries({ queryKey: KEY });
@@ -105,8 +116,8 @@ export function useAccionesCola() {
       onSettled: refrescar,
     }),
     retirar: useMutation({
-      mutationFn: ({ id, habilitacion, motivo, jornada }: { id: number; habilitacion: number; motivo: string; jornada?: string }) =>
-        programacionApi.retirarHabilitacion(id, { habilitacion, motivo }, jornada),
+      mutationFn: ({ id, habilitaciones, motivo, jornada }: { id: number; habilitaciones: number[]; motivo: string; jornada?: string }) =>
+        programacionApi.retirarHabilitacion(id, { habilitaciones, motivo }, jornada),
       onSuccess: refrescar,
     }),
   };

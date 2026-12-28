@@ -1,54 +1,47 @@
 /**
- * Cola de producción — trabajos habilitados de todas las máquinas de un área, en su orden.
- * Usa la misma API que «Cola de trabajo» de Programación: /api/v1/produccion/cronogramas/{id}/cola/
+ * Trabajos del día: qué hace cada máquina en la jornada, cómo va y qué falta ponerle del plan de la semana.
+ * Los datos vienen de /api/v1/produccion/cronogramas/trabajos-dia/; poner, quitar y ordenar usan la misma cola que Plan semanal.
  */
-import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Factory, FileDown, RefreshCw } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
-import { CalendarioMaquinas, HabilitarJornada } from "./components/ColaPartes";
-import { ColaMaquinas, HistorialCola } from "./components/ColaTablas";
+import { Barra } from "../registro/Barra";
+import { HistorialCola } from "./components/HistorialCola";
+import { MaquinasDia } from "./components/MaquinasDia";
+import { FaltaPonerLista, Repartir, type Lineas } from "./components/PonerTrabajo";
 import { construirPdfCola } from "./programacion-pdf";
-import { useAreasProgramacion, useCronogramas } from "./programacion.hooks";
-import {
-  addDays,
-  cronogramaDeSemana,
-  esFechaIso,
-  etiquetaCronograma,
-  fmt,
-  fmtPct,
-  lunesDe,
-  mensajeError,
-  normalizar,
-  ordenarAreas,
-  toIso,
-} from "./programacion.model";
-import { etiquetaJornada, sustituidosSinReponer } from "./programacion.reportes";
-import type { CronogramaListado } from "./programacion.types";
-import { useGestionCola } from "./useGestionCola";
+import { programacionApi } from "./programacion.api";
+import { useAccionesCola, useAreasProgramacion, useCola, useTrabajosDia } from "./programacion.hooks";
+import { addDays, esFechaIso, lunesDe, mensajeError, normalizar, num, ordenarAreas, toIso } from "./programacion.model";
+import type { DetalleDia, FaltaPoner, ResumenAreaDia, TrabajosDia } from "./programacion.types";
+import { diaCorto, diaLargo, enDia, fechaTexto, kgTexto, kgTotal, lista, queSigue, resumenArea, type AccionSiguiente } from "./trabajos-dia.model";
 import "../pedidos-ids/pedidos-ids.css";
 import "./programacion.css";
+import "../ejecucion/ejecucion.css";
+import "../registro/registro.css";
+import "./trabajos-dia.css";
+
+const TODAS = "todas";
 
 export default function ColaProduccionPage() {
   const [params, setParams] = useSearchParams();
   const areasQ = useAreasProgramacion();
   const areas = useMemo(() => ordenarAreas(areasQ.data?.areas ?? []), [areasQ.data]);
-  const puede = areasQ.data?.puede_programar ?? false;
-  const hoy = areasQ.data?.jornada_operativa ?? toIso(new Date());
 
   const jornadaUrl = params.get("jornada");
-  const jornada = esFechaIso(jornadaUrl) ? jornadaUrl : hoy;
-  const area = areas.find(a => a.id === Number(params.get("area")))
+  const elegida = esFechaIso(jornadaUrl) ? jornadaUrl : null;
+  const todas = params.get("area") === TODAS;
+  const area = todas ? null : areas.find(a => a.id === Number(params.get("area")))
     ?? areas.find(a => normalizar(a.nombre).includes("extrus"))
     ?? areas[0]
     ?? null;
+  const q = useTrabajosDia(elegida, area?.id ?? null, areas.length > 0);
+  const datos = q.data;
+  const hoy = datos?.hoy ?? areasQ.data?.jornada_operativa ?? toIso(new Date());
+  const jornada = elegida ?? hoy;
 
-  const lunes = lunesDe(jornada);
-  const listaQ = useCronogramas(lunes, addDays(lunes, 6));
-  const cronograma = area ? cronogramaDeSemana(listaQ.data ?? [], area.id, lunes) : null;
-
-  const ir = (cambios: { area?: number; jornada?: string }) => {
+  const ir = (cambios: { area?: number | typeof TODAS; jornada?: string }) => {
     const siguiente = new URLSearchParams(params);
     if (cambios.area) siguiente.set("area", String(cambios.area));
     if (cambios.jornada === hoy) siguiente.delete("jornada");
@@ -58,172 +51,267 @@ export default function ColaProduccionPage() {
 
   if (areasQ.isLoading) return <LoadingState message="Cargando trabajos del día…" />;
 
+  const resumen = new Map(datos?.areas.map(a => [a.id, a]));
+  const lunes = lunesDe(jornada);
+  // Al cambiar de área o de día se conservan los datos anteriores: no se muestran como si fueran los nuevos.
+  const listos = datos && !q.isPlaceholderData ? datos : undefined;
+  const actual = area && resumen.get(area.id);
+
   return (
-    <main className="pid prg mx-auto w-full max-w-[1600px]">
+    <main className="pid prg reg dia mx-auto w-full max-w-[1600px]">
       <header className="pid-top">
-        <div>
-          <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">Trabajos del día</h1>
-          <p className="pid-subtitle">Trabajos habilitados por jornada, en el orden de cada máquina</p>
-        </div>
+        <h1 className="pid-title">Trabajos del día</h1>
         <div className="pid-top-actions">
-          <span className="pid-chip">{puede ? "Jefatura de Producción" : "Consulta"}</span>
           <Link className="pid-btn" to={area ? `/produccion/panel?area=${area.id}` : "/produccion/panel"}>Pantalla de planta</Link>
-          <Link className="pid-btn" to="/produccion/programacion">Plan semanal</Link>
         </div>
       </header>
 
       {areasQ.error && <div className="pid-banner error" role="alert">{mensajeError(areasQ.error)}</div>}
-      {areasQ.isSuccess && !area && (
+      {areasQ.isSuccess && !areas.length && (
         <div className="pid-banner">No hay áreas de producción registradas. Créalas en «Máquinas y límites».</div>
       )}
 
-      {area && (
+      {areas.length > 0 && (
         <>
-          <nav className="prg-tabs" aria-label="Áreas de producción">
-            {areas.map(a => (
-              <button key={a.id} type="button" className={`prg-tab${a.id === area.id ? " sel" : ""}`} aria-pressed={a.id === area.id} onClick={() => ir({ area: a.id })}>
-                <Factory /> {a.nombre}
-              </button>
-            ))}
-          </nav>
-          <section className="prg-board">
-            <div className="prg-row">
-              <label className="prg-field-label" htmlFor="cola-jornada" style={{ margin: 0 }}>Jornada</label>
-              <button type="button" className="prg-icon-btn" aria-label="Jornada anterior" onClick={() => ir({ jornada: addDays(jornada, -1) })}><ChevronLeft /></button>
-              <input
-                id="cola-jornada"
-                type="date"
-                className="pid-input"
-                value={jornada}
-                onChange={e => { if (esFechaIso(e.target.value)) ir({ jornada: e.target.value }); }}
-              />
-              <button type="button" className="prg-icon-btn" aria-label="Jornada siguiente" onClick={() => ir({ jornada: addDays(jornada, 1) })}><ChevronRight /></button>
-              <button type="button" className={`pid-btn mini${jornada === hoy ? " sel" : ""}`} onClick={() => ir({ jornada: hoy })}>Hoy</button>
-              <span className="prg-note" style={{ margin: 0 }}>{etiquetaJornada(jornada)}</span>
-            </div>
+          <div className="dia-areas" role="group" aria-label="Área">
+            {areas.map(a => {
+              const r = resumen.get(a.id);
+              const sel = a.id === area?.id;
+              return (
+                <button key={a.id} type="button" className={`dia-area${sel ? " sel" : ""}`} aria-pressed={sel} onClick={() => ir({ area: a.id })}>
+                  {a.nombre}<small>{r && !q.isPlaceholderData ? resumenArea(r, jornada < hoy).corto : "…"}</small>
+                </button>
+              );
+            })}
+            <button type="button" className={`dia-area${todas ? " sel" : ""}`} aria-pressed={todas} onClick={() => ir({ area: TODAS })}>Todas<small>Resumen</small></button>
+          </div>
 
-            {listaQ.error ? (
-              <div className="pid-banner error" role="alert" style={{ marginTop: 12 }}>{mensajeError(listaQ.error)}</div>
-            ) : listaQ.isLoading || listaQ.isPlaceholderData ? (
-              <p className="pid-empty">Cargando…</p>
-            ) : !cronograma || cronograma.estado === "borrador" ? (
-              <div className="pid-banner" style={{ marginTop: 12 }}>
-                {cronograma
-                  ? `El cronograma ${etiquetaCronograma(cronograma)} de ${area.nombre} está en borrador: publícalo para habilitar trabajos.`
-                  : `${area.nombre} no tiene cronograma en la semana del ${lunes}.`}{" "}
-                <Link className="pid-link" to="/produccion/programacion">Ir a Plan semanal</Link>
-              </div>
-            ) : (
-              <ColaDeJornada
-                key={`${cronograma.id}-${jornada}`}
-                cronograma={cronograma}
-                jornada={jornada}
-                puede={puede}
-                onJornada={fecha => ir({ jornada: fecha })}
-              />
-            )}
-          </section>
+          <div className="dia-dias" role="group" aria-label="Día">
+            {Array.from({ length: 7 }, (_, i) => addDays(lunes, i)).map(fecha => {
+              const kg = listos?.dias.find(d => d.fecha === fecha)?.kg_hechos;
+              const clases = `dia-dia${fecha === jornada ? " sel" : ""}${fecha === hoy ? " hoy" : ""}`;
+              return (
+                <button key={fecha} type="button" className={clases} aria-pressed={fecha === jornada} aria-label={`${fecha === hoy ? "Hoy, " : ""}${diaLargo(fecha)}`} onClick={() => ir({ jornada: fecha })}>
+                  {fecha === hoy ? "Hoy" : diaCorto(fecha)}
+                  <b>{Number(fecha.slice(8))}</b>
+                  <small>{fecha > hoy ? "Preparar" : kg === undefined ? "…" : `${kgTotal(kg)} kg hechos`}</small>
+                </button>
+              );
+            })}
+          </div>
+
+          {q.error && <div className="pid-banner error" role="alert">{mensajeError(q.error)}</div>}
+          {!listos && !q.error && <p className="pid-empty">Cargando…</p>}
+          {listos && todas && <TodasLasAreas datos={listos} areas={areas} onAbrir={id => ir({ area: id })} />}
+          {listos && actual && (
+            <DiaDeArea
+              key={`${actual.id}-${jornada}`}
+              datos={listos}
+              area={actual}
+              puede={areasQ.data?.puede_programar ?? false}
+              onJornada={fecha => ir({ jornada: fecha })}
+            />
+          )}
         </>
       )}
     </main>
   );
 }
 
-function ColaDeJornada({ cronograma, jornada, puede, onJornada }: {
-  cronograma: CronogramaListado;
-  jornada: string;
+function TodasLasAreas({ datos, areas, onAbrir }: { datos: TrabajosDia; areas: Array<{ id: number }>; onAbrir: (id: number) => void }) {
+  return (
+    <section className="dia-todas" aria-label="Todas las áreas">
+      {areas.map(({ id }) => {
+        const area = datos.areas.find(a => a.id === id);
+        if (!area) return null;
+        const r = resumenArea(area, datos.jornada < datos.hoy);
+        return (
+          <article key={id} className="pid-card reg-tarjeta" aria-label={area.nombre}>
+            <h2>{area.nombre}</h2>
+            {r.avance !== null && <Barra avance={r.avance} />}
+            <b>{r.titulo}</b>
+            {r.detalle && <p className="reg-nota">{r.detalle}</p>}
+            <button type="button" className="reg-boton" onClick={() => onAbrir(id)}>Abrir {area.nombre}</button>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+function DiaDeArea({ datos, area, puede, onJornada }: {
+  datos: TrabajosDia;
+  area: ResumenAreaDia;
   puede: boolean;
   onJornada: (fecha: string) => void;
 }) {
-  const [equipo, setEquipo] = useState<number | null>(null);
-  const g = useGestionCola(cronograma.id, { jornada, historial: 1 });
-  const { consulta: q, mensaje } = g;
-  // Al cambiar de jornada la consulta conserva la anterior: aquí no se muestra como si fuera la nueva.
-  const c = g.cola?.jornada === jornada ? g.cola : undefined;
+  const { jornada, hoy, detalle } = datos;
+  const navegar = useNavigate();
+  const acciones = useAccionesCola();
+  /** Trabajos que se están repartiendo: se fijan al empezar para que una actualización no los cambie. */
+  const [reparto, setReparto] = useState<FaltaPoner[] | null>(null);
+  const [poniendo, setPoniendo] = useState<number | null>(null);
+  const [cambiando, setCambiando] = useState<string | null>(null);
+  const [vista, setVista] = useState<"maquinas" | "falta">("maquinas");
+  const [aviso, setAviso] = useState("");
+  const [error, setError] = useState("");
 
-  const filtrar = (maquina: number | null) => {
-    setEquipo(maquina);
-    g.limpiar();
+  // El trabajo se pone o se quita más abajo; la confirmación sale arriba.
+  const avisoRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (aviso) avisoRef.current?.scrollIntoView?.({ block: "nearest" }); }, [aviso]);
+
+  const editable = puede && detalle !== null && !detalle.bloqueo;
+  const ocupado = acciones.habilitar.isPending || acciones.retirar.isPending || acciones.reordenar.isPending;
+  const sigue = queSigue(datos, area, puede);
+  const carga = num(area.kg_carga);
+
+  const cerrar = () => { setReparto(null); setPoniendo(null); setCambiando(null); setAviso(""); setError(""); };
+  const onError = (e: unknown) => setError(mensajeError(e));
+
+  const poner = (d: DetalleDia, lineas: Lineas) => {
+    setError("");
+    const nombres = lineas.map(l => {
+      const t = d.falta_poner.find(x => x.orden_produccion.id === l.orden_produccion);
+      return t ? `${t.orden_produccion.numero} en ${t.equipo.codigo} con ${kgTexto(l.kg)} kg` : "";
+    }).filter(Boolean);
+    acciones.habilitar.mutate({ id: d.cronograma.id, jornada, lineas }, {
+      onSuccess: () => { cerrar(); setAviso(`Listo para ${enDia(jornada, hoy)}: ${lista(nombres)}.`); },
+      onError,
+    });
   };
 
-  if (!c) {
-    return q.error
-      ? <div className="pid-banner error" role="alert" style={{ marginTop: 12 }}>{mensajeError(q.error)}</div>
-      : <p className="pid-empty">Cargando…</p>;
-  }
+  const seguir: Record<AccionSiguiente, () => void> = {
+    poner: () => {
+      cerrar();
+      const ids = detalle?.maquinas.map(m => m.propuesta) ?? [];
+      setReparto(detalle?.falta_poner.filter(t => ids.includes(t.orden_produccion.id)) ?? []);
+    },
+    plan: () => navegar("/produccion/programacion"),
+    hoy: () => onJornada(hoy),
+    ejecucion: () => navegar("/produccion/ejecucion"),
+    planta: () => navegar(`/produccion/panel?area=${area.id}`),
+  };
 
-  const abiertos = c.trabajos.filter(t => t.posicion !== null).length;
-  const sustituidos = sustituidosSinReponer(c.trabajos);
-  const maquina = c.maquinas.find(m => m.equipo.id === equipo)?.equipo;
-  const visible = equipo ? { ...c, candidatos: c.candidatos.filter(k => k.equipo?.id === equipo) } : c;
+  const formulario = { jornada, hoy, ocupado, error, onPoner: (lineas: Lineas) => { if (detalle) poner(detalle, lineas); } };
 
   return (
     <>
-      <div className="prg-kpis prg-kpis-5" style={{ marginTop: 12 }}>
-        <div className="prg-kpi"><small>Cronograma</small><b>{etiquetaCronograma(c.cronograma)}</b><small>{c.cronograma.estado_visual_label}</small></div>
-        <div className="prg-kpi"><small>Carga semanal</small><b>{fmt(cronograma.kg_plan)} kg</b><small>{cronograma.ids} ID</small></div>
-        <div className="prg-kpi"><small>Cola pendiente</small><b>{fmt(c.resumen.kg_saldo)} kg</b><small>{abiertos} trabajos · arrastre {fmt(c.resumen.kg_arrastre)} kg</small></div>
-        <div className="prg-kpi">
-          <small>Cumplimiento de la cola del día</small>
-          <b>{fmtPct(c.resumen.cumplimiento_dia)}</b>
-          <small>{fmt(c.resumen.kg_hechos_dia)} de {fmt(c.resumen.kg_cola_dia)} kg</small>
-        </div>
-        <div className="prg-kpi"><small>Disponible por habilitar</small><b>{c.puede_habilitar ? `${fmt(c.resumen.kg_habilitable)} kg` : "—"}</b></div>
-      </div>
-
-      {q.error && <div className="pid-banner error" role="alert" style={{ marginTop: 12 }}>{mensajeError(q.error)}</div>}
-      {mensaje && (
-        <div className={`pid-banner ${mensaje.tipo === "error" ? "error" : "ok"}`} role={mensaje.tipo === "error" ? "alert" : "status"} style={{ marginTop: 12 }}>
-          {mensaje.texto}
-        </div>
-      )}
-      {sustituidos > 0 && (
-        <div className="pid-banner" style={{ marginTop: 12 }}>
-          {sustituidos} trabajo(s) de una versión sustituida ya no autorizan producción. Habilítalos de nuevo desde el cronograma vigente.
-        </div>
+      {aviso && <div ref={avisoRef} className="pid-banner ok reg-aviso" role="status">{aviso}</div>}
+      {detalle && detalle.sin_reponer.length > 0 && (
+        <div className="pid-banner reg-aviso">El plan cambió: vuelve a poner {lista(detalle.sin_reponer)}.</div>
       )}
 
-      <div className="prg-card-head" style={{ marginTop: 14 }}>
-        <h2>Cola habilitada{maquina ? ` · ${maquina.codigo}` : ""}</h2>
-        <span className="prg-row">
-          {maquina && <button type="button" className="pid-btn mini" onClick={() => filtrar(null)}>Ver todas las máquinas</button>}
-          <button type="button" className="pid-btn mini" disabled={q.isFetching} onClick={() => void q.refetch()}>
-            <RefreshCw className={q.isFetching ? "pid-spin" : undefined} /> Actualizar
-          </button>
-          <button type="button" className="pid-btn mini" onClick={() => construirPdfCola(c).guardar(`Cola_N${c.cronograma.numero}_${c.jornada}`)}>
-            <FileDown /> PDF
-          </button>
-        </span>
-      </div>
-      <ColaMaquinas cola={c} equipo={equipo} gestion={g} puede={puede} />
-      <p className="prg-note">
-        Las flechas cambian el orden dentro de la máquina sin crear otra versión del cronograma. El saldo sin producir pasa como arrastre a la jornada siguiente.
-      </p>
+      <section className="pid-card dia-sigue" aria-label="Qué sigue">
+        <span className="reg-nota">{fechaTexto(jornada, hoy)}</span>
+        {reparto && editable ? (
+          <Repartir trabajos={reparto} {...formulario} onVolver={cerrar} />
+        ) : (
+          <div className="dia-principal">
+            <div>
+              <h2>{sigue.titulo}</h2>
+              {sigue.detalle && <p className="reg-nota">{sigue.detalle}</p>}
+            </div>
+            <button type="button" className="reg-boton verde" onClick={seguir[sigue.accion]}>{sigue.boton}</button>
+          </div>
+        )}
+        {detalle && carga > 0 && jornada === hoy && !reparto && (
+          <div className="eje-avance">
+            <Barra avance={(num(area.kg_hechos) / carga) * 100} />
+            <b>Hecho hoy: {kgTotal(area.kg_hechos)} de {kgTotal(carga)} kg</b>
+          </div>
+        )}
+        {detalle && num(detalle.kg_rechazados) >= 0.5 && (
+          <span className="dia-aviso mal">Calidad rechazó {kgTotal(detalle.kg_rechazados)} kg de lo hecho: no cuentan como cumplidos.</span>
+        )}
+      </section>
 
-      <div className="prg-card-head" style={{ marginTop: 18 }}>
-        <h2>Habilitar trabajos del cronograma{maquina ? ` · ${maquina.codigo}` : ""}</h2>
-      </div>
-      {c.puede_habilitar && puede ? (
-        <HabilitarJornada cola={visible} borrador={g.borrador} ocupado={g.ocupado} habilitando={g.habilitando} onKg={g.setKg} onHabilitar={g.habilitar} />
-      ) : (
-        <div className="pid-banner">
-          {c.puede_habilitar ? "Modo consulta: solo el Jefe de Producción habilita y ordena trabajos." : c.motivo_bloqueo}
-        </div>
+      {detalle && (
+        <>
+          {!detalle.bloqueo && (
+            <div className="dia-pestanas" role="group" aria-label="Ver">
+              {([["maquinas", "Máquinas"], ["falta", `Falta poner (${detalle.falta_poner.length})`]] as const).map(([clave, texto]) => (
+                <button key={clave} type="button" className={`reg-chip${vista === clave ? " sel" : ""}`} aria-pressed={vista === clave} onClick={() => { cerrar(); setVista(clave); }}>{texto}</button>
+              ))}
+            </div>
+          )}
+          <div className={`dia-cols${detalle.bloqueo ? " sola" : ` ver-${vista}`}`}>
+            <section aria-label="Máquinas">
+              <h2>Máquinas</h2>
+              <MaquinasDia
+                detalle={detalle}
+                jornada={jornada}
+                hoy={hoy}
+                abierto={cambiando}
+                onAbrir={clave => { cerrar(); setCambiando(clave); }}
+                acciones={editable ? {
+                  ocupado,
+                  error,
+                  onOrden: (equipo, habilitaciones) => {
+                    setError("");
+                    acciones.reordenar.mutate({ id: detalle.cronograma.id, jornada, equipo, habilitaciones }, { onError });
+                  },
+                  onQuitar: (m, t, motivo) => {
+                    setError("");
+                    acciones.retirar.mutate({ id: detalle.cronograma.id, habilitaciones: t.habilitaciones, motivo, jornada }, {
+                      onSuccess: () => {
+                        cerrar();
+                        setAviso(`${t.orden_produccion.numero} salió de ${m.equipo.codigo}. Sus ${kgTexto(t.kg_falta)} kg volvieron a «falta poner».`);
+                      },
+                      onError,
+                    });
+                  },
+                } : null}
+              />
+            </section>
+            {!detalle.bloqueo && (
+              <section aria-label="Del plan, falta poner">
+                <h2>Del plan, falta poner ({detalle.falta_poner.length})</h2>
+                <FaltaPonerLista trabajos={detalle.falta_poner} abierto={poniendo} onAbrir={id => { cerrar(); setPoniendo(id); }} puede={editable} {...formulario} />
+              </section>
+            )}
+          </div>
+        </>
       )}
 
-      <div className="prg-card-head" style={{ marginTop: 18 }}><h2>Semana por máquina (kg habilitados)</h2></div>
-      <CalendarioMaquinas
-        cola={c}
-        equipo={equipo}
-        onElegir={(fecha, id) => {
-          if (fecha === jornada) filtrar(id);
-          else onJornada(fecha);
-        }}
-      />
-
-      <div className="prg-card-head" style={{ marginTop: 18 }}><h2>Historial de la semana</h2></div>
-      <HistorialCola trabajos={(c.historial ?? []).filter(t => !equipo || t.equipo?.id === equipo)} />
+      <MasOpciones jornada={jornada} detalle={detalle} onJornada={onJornada} />
     </>
+  );
+}
+
+function MasOpciones({ jornada, detalle, onJornada }: { jornada: string; detalle: DetalleDia | null; onJornada: (fecha: string) => void }) {
+  const [historial, setHistorial] = useState(false);
+  const [error, setError] = useState("");
+  const plan = detalle?.cronograma;
+  const q = useCola(historial && plan ? plan.id : null, { jornada, historial: 1 });
+
+  const descargar = async () => {
+    if (!plan) return;
+    setError("");
+    try {
+      construirPdfCola(await programacionApi.cola(plan.id, { jornada })).guardar(`Cola_N${plan.numero}_${jornada}`);
+    } catch (e) {
+      setError(mensajeError(e));
+    }
+  };
+
+  return (
+    <details className="reg-mas">
+      <summary>Más opciones</summary>
+      <div className="dia-opciones">
+        <label>
+          Ver otra semana
+          <input type="date" className="pid-input" value={jornada} onChange={e => { if (esFechaIso(e.target.value)) onJornada(e.target.value); }} />
+        </label>
+        {plan && <button type="button" className="reg-enlace" aria-expanded={historial} onClick={() => setHistorial(v => !v)}>Historial de la semana</button>}
+        {plan && <button type="button" className="reg-enlace" onClick={() => void descargar()}>Descargar PDF</button>}
+        <Link className="reg-enlace" to="/produccion/programacion">Ir a Plan semanal</Link>
+      </div>
+      {error && <p className="reg-error" role="alert">{error}</p>}
+      {historial && plan && (
+        q.error ? <p className="reg-error" role="alert">{mensajeError(q.error)}</p>
+          : q.data?.historial ? <HistorialCola trabajos={q.data.historial} />
+            : <p className="pid-empty">Cargando…</p>
+      )}
+    </details>
   );
 }
