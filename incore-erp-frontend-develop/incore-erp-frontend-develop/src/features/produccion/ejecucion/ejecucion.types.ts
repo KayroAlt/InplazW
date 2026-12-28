@@ -117,15 +117,6 @@ export interface IdEjecucionDetalle extends Omit<IdEjecucion, "operaciones">, Pe
   operaciones: OperacionDetalle[];
 }
 
-export interface RegistroProduccion {
-  cantidad: string;
-  unidad_medida: Unidad;
-  peso_kg?: string;
-  bobinas?: Array<{ peso: string }>;
-  codigo_lote?: string;
-  observaciones?: string;
-}
-
 export interface RegistroMerma {
   cantidad: string;
   unidad_medida: Unidad;

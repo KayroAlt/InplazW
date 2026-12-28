@@ -9,7 +9,7 @@ import type { IdEjecucionDetalle, OperacionDetalle } from "./ejecucion.types";
 
 const api = vi.hoisted(() => ({
   listar: vi.fn(), detalle: vi.fn(), crearRuta: vi.fn(), aprobarRuta: vi.fn(), cambiarMaquina: vi.fn(), iniciar: vi.fn(),
-  registrarProduccion: vi.fn(), registrarMerma: vi.fn(), finalizar: vi.fn(), calidadFinal: vi.fn(), reabrir: vi.fn(),
+  finalizar: vi.fn(), calidadFinal: vi.fn(), reabrir: vi.fn(),
 }));
 vi.mock("./ejecucion.api", () => ({ ejecucionApi: api }));
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -52,7 +52,7 @@ describe("EjecucionPage", () => {
     Object.values(api).forEach(fn => fn.mockReset());
     http.get.mockReset().mockResolvedValue({ listos: [], en_transito: [] });
     http.post.mockReset().mockResolvedValue({ exito: true, mensaje: "Recibido." });
-    for (const fn of [api.crearRuta, api.aprobarRuta, api.cambiarMaquina, api.iniciar, api.registrarProduccion, api.registrarMerma, api.finalizar, api.calidadFinal, api.reabrir]) {
+    for (const fn of [api.crearRuta, api.aprobarRuta, api.cambiarMaquina, api.iniciar, api.finalizar, api.calidadFinal, api.reabrir]) {
       fn.mockResolvedValue({ exito: true, mensaje: "Hecho." });
     }
   });
@@ -127,33 +127,17 @@ describe("EjecucionPage", () => {
     expect(await screen.findByText(/EXT-03 no figura como viable/)).toBeInTheDocument();
   });
 
-  it("registra bobinas y envía el total", async () => {
-    const user = userEvent.setup();
-    abrir(enProceso());
-    await user.click(await screen.findByRole("button", { name: "Anotar producción" }));
-    const form = screen.getByRole("form", { name: "Registrar producción" });
-    await user.type(within(form).getByLabelText("Bobina 1 (kg)"), "25,5");
-    await user.click(within(form).getByRole("button", { name: "Bobina" }));
-    await user.type(within(form).getByLabelText("Bobina 2 (kg)"), "30");
-    expect(within(form).getByText("Total: 55,50 kg")).toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "Guardar producción" }));
-    expect(api.registrarProduccion).toHaveBeenCalledWith(1, {
-      cantidad: "55.50", unidad_medida: "kg", bobinas: [{ peso: "25.50" }, { peso: "30.00" }], codigo_lote: "", observaciones: "",
-    });
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+  it("la producción se anota en su hoja, no aquí", async () => {
+    abrir(enProceso({ id: 9, clave: "flexografia", etapa: "Flexografía", registros: 1 }, { operacion_actual: 9 }));
+    expect(await screen.findByRole("link", { name: "Anotar producción" })).toHaveAttribute("href", "/produccion/registro?area=flexografia&etapa=9");
+    expect(screen.getByRole("button", { name: "Terminar antes" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Anotar/ })).not.toBeInTheDocument();
   });
 
-  it("pide el peso de las unidades cuando el ID se vende por kilo", async () => {
-    const user = userEvent.setup();
-    abrir(enProceso({ clave: "confeccion", etapa: "Confección", unidad_sugerida: "unidad", requiere_peso: true }));
-    await user.click(await screen.findByRole("button", { name: "Anotar producción" }));
-    await user.type(screen.getByLabelText("Cantidad"), "4000");
-    await user.click(screen.getByRole("button", { name: "Guardar producción" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("peso en kg");
-    expect(api.registrarProduccion).not.toHaveBeenCalled();
-    await user.type(screen.getByLabelText("Peso (kg)"), "80");
-    await user.click(screen.getByRole("button", { name: "Guardar producción" }));
-    expect(api.registrarProduccion).toHaveBeenCalledWith(1, expect.objectContaining({ cantidad: "4000.00", unidad_medida: "unidad", peso_kg: "80.00" }));
+  it("con la máquina parada solo lleva a arrancarla", async () => {
+    abrir(enProceso({ detenida: true, registros: 1 }));
+    expect(await screen.findByRole("link", { name: "Ir a arrancarla" })).toHaveAttribute("href", "/produccion/registro?area=extrusion&etapa=1");
+    expect(screen.queryByRole("link", { name: /Anotar/ })).not.toBeInTheDocument();
   });
 
   it("confirma antes de finalizar y avisa de lo que falta", async () => {
@@ -209,17 +193,19 @@ describe("EjecucionPage", () => {
     expect(await screen.findByText("La crea el Jefe de Producción.")).toBeInTheDocument();
     unmount();
     const segunda = abrir(enProceso({}, operador));
-    expect(await screen.findByRole("button", { name: "Anotar producción" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Anotar producción" })).toBeInTheDocument();
     segunda.unmount();
     abrir(enProceso({}, { puede_gestionar: false, puede_ejecutar: false }));
     expect(await screen.findByText(/La registra un Operador/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Anotar|Terminar|Entregar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Terminar|Entregar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Anotar/ })).not.toBeInTheDocument();
   });
 
   it("con el objetivo cumplido, el botón principal es terminar y no pide motivo", async () => {
     const user = userEvent.setup();
     abrir({ ...enProceso({ registros: 2 }), fases: [{ etapa: "Extrusión", objetivo_kg: "200", hecho_kg: "200", pendiente_kg: "0", avance: 100, estado: "en_proceso" }] });
-    await user.click(await screen.findByRole("button", { name: "Terminar Extrusión" }));
+    expect(await screen.findByRole("link", { name: "Anotar más" })).toHaveAttribute("href", "/produccion/registro?area=extrusion&etapa=1");
+    await user.click(screen.getByRole("button", { name: "Terminar Extrusión" }));
     expect(api.finalizar).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Terminar Extrusión" }));
     expect(api.finalizar).toHaveBeenCalledWith(1, "");
@@ -274,16 +260,19 @@ describe("EjecucionPage", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Recibido.");
   });
 
-  it("Almacenes confirma aquí el producto terminado", async () => {
-    const user = userEvent.setup();
-    http.get.mockResolvedValue({ en_transito: [enCamino({ id: 40, numero: "NEPA-40", destino: "Almacenes", es_nepa: true })] });
-    abrir(id({ paso: "entregar", operacion_actual: 1, operaciones: [operacion({
-      paso: null, estado: "completada", wip: { ...operacion().wip, destino: "Almacenes", a_almacenes: true, falta_entregar: false, en_transito: "50.00" },
-    })] }));
+  const enAlmacenes = { destino: "Almacenes", a_almacenes: true, falta_entregar: false, en_transito: "50.00" };
+
+  it("el producto terminado se recibe en NEPA, no aquí", async () => {
+    abrir(id({ paso: "entregar", operacion_actual: 1, operaciones: [operacion({ paso: null, estado: "completada", wip: { ...operacion().wip, ...enAlmacenes } })] }));
     expect(await screen.findByRole("heading", { name: "Falta que Almacenes reciba" })).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Confirmar recepción" }));
-    expect(http.get).toHaveBeenCalledWith("/produccion/wip/nepa/");
-    expect(http.post).toHaveBeenCalledWith("/produccion/wip/40/recibir/", { kg: "50.00", motivo: "" });
+    expect(screen.getByRole("link", { name: "Ir a NEPA" })).toHaveAttribute("href", "/produccion/nepa");
+    expect(screen.queryByRole("button", { name: /Confirmar recepción|Rechazar/ })).not.toBeInTheDocument();
+  });
+
+  it("mientras produce, lo que ya va a Almacenes también lleva a NEPA", async () => {
+    abrir(enProceso({ registros: 1, wip: { ...operacion().wip, ...enAlmacenes } }));
+    expect(await screen.findByRole("link", { name: "Ir a NEPA: 50,00 kg por recibir" })).toHaveAttribute("href", "/produccion/nepa");
+    expect(screen.queryByRole("button", { name: /Recibir/ })).not.toBeInTheDocument();
   });
 
   it("entrega una parte ya hecha mientras la etapa sigue produciendo", async () => {
@@ -292,7 +281,7 @@ describe("EjecucionPage", () => {
     await user.click(await screen.findByRole("button", { name: "Entregar 50,00 kg a Confección" }));
     await user.click(screen.getByRole("button", { name: "Confirmar entrega" }));
     expect(http.post).toHaveBeenCalledWith("/produccion/wip/entregar/", expect.objectContaining({ operacion: 1, kg: "50.00" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Anotar producción" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("link", { name: "Anotar producción" })).toBeInTheDocument());
   });
 
   it("bloquea el inicio cuando falta la aceptación comercial", async () => {

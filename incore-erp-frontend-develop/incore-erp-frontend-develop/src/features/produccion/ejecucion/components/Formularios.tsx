@@ -1,10 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Plus, X } from "lucide-react";
 
-import { fmt } from "../../programacion/programacion.model";
 import { DESPERDICIO } from "../../registro/registro.model";
 import { CLASIFICACIONES_MERMA, leerCantidad } from "../ejecucion.model";
-import type { Operacion, RegistroMerma, RegistroProduccion, ResultadoCalidad, Unidad } from "../ejecucion.types";
+import type { RegistroMerma, ResultadoCalidad, Unidad } from "../ejecucion.types";
 
 function Campo({ label, children }: { label: string; children: ReactNode }) {
   return <label className="eje-campo"><span>{label}</span>{children}</label>;
@@ -16,83 +14,6 @@ function SelectUnidad({ value, onChange }: { value: Unidad; onChange: (u: Unidad
       <option value="kg">kg</option>
       <option value="unidad">unidades</option>
     </select>
-  );
-}
-
-/** Extrusión se registra por bobinas; el resto de etapas, por cantidad en kg o unidades. */
-export function FormProduccion({ operacion, ocupado, onEnviar }: {
-  operacion: Operacion;
-  ocupado: boolean;
-  onEnviar: (datos: RegistroProduccion) => void;
-}) {
-  const porBobinas = operacion.clave === "extrusion";
-  const [bobinas, setBobinas] = useState([""]);
-  const [cantidad, setCantidad] = useState("");
-  const [unidad, setUnidad] = useState<Unidad>(operacion.unidad_sugerida);
-  const [peso, setPeso] = useState("");
-  const [lote, setLote] = useState("");
-  const [observaciones, setObservaciones] = useState("");
-  const [error, setError] = useState("");
-
-  const total = bobinas.reduce((s, b) => s + (leerCantidad(b) ?? 0), 0);
-
-  const enviar = (e: FormEvent) => {
-    e.preventDefault();
-    const comun = { codigo_lote: lote.trim(), observaciones: observaciones.trim() };
-    if (porBobinas) {
-      const pesos = bobinas.filter(b => b.trim()).map(leerCantidad);
-      if (!pesos.length || pesos.some(p => p === null)) return setError("Escribe el peso en kg de cada bobina.");
-      setError("");
-      return onEnviar({ ...comun, cantidad: total.toFixed(2), unidad_medida: "kg", bobinas: pesos.map(p => ({ peso: p!.toFixed(2) })) });
-    }
-    const n = leerCantidad(cantidad);
-    if (n === null) return setError("Escribe una cantidad mayor que 0.");
-    const kg = unidad === "unidad" && peso.trim() ? leerCantidad(peso) : null;
-    if (unidad === "unidad" && kg === null && (peso.trim() || operacion.requiere_peso)) {
-      return setError("Escribe el peso en kg de las unidades.");
-    }
-    setError("");
-    onEnviar({ ...comun, cantidad: n.toFixed(2), unidad_medida: unidad, ...(kg !== null ? { peso_kg: kg.toFixed(2) } : {}) });
-  };
-
-  return (
-    <form className="eje-form" aria-label="Registrar producción" onSubmit={enviar}>
-      {porBobinas ? (
-        <div className="eje-bobinas">
-          {bobinas.map((b, i) => (
-            <span key={i}>
-              <Campo label={`Bobina ${i + 1} (kg)`}>
-                <input className="pid-input" inputMode="decimal" value={b} onChange={e => setBobinas(bobinas.map((x, j) => (j === i ? e.target.value : x)))} />
-              </Campo>
-              {bobinas.length > 1 && (
-                <button type="button" className="prg-icon-btn" aria-label={`Quitar bobina ${i + 1}`} onClick={() => setBobinas(bobinas.filter((_, j) => j !== i))}><X /></button>
-              )}
-            </span>
-          ))}
-          <button type="button" className="pid-btn mini" onClick={() => setBobinas([...bobinas, ""])}><Plus /> Bobina</button>
-          <b>Total: {fmt(total, 2)} kg</b>
-        </div>
-      ) : (
-        <div className="eje-campos">
-          <Campo label="Cantidad"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
-          <Campo label="Unidad"><SelectUnidad value={unidad} onChange={setUnidad} /></Campo>
-          {unidad === "unidad" && (
-            <Campo label={operacion.requiere_peso ? "Peso (kg)" : "Peso (kg, opcional)"}>
-              <input className="pid-input" inputMode="decimal" value={peso} onChange={e => setPeso(e.target.value)} />
-            </Campo>
-          )}
-        </div>
-      )}
-      <details className="reg-mas">
-        <summary>Agregar lote o nota</summary>
-        <div className="eje-campos">
-          <Campo label="Lote (vacío = automático)"><input className="pid-input" maxLength={46} value={lote} onChange={e => setLote(e.target.value)} /></Campo>
-          <Campo label="Nota"><input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
-        </div>
-      </details>
-      {error && <p className="eje-error" role="alert">{error}</p>}
-      <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar producción</button>
-    </form>
   );
 }
 
