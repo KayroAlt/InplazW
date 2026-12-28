@@ -153,6 +153,11 @@ def _pct(valor: Decimal) -> str:
     return format(valor.normalize(), "f")
 
 
+def texto_mensaje(valor: Decimal) -> str:
+    """Cantidad para un mensaje: con coma y sin ceros de más."""
+    return _pct(valor).replace(".", ",")
+
+
 def nombre_completo(nombre: str, componentes: Iterable) -> str:
     """«BD NEGRO C/REP» → «BD NEGRO C/REP R40MB0» según la categoría de cada materia prima."""
     suma = {"R": CERO, "MB": CERO}
@@ -508,7 +513,7 @@ def mezcla_para_iniciar(flujo: FlujoId | None) -> str | None:
     if flujo and flujo.en_area > 0:
         return None
     if flujo and flujo.en_transito > 0:
-        return f"Hay {_pct(flujo.en_transito)} kg de mezcla en camino: confirma la recepción antes de iniciar Extrusión."
+        return f"Hay {texto_mensaje(flujo.en_transito)} kg de mezcla en camino: confirma la recepción antes de iniciar Extrusión."
     return "El ID no tiene mezcla recibida: Extrusión no puede iniciar."
 
 
@@ -654,8 +659,8 @@ def crear_ordenes(usuario, fecha: date, lineas: list[dict]) -> list[OrdenMezclad
         faltante = faltantes.get(mezcla.id, CERO)
         if kg > faltante:
             raise MezcladoError(
-                f"{mezcla.codigo} · {mezcla.nombre}: {_pct(kg)} kg supera lo que falta preparar "
-                f"para la cola de Extrusión ({_pct(faltante)} kg)."
+                f"{mezcla.codigo} · {mezcla.nombre}: {texto_mensaje(kg)} kg supera lo que falta preparar "
+                f"para la cola de Extrusión ({texto_mensaje(faltante)} kg)."
             )
         componentes = list(mezcla.componentes.select_related("materia_prima"))
         orden = OrdenMezclado.objects.create(
@@ -740,14 +745,14 @@ def registrar_salida(usuario, orden_produccion, kg: Decimal, observaciones: str 
     mezcla = Mezcla.objects.select_for_update().get(pk=asignada.mezcla_id)
     saldo = _saldos().get(mezcla.id, CERO)
     if kg > saldo:
-        raise MezcladoError(f"Saldo insuficiente de {mezcla.nombre}: hay {_pct(saldo)} kg.")
+        raise MezcladoError(f"Saldo insuficiente de {mezcla.nombre}: hay {texto_mensaje(saldo)} kg.")
     falta = next(
         (i["kg_por_suministrar"] for i in necesidades(prog_svc.jornada_operativa())["ids"]
          if i["orden_produccion"]["id"] == orden_produccion.id), CERO,
     )
     if kg > falta:
         raise MezcladoError(
-            f"El ID {orden_produccion.numero} necesita {_pct(falta)} kg según la cola de Extrusión de hoy."
+            f"El ID {orden_produccion.numero} necesita {texto_mensaje(falta)} kg según la cola de Extrusión de hoy."
         )
     return MovimientoMezcla.objects.create(
         mezcla=mezcla, tipo=Tipo.SALIDA, referencia=f"SAL-{_siguiente('salida_mezcla'):05d}", kg=kg,
@@ -776,7 +781,7 @@ def anular_salida(usuario, movimiento_id: int, motivo: str) -> MovimientoMezcla:
 
 def _validar_recepcion(enviado: Decimal, recibido: Decimal, motivo: str) -> None:
     if recibido > enviado:
-        raise MezcladoError(f"No se puede recibir más de lo enviado ({_pct(enviado)} kg).")
+        raise MezcladoError(f"No se puede recibir más de lo enviado ({texto_mensaje(enviado)} kg).")
     if recibido < enviado and not motivo:
         raise MezcladoError("Indica el motivo de la diferencia.")
 
@@ -805,7 +810,7 @@ def emitir_devolucion(usuario, orden_produccion, kg: Decimal, motivo: str) -> De
     flujo = flujo_por_id({orden_produccion.id}, prog_svc.indice_cartera()).get(orden_produccion.id)
     disponible = flujo.en_area if flujo else CERO
     if kg > disponible:
-        raise MezcladoError(f"El ID {orden_produccion.numero} tiene {_pct(disponible)} kg recibidos sin consumir.")
+        raise MezcladoError(f"El ID {orden_produccion.numero} tiene {texto_mensaje(disponible)} kg recibidos sin consumir.")
     return DevolucionMezcla.objects.create(
         numero=f"DEV-{_siguiente('devolucion_mezcla'):05d}", orden_produccion=orden_produccion, mezcla=flujo.mezcla,
         kg=kg, motivo=motivo, emitida_por=usuario,

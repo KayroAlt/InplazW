@@ -75,7 +75,7 @@ class RefiladoNoPlanificadoTests(FueraDeRutaBase):
 
         # Sale a Confección con 2 kg de merma; avanzar en la ruta sí pide a Calidad.
         self.assertIn("visto bueno", self.desde_refilado(48, codigo=400, calidad_por=""))
-        self.assertIn("Solo hay 50.00 kg", self.desde_refilado(49, codigo=400, kg_merma="2"))
+        self.assertIn("Solo hay 50,00 kg", self.desde_refilado(49, codigo=400, kg_merma="2"))
         self.recibir(self.desde_refilado(48, kg_merma="2"), 48)
         self.assertEqual(self.lista()["de_paso"], [])
         self.assertEqual(self.material(1)["recibido"], "48.00")
@@ -97,7 +97,7 @@ class RefiladoNoPlanificadoTests(FueraDeRutaBase):
         self.assertEqual([(o["origen"], o["kg"], [d["nombre"] for d in o["destinos"]]) for o in otros],
                          [("Confección", "70.00", ["Extrusión", "Refilado"])])
         self.assertIn("Elija el área", self.mover(10, self.confeccion, 400, sin_procesar=True))
-        self.assertIn("Solo hay 70.00", self.mover(71, self.confeccion, 400, sin_procesar=True, destino=self.refilado.id, motivo="x"))
+        self.assertIn("Solo hay 70,00", self.mover(71, self.confeccion, 400, sin_procesar=True, destino=self.refilado.id, motivo="x"))
         self.a_refilado(40, self.confeccion, sin_procesar=True)
         self.assertEqual((self.material(1)["por_procesar"], self.material(1)["recibido"]), ("30.00", "100.00"))
         self.assertEqual(self.lista()["de_paso"][0]["destino"], "Confección")
@@ -129,8 +129,8 @@ class RefiladoNoPlanificadoTests(FueraDeRutaBase):
         self.confeccionar(60)
         r = self.accion(self.confeccion, "finalizar", {"motivo": "x"})
         self.assertIn("de paso en Refilado", r.data["mensaje"])
-        self.assertIn("Solo hay 40.00 kg", self.merma(41, codigo=400))
-        self.assertIn("40.00 kg de merma en Refilado", self.merma(40))
+        self.assertIn("Solo hay 40,00 kg", self.merma(41, codigo=400))
+        self.assertIn("40,00 kg de merma en Refilado", self.merma(40))
         self.finalizar(self.confeccion)
 
     def test_rechazos_y_datos_no_validos(self):
@@ -140,7 +140,7 @@ class RefiladoNoPlanificadoTests(FueraDeRutaBase):
         for destino in (almacenes.id, 999999):
             self.assertIn("no recibe material por WIP", self.mover(10, destino=destino, motivo="x", codigo=400))
         self.assertIn("se registra en Ejecución", self.mover(10, kg_merma="1", calidad_por="Ana", codigo=400))
-        self.assertIn("Solo hay 0.00", self.desde_refilado(10, codigo=400))
+        self.assertIn("Solo hay 0,00", self.desde_refilado(10, codigo=400))
         # Elegir a mano lo que ya indica la ruta es una entrega normal.
         entrega = self.mover(10, destino=self.areas["Confección"].id, calidad_por="Ana")
         self.assertEqual(EntregaProduccion.objects.get(id=entrega).operacion_destino, self.confeccion)

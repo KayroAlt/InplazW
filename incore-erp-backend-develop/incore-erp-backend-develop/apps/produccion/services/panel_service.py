@@ -34,7 +34,7 @@ MATERIAL_LABEL = {
     "sin_material": "Sin material",
     "sin_dato": "Sin dato",
 }
-# Habilitaciones que cuentan para la meta de la jornada; las retiradas o sustituidas, no.
+# Habilitaciones que cuentan para la meta de la jornada; las retiradas, no, y de las sustituidas solo lo hecho.
 ESTADOS_META = {"habilitado", "parcial", "completado"}
 MEDIDA_EN_NOMBRE = re.compile(r"\d\s*[x×*]\s*\d", re.IGNORECASE)
 
@@ -144,6 +144,13 @@ def _trabajos_por_maquina(trabajos: list[dict]) -> dict[int, list[dict]]:
         fila["hecho"] += Decimal(t["kg_hechos"])
         fila["falta"] += Decimal(t["kg_saldo"])
         fila["arrastre"] = fila["arrastre"] or t["arrastre"]
+    # Reprogramar parte la habilitación en dos: lo que ya se había hecho cuenta con lo que sigue abierto.
+    for t in trabajos:
+        equipo = t["equipo_real"] or t["equipo"]
+        fila = maquinas.get(equipo["id"], {}).get(t["orden_produccion"]["id"])
+        if fila and t["estado"] == "sustituido":
+            fila["meta"] += Decimal(t["kg_hechos"])
+            fila["hecho"] += Decimal(t["kg_hechos"])
     return {equipo_id: list(filas.values()) for equipo_id, filas in maquinas.items()}
 
 

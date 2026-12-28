@@ -22,7 +22,7 @@ const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, e
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
   paso: "iniciar", motivo_cierre: "", mezcla: null,
   wip: { destino: "Confección", a_almacenes: false, aceptado: "0.00", por_aclarar: "0.00", falta_entregar: true, recibido: null, por_recibir: "0.00", por_procesar: null, entregado: "0.00", en_transito: "0.00", por_entregar: "0.00", puede_entregar: false, requiere_visto_bueno: true, de_paso: [] },
-  id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "pendiente", equipo: maquina(11, "EXT-01"), maquina_programada: null,
+  id: 1, numero: 1, clave: "extrusion", etapa: "Extrusión", estado: "pendiente", equipo: maquina(11, "EXT-01"), maquina_programada: null, ocupada_por: null,
   iniciada_en: null, finalizada_en: null, detenida: false, unidad_sugerida: "kg", requiere_peso: false, registros: 0, kg_producidos: "0.00",
   unidades_producidas: null, kg_merma: "0.00", calidad_final: null, reaperturas: [], resultados: [], mermas: [], alternativas: [], ...extra,
 });
@@ -81,7 +81,7 @@ describe("EjecucionPage", () => {
       paso: "aprobar", paso_label: "Aprobar ruta",
       operaciones: [operacion({
         maquina_programada: maquina(12, "EXT-02"),
-        alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true }, { ...maquina(12, "EXT-02"), recomendada: false }],
+        alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true, ocupada_por: null }, { ...maquina(12, "EXT-02"), recomendada: false, ocupada_por: null }],
       })],
     }));
     expect(await screen.findByText(/En el Plan semanal está en EXT-02/)).toBeInTheDocument();
@@ -102,10 +102,27 @@ describe("EjecucionPage", () => {
     expect(screen.queryByRole("button", { name: /^Iniciar/ })).not.toBeInTheDocument();
   });
 
+  it("ofrece otra máquina cuando la suya está ocupada", async () => {
+    const user = userEvent.setup();
+    abrir(id({
+      paso: "iniciar", operacion_actual: 1,
+      operaciones: [operacion({
+        ocupada_por: "OT-00006",
+        alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true, ocupada_por: "OT-00006" }, { ...maquina(12, "EXT-02"), recomendada: false, ocupada_por: null }],
+      })],
+    }));
+    expect(await screen.findByText(/EXT-01 está haciendo OT-00006/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Iniciar/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Usar otra máquina" }));
+    expect(screen.getByRole("option", { name: "EXT-01 (recomendada, ocupada con OT-00006)" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox"), "12");
+    expect(api.cambiarMaquina).toHaveBeenCalledWith(1, 12);
+  });
+
   it("explica que la máquina programada no es viable", async () => {
     abrir(id({
       paso: "aprobar", paso_label: "Aprobar ruta",
-      operaciones: [operacion({ maquina_programada: maquina(13, "EXT-03"), alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true }] })],
+      operaciones: [operacion({ maquina_programada: maquina(13, "EXT-03"), alternativas: [{ ...maquina(11, "EXT-01"), recomendada: true, ocupada_por: null }] })],
     }));
     expect(await screen.findByText(/EXT-03 no figura como viable/)).toBeInTheDocument();
   });

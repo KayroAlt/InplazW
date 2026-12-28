@@ -1,3 +1,4 @@
+import { opcionMaquina } from "../ejecucion.model";
 import type { OperacionDetalle } from "../ejecucion.types";
 
 /** Máquina de una etapa que todavía no empezó, entre las viables para el producto. */
@@ -15,7 +16,7 @@ export function SelectMaquina({ operacion: o, label = `Máquina de ${o.etapa}`, 
         <span>{label}</span>
         {o.alternativas.length > 1 ? (
           <select className="pid-select" value={o.equipo.id} disabled={ocupado} onChange={e => onCambiar(o.id, Number(e.target.value))}>
-            {o.alternativas.map(a => <option key={a.id} value={a.id}>{a.codigo}{a.recomendada ? " (recomendada)" : ""}</option>)}
+            {o.alternativas.map(a => <option key={a.id} value={a.id}>{opcionMaquina(a)}</option>)}
           </select>
         ) : <b>{o.equipo.codigo}</b>}
       </label>

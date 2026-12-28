@@ -23,6 +23,7 @@ from apps.produccion.serializers import (
 )
 from apps.produccion.services import wip_consulta_service as consulta
 from apps.produccion.services import wip_service as svc
+from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.programacion_service import jornada_operativa
 
 
@@ -112,7 +113,7 @@ class WipViewSet(viewsets.ViewSet):
                 destino=datos["destino"], area_origen=datos["area_origen"], sin_procesar=datos["sin_procesar"],
                 motivo=datos["motivo"], kg_merma=datos["kg_merma"],
             ),
-            lambda e: f"{e.numero}: {e.kg} kg en tránsito a {svc.nombre_destino(e)}.",
+            lambda e: f"{e.numero}: {cantidad_texto(e.kg)} kg en tránsito a {svc.nombre_destino(e)}.",
             status.HTTP_201_CREATED,
         )
 
@@ -124,7 +125,7 @@ class WipViewSet(viewsets.ViewSet):
             lambda: svc.registrar_merma_de_paso(
                 request.user, datos["operacion"], datos["area_origen"], datos["sin_procesar"], datos["kg"], datos["motivo"],
             ),
-            lambda e: f"{e.numero}: {e.kg} kg de merma en {svc.nombre_origen(e)}.",
+            lambda e: f"{e.numero}: {cantidad_texto(e.kg)} kg de merma en {svc.nombre_origen(e)}.",
             status.HTTP_201_CREATED,
         )
 
@@ -133,7 +134,7 @@ class WipViewSet(viewsets.ViewSet):
         datos = _validar(RecibirWipInputSerializer, request)
         return self._ejecutar(
             lambda: svc.recibir(request.user, int(pk), datos["kg"], datos["motivo"]),
-            lambda e: f"{e.numero}: {e.kg_recibidos} kg recibidos en {svc.nombre_destino(e)}.",
+            lambda e: f"{e.numero}: {cantidad_texto(e.kg_recibidos)} kg recibidos en {svc.nombre_destino(e)}.",
         )
 
     @action(detail=True, methods=["post"])
@@ -141,7 +142,7 @@ class WipViewSet(viewsets.ViewSet):
         datos = _validar(DevolverWipInputSerializer, request)
         return self._ejecutar(
             lambda: svc.devolver(request.user, int(pk), datos["motivo"]),
-            lambda e: f"{e.numero}: los {e.kg} kg vuelven a {svc.nombre_origen(e)}.",
+            lambda e: f"{e.numero}: los {cantidad_texto(e.kg)} kg vuelven a {svc.nombre_origen(e)}.",
         )
 
     @action(detail=True, methods=["post"])
@@ -149,6 +150,6 @@ class WipViewSet(viewsets.ViewSet):
         datos = _validar(AclararDiferenciaInputSerializer, request)
         return self._ejecutar(
             lambda: svc.aclarar_diferencia(request.user, int(pk), datos["resultado"], datos["nota"]),
-            lambda e: f"{e.numero}: {e.kg - e.kg_recibidos} kg "
+            lambda e: f"{e.numero}: {cantidad_texto(e.kg - e.kg_recibidos)} kg "
             + (f"vuelven a {svc.nombre_origen(e)}." if e.diferencia_estado == "retornada" else "dados de baja."),
         )

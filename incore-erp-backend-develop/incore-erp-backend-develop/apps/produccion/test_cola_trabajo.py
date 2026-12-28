@@ -73,7 +73,7 @@ class ColaTrabajoTests(ColaBase):
 
             excede = self.habilitar(MARTES, (self.o1, 70))
             self.assertEqual(excede.status_code, 400)
-            self.assertIn("supera el saldo habilitable del ID OT-00001 (60.00 kg)", excede.data["detail"])
+            self.assertIn("supera el saldo habilitable del ID OT-00001 (60,00 kg)", excede.data["detail"])
 
             pasado = self.habilitar(LUNES, (self.o1, 10))
             self.assertEqual(pasado.status_code, 400)
@@ -294,11 +294,12 @@ class ColaTrabajoTests(ColaBase):
             self.habilitar(MARTES, (self.o1, 40))
             r = self.api.post(f"{URL}{self.plan_id}/reprogramar/", {
                 "motivo": "Cambio de prioridad",
-                "lineas": [self.linea(self.o1, kg="90"), self.linea(self.o2, self.ext2, kg="60")],
+                "lineas": [self.linea(self.o1, self.ext2, kg="90"), self.linea(self.o2, self.ext2, kg="60")],
             }, format="json")
             self.assertEqual(r.status_code, 200, r.data)
             cola = self.cola().data
-            self.assertEqual(cola["trabajos"][0]["estado"], "sustituido")
+            # Cambió de máquina: hay que volver a habilitarlo.
+            self.assertEqual([t["estado"] for t in cola["trabajos"]], ["sustituido"])
             saldo = {c["orden_produccion"]["numero"]: c["kg_habilitable"] for c in cola["candidatos"]}
             self.assertEqual(saldo["OT-00001"], "90.00")
             historico = self.cola(version=0).data
@@ -313,6 +314,36 @@ class ColaTrabajoTests(ColaBase):
             self.assertEqual(nueva.status_code, 400)
         causas = set(HabilitacionJornada.objects.values_list("version", "causa_liberacion"))
         self.assertEqual(causas, {(0, "reprogramacion"), (1, "cierre")})
+
+    def reprogramar(self, *lineas):
+        r = self.api.post(f"{URL}{self.plan_id}/reprogramar/", {"motivo": "Pedido nuevo", "lineas": list(lineas)}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def test_reprogramar_conserva_lo_que_sigue_en_su_maquina(self):
+        with reloj(momento(LUNES, 10)):
+            self.habilitar(LUNES, (self.o1, 40))
+        with reloj(momento(MARTES, 8)):
+            self.habilitar(MIERCOLES, (self.o1, 20), (self.o2, 60))
+        self.resultado(self.o1, self.ext1, 10, MARTES, 9)
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 10
+        with reloj(momento(MARTES, 10)):
+            antes = self.cola().data["resumen"]
+            # o1 baja a 50 kg: con 10 hechos solo quedan 40 de los 50 que tenía puestos.
+            self.reprogramar(self.linea(self.o1, kg="50"), self.linea(self.o2, self.ext2, kg="60"))
+        abiertas = HabilitacionJornada.objects.filter(liberado_en__isnull=True).order_by("id")
+        self.assertEqual([(h.version, h.jornada, h.orden_produccion_id, str(h.kg_habilitados)) for h in abiertas], [
+            (1, MARTES, self.o1.id, "30.00"),
+            (1, MIERCOLES, self.o1.id, "10.00"),
+            (1, MIERCOLES, self.o2.id, "60.00"),
+        ])
+        self.resultado(self.o1, self.ext1, 5, MARTES, 12)
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 15
+        with reloj(momento(MARTES, 13)):
+            cola = self.cola().data
+            self.assertEqual((antes["kg_saldo"], cola["resumen"]["kg_saldo"]), ("30.00", "25.00"))
+            self.assertEqual(cola["resumen"]["kg_hechos_dia"], "15.00")
+            self.assertEqual({c["orden_produccion"]["numero"]: c["kg_habilitable"] for c in cola["candidatos"]},
+                             {"OT-00001": "0.00", "OT-00002": "0.00"})
 
     def test_area_terminada_con_menos_kg_no_deja_saldo(self):
         with reloj(momento(MARTES, 10)):

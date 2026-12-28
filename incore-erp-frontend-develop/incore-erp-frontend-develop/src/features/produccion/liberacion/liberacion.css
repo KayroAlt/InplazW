@@ -1,5 +1,9 @@
 /* Aceptar y homologar. Usa las variables y clases de ../pedidos-ids, ../programacion y ../ejecucion. */
 
+.lib-tabla .pid-link {
+  white-space: nowrap;
+}
+
 .lib-rechazo {
   margin-top: 8px;
 }

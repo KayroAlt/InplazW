@@ -32,6 +32,7 @@ from apps.produccion.models import InsumoFlexografia, OrdenProduccion, Produccio
 from apps.produccion.permisos import puede_ejecutar
 from apps.produccion.services import registro_service as registro
 from apps.produccion.services import wip_service as wip
+from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.programacion_service import normalizar
 
 CERO = Decimal("0")
@@ -224,7 +225,7 @@ def _cantidades(pedido: PedidoTintas, cantidades: dict[int, Decimal], campo: str
     for linea in lineas:
         tope, cantidad = getattr(linea, campo), cantidades[linea.id]
         if cantidad > tope:
-            raise TintasError(f"{linea.articulo.nombre}: el máximo es {tope} {linea.articulo.unidad_medida}.")
+            raise TintasError(f"{linea.articulo.nombre}: el máximo es {cantidad_texto(tope)} {linea.articulo.unidad_medida}.")
         menor = menor or cantidad < tope
     if menor and not motivo:
         raise TintasError("Indica el motivo de la diferencia.")
@@ -243,7 +244,7 @@ def entregar(usuario, pedido_id: int, cantidades: dict[int, Decimal], motivo: st
         cantidad = cantidades[linea.id]
         inventario = _inventario(linea.articulo)
         if cantidad > inventario.cantidad:
-            raise TintasError(f"Saldo insuficiente de {linea.articulo.nombre}: hay {inventario.cantidad} {inventario.unidad_medida}.")
+            raise TintasError(f"Saldo insuficiente de {linea.articulo.nombre}: hay {cantidad_texto(inventario.cantidad)} {inventario.unidad_medida}.")
         _mover(inventario, -cantidad, usuario, f"{pedido.numero}: entrega a Flexografía", pedido.produccion_operacion)
         linea.entregada, linea.inventario = cantidad, inventario
         linea.save(update_fields=["entregada", "inventario"])
@@ -349,7 +350,7 @@ def devolver(usuario, operacion_id: int, articulo, cantidad: Decimal, motivo: st
     operacion = _bloquear_etapa(operacion_id)
     disponible = next((f["por_devolver"] for f in en_area(operacion) if f["articulo"] == articulo), CERO)
     if cantidad > disponible:
-        raise TintasError(f"Flexografía tiene {disponible} {articulo.unidad_medida} de {articulo.nombre} recibidos para este trabajo.")
+        raise TintasError(f"Flexografía tiene {cantidad_texto(disponible)} {articulo.unidad_medida} de {articulo.nombre} recibidos para este trabajo.")
     return DevolucionTintas.objects.create(
         numero=f"DT-{_siguiente('devolucion_tintas'):05d}", produccion_operacion=operacion, cantidad=cantidad, motivo=motivo,
         emitida_por=usuario, **{campo_de(articulo): articulo},
@@ -362,7 +363,7 @@ def _cerrar_devolucion(usuario, devolucion_id: int, estado: str, nota: str, cant
         raise TintasError(f"La devolución {d.numero} ya está {d.get_estado_display().lower()}.")
     if cantidad is not None:
         if cantidad > d.cantidad:
-            raise TintasError(f"No se puede recibir más de lo devuelto ({d.cantidad}).")
+            raise TintasError(f"No se puede recibir más de lo devuelto ({cantidad_texto(d.cantidad)}).")
         if cantidad < d.cantidad and not nota:
             raise TintasError("Indica el motivo de la diferencia.")
     d.estado, d.recibida, d.nota_cierre = estado, cantidad, nota

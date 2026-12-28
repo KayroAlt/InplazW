@@ -36,7 +36,7 @@ class EntregasTests(WipBase):
         self.assertEqual([(x["origen"], x["destino"], x["kg"]) for x in self.lista()["listos"]],
                          [("Extrusión", "Confección", "80.00")])
         r = self.entregar(80)
-        self.assertEqual((r.status_code, r.data["mensaje"]), (201, "WIP-00001: 80.00 kg en tránsito a Confección."))
+        self.assertEqual((r.status_code, r.data["mensaje"]), (201, "WIP-00001: 80,00 kg en tránsito a Confección."))
         # En tránsito todavía no se puede procesar.
         self.assertEqual(self.accion(self.confeccion, "iniciar").status_code, 400)
         self.assertEqual([o["paso"] for o in self.ver()["operaciones"]], ["producir", "recibir"])
@@ -86,7 +86,7 @@ class EntregasTests(WipBase):
         # La merma normal es mezcla que no llegó a ser producto: no resta.
         self.accion(self.extrusion, "registrar-merma", {"cantidad": "3", "clasificacion": "merma_normal"})
         r = self.entregar(76)
-        self.assertEqual((r.status_code, r.data["mensaje"]), (400, "Solo hay 75.00 kg listos para entregar."))
+        self.assertEqual((r.status_code, r.data["mensaje"]), (400, "Solo hay 75,00 kg listos para entregar."))
         self.assertEqual(self.entregar(75).status_code, 201)
         self.assertEqual(self.entregar("0.01").status_code, 400)
 
@@ -231,4 +231,4 @@ class SaldosDeAperturaTests(WipBase):
         self.migrar()
         self.assertFalse(EntregaProduccion.objects.exists())
         self.assertEqual(self.ver()["paso"], "entregar")
-        self.assertEqual(self.entregar(200, calidad_por="").data["mensaje"], "WIP-00001: 200.00 kg en tránsito a Confección.")
+        self.assertEqual(self.entregar(200, calidad_por="").data["mensaje"], "WIP-00001: 200,00 kg en tránsito a Confección.")

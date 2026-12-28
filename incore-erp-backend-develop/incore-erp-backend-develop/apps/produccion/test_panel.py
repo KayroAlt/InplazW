@@ -52,6 +52,19 @@ class PanelColaTests(ColaBase):
         self.assertEqual([(x["orden_produccion"]["numero"], x["habilitado"]) for x in datos["siguientes"]],
                          [("OT-00002", False)])
 
+    def test_reprogramar_no_pierde_lo_hecho_de_un_trabajo_en_marcha(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 40))
+        self.resultado(self.o1, self.ext1, 15, MARTES, 11)
+        self.procesado[(self.o1.id, "Extrusión", LUNES)] = 15
+        with reloj(momento(MARTES, 12)):
+            r = self.api.post(f"{URL}{self.plan_id}/reprogramar/", {
+                "motivo": "Pedido nuevo", "lineas": [self.linea(self.o1, kg="100"), self.linea(self.o2, self.ext2, kg="60")],
+            }, format="json")
+            self.assertEqual(r.status_code, 200, r.data)
+        trabajo = maquinas(self.panel(hora=13))["EXT-01"]["trabajo"]
+        self.assertEqual((trabajo["kg_meta"], trabajo["kg_hechos"], trabajo["kg_faltan"]), ("40.00", "15.00", "25.00"))
+
     def test_arrastre_se_suma_y_la_jornada_futura_espera(self):
         with reloj(momento(MARTES, 10)):
             self.habilitar(MARTES, (self.o1, 30))

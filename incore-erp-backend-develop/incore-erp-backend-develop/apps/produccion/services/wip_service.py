@@ -28,6 +28,7 @@ from apps.produccion.models import (
     SecuenciaOrdenProduccion,
 )
 from apps.produccion.services import programacion_service as prog
+from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.recursos.models import AreaProduccion
 
@@ -426,7 +427,7 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
     if disponible is None and not hacia.es_nepa:
         raise WipError("Hay registros en unidades sin peso: no se conocen los kg disponibles.")
     if disponible is not None and kg + (kg_merma or CERO) > disponible:
-        raise WipError(f"Solo hay {prog._q(disponible)} kg listos para entregar.")
+        raise WipError(f"Solo hay {cantidad_texto(disponible)} kg listos para entregar.")
 
     if kg_merma:
         _crear_merma(usuario, operacion, desde, sin_procesar, kg_merma, motivo or f"Merma al pasar por {desde.nombre}")
@@ -446,7 +447,7 @@ def registrar_merma_de_paso(usuario, operacion_id: int, area_origen: int, sin_pr
     area = _area(area_origen)
     disponible = _disponible(operacion, area, sin_procesar)
     if kg > disponible:
-        raise WipError(f"Solo hay {prog._q(disponible)} kg de paso en {area.nombre}.")
+        raise WipError(f"Solo hay {cantidad_texto(disponible)} kg de paso en {area.nombre}.")
     return _crear_merma(usuario, operacion, area, sin_procesar, kg, motivo)
 
 
@@ -479,7 +480,7 @@ def _cerrar(entrega, usuario, estado, motivo, kg_recibidos=None) -> EntregaProdu
 def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "") -> EntregaProduccion:
     entrega = _entrega_en_transito(entrega_id)
     if kg > entrega.kg:
-        raise WipError(f"Se entregaron {prog._q(entrega.kg)} kg: no se puede recibir más. Si llegó de más, devuelva la entrega.")
+        raise WipError(f"Se entregaron {cantidad_texto(entrega.kg)} kg: no se puede recibir más. Si llegó de más, devuelva la entrega.")
     falta = kg < entrega.kg
     if falta and not motivo:
         raise WipError("Indique por qué llegaron menos kg.")

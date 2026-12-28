@@ -40,7 +40,7 @@ class ExtrusionTests(RegistroBase):
     def test_calcula_el_neto_y_mueve_el_avance(self):
         r = self.pieza(self.extrusion, "51.7", peso_cono="1.1", peso_forro="0.6", scrap_kg="2.5", scrap_motivo="Arranque",
                        etiquetado=True)
-        self.assertEqual(r["mensaje"], "OT-1-1-001: 50.00 kg netos registrados.")
+        self.assertEqual(r["mensaje"], "OT-1-1-001: 50,00 kg netos registrados.")
         self.assertEqual((ResultadoProduccion.objects.get().cantidad, BobinaProduccion.objects.get().peso), (50, 50))
         hoja = self.hoja(self.extrusion)
         self.assertEqual((hoja["totales"]["kg_neto"], hoja["totales"]["kg_scrap"], hoja["totales"]["kg_diferencia"]),
@@ -94,7 +94,7 @@ class ExtrusionTests(RegistroBase):
         self.pasar(self.extrusion, 40)
         r = self.enviar(self.extrusion, f"piezas/{a}/anular", {"motivo": "x"})
         self.assertEqual(r.status_code, 400)
-        self.assertIn("Solo quedan 10.00 kg", r.data["mensaje"])
+        self.assertIn("Solo quedan 10,00 kg", r.data["mensaje"])
         self.assertEqual(RegistroPieza.objects.filter(anulada_en__isnull=True).count(), 2)
 
     def test_la_parada_bloquea_registrar_y_finalizar(self):

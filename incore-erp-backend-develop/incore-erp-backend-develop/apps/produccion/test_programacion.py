@@ -216,7 +216,7 @@ class CrearYValidarTests(ProgramacionBase):
         self.assertEqual(self.crear([self.linea(self.o1, kg="100")]).status_code, 201)
         r = self.crear([self.linea(self.o1, kg="60")], fecha=LUNES + timedelta(days=7))
         self.assertEqual(r.status_code, 400)
-        self.assertIn("(50.00 kg)", r.data["detail"])
+        self.assertIn("(50,00 kg)", r.data["detail"])
         self.assertEqual(self.crear([self.linea(self.o1, kg="50")], fecha=LUNES + timedelta(days=7)).status_code, 201)
 
     def test_edita_y_elimina_solo_borradores(self):

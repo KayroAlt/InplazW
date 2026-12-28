@@ -352,7 +352,7 @@ class KardexMezclaViewSet(MezcladoBase):
     def salida(self, request):
         datos = self.entrada(SalidaSerializer)
         m = svc.registrar_salida(request.user, datos["orden_produccion"], datos["kg"], datos["observaciones"])
-        return Response({"mensaje": f"{m.referencia}: {svc.texto_kg(m.kg)} kg entregados al ID {m.orden_produccion.numero}."},
+        return Response({"mensaje": f"{m.referencia}: {svc.texto_mensaje(m.kg)} kg entregados al ID {m.orden_produccion.numero}."},
                         status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"])

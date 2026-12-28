@@ -127,7 +127,7 @@ class RegistroRefiladoTests(RefiladoBase):
         self.assertEqual(hoja["instrucciones"], [{"label": "Ancho de la bobina", "valor": "100 cm"}, {"label": "Cortar a", "valor": "30 cm"}])
         self.assertEqual(hoja["bobinas_disponibles"], [{"bobina": "1", "peso": "100.00", "usada": False}])
         r = self.corte(self.refilado, "1", 100, {"peso_bruto": "31.5", "peso_cono": "1.5"}, 30, {"peso_bruto": "29", "conforme": False, "defecto": "Borde"})
-        self.assertEqual(r["mensaje"], "Bobina 1 cortada en 3. Scrap: 11.00 kg.")
+        self.assertEqual(r["mensaje"], "Bobina 1 cortada en 3. Scrap: 11,00 kg.")
         hoja = self.hoja(self.refilado)
         t = hoja["totales"]
         self.assertEqual((t["kg_entrada"], t["kg_neto"], t["kg_scrap"], t["kg_no_conforme"], t["kg_diferencia"], t["piezas"]),
@@ -140,7 +140,7 @@ class RegistroRefiladoTests(RefiladoBase):
     def test_rechaza_pesos_imposibles_sin_dejar_restos(self):
         self.abrir_refilado()
         lotes = LoteProduccion.objects.count()
-        self.assertIn("5.00 kg más", self.corte(self.refilado, "1", 100, 60, 45, codigo=400)["mensaje"])
+        self.assertIn("5,00 kg más", self.corte(self.refilado, "1", 100, 60, 45, codigo=400)["mensaje"])
         self.corte(self.refilado, "1", 100, {"peso_bruto": "1", "peso_cono": "2"}, codigo=400)
         self.corte(self.refilado, "1", 100, codigo=400)
         self.corte(self.refilado, "1", 100, {"peso_bruto": "20", "conforme": False}, codigo=400)
@@ -158,7 +158,7 @@ class RegistroRefiladoTests(RefiladoBase):
         self.assertIn("corte completo", r.data["mensaje"])
         self.pasar(self.refilado, 50)
         r = self.enviar(self.refilado, f"cortes/{a}/anular", {"motivo": "x"})
-        self.assertEqual((r.status_code, "Solo quedan 44.00 kg" in r.data["mensaje"]), (400, True))
+        self.assertEqual((r.status_code, "Solo quedan 44,00 kg" in r.data["mensaje"]), (400, True))
         b = CorteRefilado.objects.get(bobina="1", peso=40)
         self.assertEqual(self.enviar(self.refilado, f"cortes/{b.id}/anular", {"motivo": "Mal pesada"}).status_code, 200)
         hoja = self.hoja(self.refilado)

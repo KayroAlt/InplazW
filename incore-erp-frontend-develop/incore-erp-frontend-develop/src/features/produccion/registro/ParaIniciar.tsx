@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Check, CircleAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { faltaMaquina, opcionMaquina } from "../ejecucion/ejecucion.model";
 import { fmt, num } from "../programacion/programacion.model";
 import { Campo } from "./Formularios";
 import type { Hoja } from "./registro.types";
@@ -35,6 +36,7 @@ function requisitos(h: Hoja): Requisito[] {
   } else if (num(o.wip.recibido) > 0) {
     lista.push({ titulo: "Material recibido", falta: null, detalle: `${fmt(o.wip.recibido, 2)} kg` });
   }
+  if (o.ocupada_por) lista.push({ titulo: "Máquina libre", falta: faltaMaquina(o) });
   return lista;
 }
 
@@ -65,7 +67,7 @@ export function ParaIniciar({ hoja: h, ocupado, onIniciar, onMaquina }: {
       {h.ruta_aprobada && h.puede_gestionar && o.alternativas.length > 1 && (cambia ? (
         <Campo label="Máquina en la que se trabajará">
           <select className="pid-select" value={o.equipo.id} disabled={ocupado} onChange={e => onMaquina(Number(e.target.value))}>
-            {o.alternativas.map(a => <option key={a.id} value={a.id}>{a.codigo}{a.recomendada ? " (recomendada)" : ""}</option>)}
+            {o.alternativas.map(a => <option key={a.id} value={a.id}>{opcionMaquina(a)}</option>)}
           </select>
         </Campo>
       ) : (

@@ -26,6 +26,7 @@ from apps.produccion.models import (
 )
 from apps.inventario.services import mezclado_service as mezclado
 from apps.produccion.services import wip_service as wip
+from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.recursos.models import Equipo
 from apps.calidad.models import ControlCalidad
@@ -56,7 +57,7 @@ def _exceso_de_mezcla(operacion, kg):
     if disponible is None or kg <= disponible:
         return None
     return (
-        f"Solo quedan {max(disponible, Decimal('0')).quantize(Decimal('0.01'), rounding=ROUND_DOWN)} kg de mezcla recibida "
+        f"Solo quedan {cantidad_texto(max(disponible, Decimal('0')), redondeo=ROUND_DOWN)} kg de mezcla recibida "
         "sin usar. Recibe otra entrega de mezcla para registrar más."
     )
 
@@ -190,12 +191,13 @@ def iniciar_operacion(
             estado=ProduccionOperacion.Estado.EN_PROCESO,
         )
         .exclude(id=operacion.id)
-        .exists()
+        .values_list("orden_ruta__orden_produccion__numero", flat=True)
+        .first()
     )
     if equipo_ocupado:
         return{
             "exito": False,
-            "mensaje": f"El equipo '{equipo.nombre}' esta siendo utilizado por otra operación",
+            "mensaje": f"{equipo.codigo} está haciendo {equipo_ocupado}. Espera a que termine o usa otra máquina.",
             "operacion": operacion.id,
             "equipo": equipo.nombre,
         }

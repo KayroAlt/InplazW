@@ -20,6 +20,7 @@ from apps.produccion.serializers import (
     RegistrarPiezaInputSerializer,
 )
 from apps.produccion.services import registro_service as svc
+from apps.produccion.services.formato import cantidad_texto
 
 
 def _validar(serializer, request) -> dict:
@@ -56,7 +57,7 @@ class RegistroViewSet(viewsets.ViewSet):
         datos = _validar(RegistrarPiezaInputSerializer, request)
         return self._ejecutar(
             lambda: svc.registrar_pieza(int(pk), request.user, datos),
-            lambda p: f"{p.codigo}: {p.peso_neto} kg netos registrados.",
+            lambda p: f"{p.codigo}: {cantidad_texto(p.peso_neto)} kg netos registrados.",
             status.HTTP_201_CREATED,
         )
 
@@ -90,7 +91,7 @@ class RegistroViewSet(viewsets.ViewSet):
         datos = _validar(CorteRefiladoInputSerializer, request)
         return self._ejecutar(
             lambda: svc.registrar_corte(int(pk), request.user, datos),
-            lambda c: f"Bobina {c.bobina} cortada en {len(datos['salidas'])}. Scrap: {c.scrap.cantidad if c.scrap else 0} kg.",
+            lambda c: f"Bobina {c.bobina} cortada en {len(datos['salidas'])}. Scrap: {cantidad_texto(c.scrap.cantidad if c.scrap else 0)} kg.",
             status.HTTP_201_CREATED,
         )
 

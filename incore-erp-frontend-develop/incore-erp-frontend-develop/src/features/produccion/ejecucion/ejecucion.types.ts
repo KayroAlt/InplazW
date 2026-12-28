@@ -16,6 +16,8 @@ export interface Operacion {
   equipo: Maquina;
   /** Máquina del cronograma publicado, solo si es distinta de la asignada. */
   maquina_programada: Maquina | null;
+  /** ID que se está haciendo en su máquina; solo mientras la etapa está pendiente. */
+  ocupada_por: string | null;
   /** Tiene una parada abierta en Registro por área. */
   detenida: boolean;
   iniciada_en: string | null;
@@ -108,7 +110,7 @@ export interface OperacionDetalle extends Operacion {
     observaciones: string;
   }>;
   /** Máquinas viables; solo mientras la etapa está pendiente. */
-  alternativas: Array<Maquina & { recomendada: boolean }>;
+  alternativas: Array<Maquina & { recomendada: boolean; ocupada_por: string | null }>;
 }
 
 export interface IdEjecucionDetalle extends Omit<IdEjecucion, "operaciones">, Permisos {

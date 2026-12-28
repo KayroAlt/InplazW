@@ -54,13 +54,13 @@ class EntregaAAlmacenesTests(NepaBase):
         # La pantalla de entregas entre áreas no la repite.
         self.assertEqual(self.lista()["listos"], [])
         r = self.entregar(100, self.confeccion)
-        self.assertEqual((r.status_code, r.data["mensaje"]), (201, "NEPA-00001: 100.00 kg en tránsito a Almacenes."))
+        self.assertEqual((r.status_code, r.data["mensaje"]), (201, "NEPA-00001: 100,00 kg en tránsito a Almacenes."))
         self.assertEqual(self.lista()["en_transito"], [])
         self.assertEqual([e["numero"] for e in self.pantalla()["en_transito"]], ["NEPA-00001"])
         # Lo emitido no cuenta hasta que Almacenes lo acepta: (100 + 50 + 0) / 3.
         self.assertEqual(self.fases()[0]["avance"], 50.0)
         r = self.recibir(r.data["entrega"], 100)
-        self.assertEqual(r.data["mensaje"], "NEPA-00001: 100.00 kg recibidos en Almacenes.")
+        self.assertEqual(r.data["mensaje"], "NEPA-00001: 100,00 kg recibidos en Almacenes.")
         id_data, producto = self.fases()
         self.assertEqual([f["avance"] for f in id_data["fases"]], [100.0, 50.0, 50.0])
         self.assertEqual((id_data["kg_terminado"], id_data["kg_pendiente"], producto["kg_terminado"]), ("100.00", "100.000", "100.00"))
@@ -111,7 +111,7 @@ class EntregaAAlmacenesTests(NepaBase):
         entrega = self.nepa(200)
         self.assertEqual(self.wip(f"{entrega}/devolver", {"motivo": ""}).status_code, 400)
         r = self.wip(f"{entrega}/devolver", {"motivo": "Bolsas mal selladas"})
-        self.assertEqual(r.data["mensaje"], "NEPA-00001: los 200.00 kg vuelven a Confección.")
+        self.assertEqual(r.data["mensaje"], "NEPA-00001: los 200,00 kg vuelven a Confección.")
         self.assertEqual(self.recibir(entrega, 200).status_code, 400)
         self.assertEqual((self.pantalla()["listos"][0]["kg"], self.ver()["paso"]), ("200.00", "entregar"))
         self.assertEqual(self.fases()[0]["fases"][-1]["avance"], 0.0)
@@ -133,7 +133,7 @@ class EntregaAAlmacenesTests(NepaBase):
         self.assertEqual(self.wip(aclarar, {"resultado": "retornada", "nota": " "}).status_code, 400)
         self.assertEqual(self.wip(aclarar, {"resultado": "baja", "nota": "x"}, self.cliente(self.otro)).status_code, 403)
         r = self.wip(aclarar, {"resultado": "retornada", "nota": "Estaba en Confección"})
-        self.assertEqual(r.data["mensaje"], "NEPA-00001: 10.00 kg vuelven a Confección.")
+        self.assertEqual(r.data["mensaje"], "NEPA-00001: 10,00 kg vuelven a Confección.")
         self.assertEqual(self.wip(aclarar, {"resultado": "baja", "nota": "x"}).status_code, 400)
         self.assertEqual((self.pantalla()["diferencias"], self.pantalla()["listos"][0]["kg"]), ([], "10.00"))
         self.assertEqual(self.kardex()[1]["lineas"][-1]["tipo"], "Diferencia devuelta")
@@ -146,7 +146,7 @@ class EntregaAAlmacenesTests(NepaBase):
         entrega = self.nepa(200)
         self.recibir(entrega, 199, "Balanza")
         self.assertEqual(self.wip(f"{entrega}/aclarar", {"resultado": "baja", "nota": "Error de balanza"}).data["mensaje"],
-                         "NEPA-00001: 1.00 kg dados de baja.")
+                         "NEPA-00001: 1,00 kg dados de baja.")
         pedido = self.pedido_data()
         self.assertEqual((pedido["kg_terminado"], pedido["indicadores"]["finalizado"], self.pantalla()["listos"]), ("199.00", True, []))
 

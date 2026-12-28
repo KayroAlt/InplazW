@@ -74,7 +74,7 @@ export default function LiberacionPage() {
       <div className="eje-cols">
         <section className="pid-card prg-card lista-fija" aria-label="Órdenes de trabajo">
           <div ref={lista} className="pid-scroll lista-filas">
-            <table className="pid-table prg-table eje-lista">
+            <table className="pid-table prg-table eje-lista lib-tabla">
               <thead>
                 <tr>
                   <th className="left">OT / pedido</th>

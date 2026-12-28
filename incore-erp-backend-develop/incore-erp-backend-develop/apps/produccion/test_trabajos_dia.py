@@ -94,7 +94,7 @@ class TrabajosDiaTests(ColaBase):
         with reloj(momento(MARTES, 10)):
             self.habilitar(MARTES, (self.o1, 30))
             r = self.api.post(f"{URL}{self.plan_id}/reprogramar/", {
-                "motivo": "Cambio", "lineas": [self.linea(self.o1, kg="90"), self.linea(self.o2, self.ext2, kg="60")],
+                "motivo": "Cambio", "lineas": [self.linea(self.o1, self.ext2, kg="90"), self.linea(self.o2, self.ext2, kg="60")],
             }, format="json")
             self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(self.dia()["detalle"]["sin_reponer"], ["OT-00001"])
