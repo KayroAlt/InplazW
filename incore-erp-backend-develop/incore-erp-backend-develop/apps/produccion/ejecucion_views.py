@@ -4,10 +4,13 @@ API de la pantalla Ejecución: /api/v1/produccion/ejecucion/ (solo lectura).
 Las acciones usan los endpoints de `ordenes-produccion` y `producciones-operaciones`.
 """
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.produccion.services import ejecucion_consulta_service as svc
+from apps.produccion.services import reporte_service
 
 
 class EjecucionViewSet(viewsets.ViewSet):
@@ -26,4 +29,12 @@ class EjecucionViewSet(viewsets.ViewSet):
                 {"detail": "El ID no existe o no está en seguimiento productivo."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        return Response(data)
+
+    @action(detail=True, methods=["get"])
+    def reporte(self, request, pk=None):
+        """Reporte de producción: lo que hizo cada área, sus traspasos y dónde están los kg."""
+        data = reporte_service.reporte(int(pk), request.user)
+        if data is None:
+            raise NotFound("El ID no existe o no está en seguimiento productivo.")
         return Response(data)

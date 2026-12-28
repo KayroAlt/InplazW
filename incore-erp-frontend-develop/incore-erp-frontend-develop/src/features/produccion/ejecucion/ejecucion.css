@@ -208,6 +208,23 @@
   color: var(--pid-muted-2);
 }
 
+.eje-reporte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.eje-reporte > div {
+  flex: 1 1 260px;
+}
+
+.eje-reporte .pid-btn {
+  min-height: 44px;
+  font-size: 15px;
+}
+
 .eje-camino {
   display: flex;
   gap: 8px;
