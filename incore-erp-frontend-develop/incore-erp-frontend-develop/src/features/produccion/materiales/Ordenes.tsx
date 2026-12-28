@@ -24,7 +24,7 @@ function TablaNecesidades({ datos, mezclas, gestiona, enCarrito, onAnadir }: {
       <div className="prg-card-head"><h2>Lo que pide la cola de Extrusión</h2></div>
       <Aviso error={accion.error} />
       {datos.ids.length === 0 ? (
-        <p className="pid-empty">No hay trabajos habilitados en Extrusión hasta esta fecha. Habilítalos en la Cola de producción.</p>
+        <p className="pid-empty">No hay trabajos habilitados en Extrusión hasta esta fecha. Habilítalos en Trabajos del día.</p>
       ) : (
         <>
           <div className="pid-scroll">

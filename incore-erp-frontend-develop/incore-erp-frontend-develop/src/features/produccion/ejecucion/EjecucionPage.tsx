@@ -39,7 +39,7 @@ export default function EjecucionPage() {
         </div>
         <div className="pid-top-actions">
           <span className="pid-chip">{rol}</span>
-          <Link className="pid-btn" to="/produccion/cola">Cola de producción</Link>
+          <Link className="pid-btn" to="/produccion/cola">Trabajos del día</Link>
           <button type="button" className="pid-btn" disabled={q.isFetching} onClick={() => void q.refetch()}>
             <RefreshCw className={q.isFetching ? "pid-spin" : undefined} /> Actualizar
           </button>

@@ -111,7 +111,7 @@ export function HojaTrabajo({ etapa, area }: { etapa: number; area: AreaRegistro
         {o.detenida && <div className="pid-banner prg-banner-edit">Máquina detenida desde las {hora(h.paradas.find(p => !p.fin)?.inicio ?? null)}: {h.paradas.find(p => !p.fin)?.motivo}</div>}
         {o.estado === "completada" && <div className="pid-banner">Etapa terminada. <Link className="pid-link" to={`/produccion/ejecucion?id=${h.orden_produccion.id}`}>Calidad y entregas</Link></div>}
         {o.maquina_programada && o.estado !== "completada" && (
-          <div className="pid-banner prg-banner-edit">El cronograma lo tiene en {o.maquina_programada.codigo}. Puedes trabajarlo en {o.equipo.codigo}, y la cola de producción cuenta lo que hagas.</div>
+          <div className="pid-banner prg-banner-edit">El cronograma lo tiene en {o.maquina_programada.codigo}. Puedes trabajarlo en {o.equipo.codigo}, y lo que hagas también cuenta en Trabajos del día.</div>
         )}
         {o.estado === "pendiente" && h.ruta_aprobada && h.puede_gestionar && o.alternativas.length > 1 && (
           <Campo label="Máquina en la que se trabajará">

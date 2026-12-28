@@ -32,7 +32,7 @@ export default function MaterialesPage() {
         </div>
         <div className="pid-top-actions">
           <span className="pid-chip">{rolMateriales(data)}</span>
-          <Link className="pid-btn" to="/produccion/cola">Cola de producción</Link>
+          <Link className="pid-btn" to="/produccion/cola">Trabajos del día</Link>
         </div>
       </header>
       <nav className="mat-tabs" aria-label="Materiales y mezclas">

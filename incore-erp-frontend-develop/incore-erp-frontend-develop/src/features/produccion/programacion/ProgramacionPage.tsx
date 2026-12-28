@@ -280,7 +280,7 @@ export default function ProgramacionPage() {
 
   /* -------------------------------------------------------------- vistas */
 
-  if (areasQ.isLoading) return <LoadingState message="Cargando programación…" />;
+  if (areasQ.isLoading) return <LoadingState message="Cargando plan semanal…" />;
 
   const iso = semanaIso(semana);
   const integral = integralQ.data;
@@ -372,7 +372,7 @@ export default function ProgramacionPage() {
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
-          <h1 className="pid-title">Programación de producción</h1>
+          <h1 className="pid-title">Plan semanal</h1>
           <p className="pid-subtitle">Plan previsto, independiente de la ejecución real</p>
         </div>
         <div className="pid-top-actions">
