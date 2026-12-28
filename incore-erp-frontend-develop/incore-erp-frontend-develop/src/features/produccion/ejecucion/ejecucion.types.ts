@@ -133,4 +133,6 @@ export interface RegistroMerma {
 export interface Respuesta {
   exito: boolean;
   mensaje: string;
+  /** Registro creado o modificado, si la acción lo devuelve. */
+  id?: number;
 }
