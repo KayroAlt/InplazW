@@ -28,6 +28,8 @@ EXT, FLEX, CONF, REF = "extrusion", "flexografia", "confeccion", "refilado"
 AREA = {EXT: "Extrusión", FLEX: "Flexografía", CONF: "Confección", REF: "Refilado"}
 LA_PAZ = ZoneInfo("America/La_Paz")
 OPERADORES = ("Operador A", "Operador B", "Operador C", "Operador D")
+# Lo demás se anota como «otro».
+DESPERDICIO = {EXT: "color_malo", CONF: "recorte", REF: "recorte"}
 CENTESIMA = Decimal("0.01")
 KG_POR_BULTO = 40
 
@@ -167,7 +169,8 @@ class Planta:
         comun = {
             "operadores": OPERADORES[t.piezas % len(OPERADORES)], "observaciones": "", "hora_fin": None,
             "hora_inicio": (ahora - timedelta(minutes=minutos)).astimezone(LA_PAZ).time().replace(second=0, microsecond=0),
-            "scrap_kg": scrap, "scrap_motivo": "Arranque y ajuste" if scrap else "",
+            "scrap_kg": scrap, "scrap_tipo": DESPERDICIO.get(proceso, "merma_normal"),
+            "scrap_motivo": "Arranque y ajuste" if scrap and proceso == FLEX else "",
         }
         cono, forro = (Decimal(0), Decimal("0.30")) if proceso == CONF else (Decimal("1.20"), Decimal("0.15"))
         pesaje = {

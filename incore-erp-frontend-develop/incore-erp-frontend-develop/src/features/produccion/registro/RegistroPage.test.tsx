@@ -21,7 +21,7 @@ vi.mock("../tintas/TintasEtapa", () => ({ TintasEtapa: () => null }));
 vi.mock("../tintas/tintas.api", () => ({ useTintasEtapa: () => ({ data: { pedidos: [{ estado: "entregado" }] } }) }));
 
 import RegistroPage from "./RegistroPage";
-import { estadoDe, leerPeso, porMaquina, siguienteNumero, trabajosDe } from "./registro.model";
+import { estadoDe, leerPeso, porMaquina, siguienteNumero, textoDesperdicio, trabajosDe } from "./registro.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
@@ -39,7 +39,7 @@ const id = (operaciones: OperacionDetalle[], extra: Partial<IdEjecucion> = {}): 
 });
 const pieza = (extra: Partial<Pieza> = {}): Pieza => ({
   id: 9, codigo: "OT-00005-1-001", numero: 1, turno: "Diurno", operadores: "Ana", hora_inicio: null, hora_fin: "2026-01-05T13:00:00Z",
-  scrap_kg: null, scrap_motivo: "", observaciones: "", usuario: "ana", anulada: false, motivo_anulacion: "", peso_bruto: "51.700", peso_cono: "1.700",
+  scrap_kg: null, scrap_tipo: null, scrap_motivo: "", observaciones: "", usuario: "ana", anulada: false, motivo_anulacion: "", peso_bruto: "51.700", peso_cono: "1.700",
   peso_forro: "0.000", peso_neto: "50.00", unidades: null, etiquetado: true, conforme: true, defecto: "", bobina_entrada: "", peso_entrada: null, metros: null, ...extra,
 });
 const hoja = (o: OperacionDetalle, extra: Partial<Hoja> = {}): Hoja => ({
@@ -62,6 +62,13 @@ function abrir(h: Hoja) {
   );
 }
 
+describe("textoDesperdicio", () => {
+  it("dice el tipo, salvo «otro»", () => {
+    expect(textoDesperdicio(pieza({ scrap_kg: "2.50", scrap_tipo: "color_malo", scrap_motivo: "Arranque" }))).toBe("desperdicio 2,50 kg de color malo (Arranque)");
+    expect(textoDesperdicio(pieza({ scrap_kg: "2.50", scrap_tipo: "merma_normal" }))).toBe("desperdicio 2,50 kg");
+  });
+});
+
 describe("RegistroPage", () => {
   beforeEach(() => {
     [...Object.values(eje), ...Object.values(reg)].forEach(fn => fn.mockReset().mockResolvedValue({ exito: true, mensaje: "Hecho." }));
@@ -77,11 +84,16 @@ describe("RegistroPage", () => {
     await user.type(within(form).getByLabelText("Peso que marca la balanza"), "51,7");
     expect(within(form).getByLabelText("Peso neto")).toHaveTextContent("50,00 kg");
     await user.click(within(form).getByRole("button", { name: "+ Hubo desperdicio" }));
+    // En Extrusión viene marcado el color malo; se cambia con un toque.
+    expect(within(form).getByRole("button", { name: "Color malo" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(form).getByText(/Va a reciclaje/)).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Otro" }));
+    expect(within(form).queryByText(/Va a reciclaje/)).not.toBeInTheDocument();
     await user.type(within(form).getByLabelText("Desperdicio (kg)"), "2.5");
     await user.type(within(form).getByLabelText("¿Por qué?"), "Arranque");
     await user.click(within(form).getByRole("button", { name: "Guardar bobina 2" }));
     expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({
-      peso_bruto: "51.700", peso_cono: "1.700", peso_forro: "0.000", scrap_kg: "2.50", scrap_motivo: "Arranque", operadores: "Ana",
+      peso_bruto: "51.700", peso_cono: "1.700", peso_forro: "0.000", scrap_kg: "2.50", scrap_tipo: "merma_normal", scrap_motivo: "Arranque", operadores: "Ana",
       hora_inicio: "09:00", hora_fin: null, conforme: true,
     }));
     await waitFor(() => expect(screen.getByLabelText("Peso que marca la balanza")).toHaveValue(""));
@@ -168,8 +180,11 @@ describe("RegistroPage", () => {
     const bobina = screen.getByRole("form", { name: "Registrar bobina usada" });
     await user.type(within(bobina).getByLabelText("N.º de bobina"), "14");
     await user.type(within(bobina).getByLabelText("Bolsas que salieron"), "1.100");
+    await user.click(within(bobina).getByRole("button", { name: "+ Hubo desperdicio" }));
+    expect(within(bobina).getByRole("button", { name: "Recorte" })).toHaveAttribute("aria-pressed", "true");
+    await user.type(within(bobina).getByLabelText("Desperdicio (kg)"), "1");
     await user.click(within(bobina).getByRole("button", { name: "Guardar bobina 14" }));
-    expect(reg.bobina).toHaveBeenCalledWith(1, expect.objectContaining({ bobina: "14", peso: null, unidades: 1100 }));
+    expect(reg.bobina).toHaveBeenCalledWith(1, expect.objectContaining({ bobina: "14", peso: null, unidades: 1100, scrap_kg: "1.00", scrap_tipo: "recorte" }));
   });
 
   it("en Refilado corta una bobina en varias y calcula el desperdicio", async () => {
@@ -193,7 +208,7 @@ describe("RegistroPage", () => {
     await user.type(within(form).getByLabelText("¿Por qué?"), "Orillas");
     await user.click(within(form).getByRole("button", { name: "Guardar corte" }));
     const enviado = reg.corte.mock.calls[0][1];
-    expect(enviado).toMatchObject({ bobina: "4", peso: "50.000", scrap_motivo: "Orillas", salidas: [{ peso_bruto: "26.700", conforme: true }, { peso_bruto: "25.200" }] });
+    expect(enviado).toMatchObject({ bobina: "4", peso: "50.000", scrap_tipo: "recorte", scrap_motivo: "Orillas", salidas: [{ peso_bruto: "26.700", conforme: true }, { peso_bruto: "25.200" }] });
     expect(enviado).not.toHaveProperty("scrap_kg");
     expect(enviado.salidas[0]).not.toHaveProperty("abierta");
   });
@@ -252,7 +267,7 @@ describe("RegistroPage", () => {
     const form = screen.getByRole("form", { name: "Registrar merma" });
     await user.type(within(form).getByLabelText("Cantidad"), "3");
     await user.click(within(form).getByRole("button"));
-    expect(eje.registrarMerma).toHaveBeenCalledWith(1, expect.objectContaining({ cantidad: "3.00" }));
+    expect(eje.registrarMerma).toHaveBeenCalledWith(1, expect.objectContaining({ cantidad: "3.00", clasificacion: "color_malo" }));
   });
 
   it("dice qué falta para iniciar y lleva a resolverlo", async () => {

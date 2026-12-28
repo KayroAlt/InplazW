@@ -124,6 +124,7 @@ def _renglon_json(r) -> dict:
         "hora_inicio": r.hora_inicio,
         "hora_fin": r.hora_fin,
         "scrap_kg": _kg(r.scrap),
+        "scrap_tipo": r.scrap.clasificacion if r.scrap else None,
         "scrap_motivo": r.scrap.observaciones if r.scrap else "",
         "observaciones": r.observaciones,
         "usuario": wip.nombre_usuario(r.usuario),
@@ -346,7 +347,7 @@ def _comun(operacion, usuario, datos: dict) -> dict:
     scrap = None
     if datos["scrap_kg"]:
         scrap = MermaProduccion.objects.create(
-            produccion_operacion=operacion, clasificacion=MermaProduccion.Clasificacion.MERMA_NORMAL,
+            produccion_operacion=operacion, clasificacion=datos.get("scrap_tipo") or MermaProduccion.Clasificacion.MERMA_NORMAL,
             cantidad=datos["scrap_kg"], unidad_medida="kg", usuario=usuario, fecha_merma=fin,
             observaciones=datos["scrap_motivo"],
         )

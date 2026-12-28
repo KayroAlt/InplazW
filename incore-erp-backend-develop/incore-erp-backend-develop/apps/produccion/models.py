@@ -829,6 +829,9 @@ class MermaProduccion(models.Model):
     """
 
     class Clasificacion(models.TextChoices):
+        # Lo que se elige al anotar desperdicio. El color malo va a reciclaje, que solo se cuenta.
+        COLOR_MALO = "color_malo", "Color malo"
+        RECORTE = "recorte", "Recorte"
         MERMA_NORMAL = "merma_normal", "Merma normal"
         MERMA_EXTRAORDINARIA = "merma_extraordinaria", "Merma extraordinaria"
         PRODUCTO_NO_CONFORME = "producto_no_conforme", "Producto no conforme"
@@ -838,6 +841,9 @@ class MermaProduccion(models.Model):
         ERROR_PROCEDIMIENTO = ("error_procedimiento","Error de procedimiento",)
         CAUSA_EXTERNA_NO_DETERMINADA = ("causa_externa_no_determinada","Causa externa o no determinada",)
         
+    # «Otro» se guarda como merma normal, igual que todo lo anotado antes de que hubiera tipos.
+    TIPOS_DESPERDICIO = (Clasificacion.COLOR_MALO, Clasificacion.RECORTE, Clasificacion.MERMA_NORMAL)
+
     produccion_operacion = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="mermas",)
     clasificacion = models.CharField(max_length=40,choices=Clasificacion.choices,null=True, blank=True, help_text="Clasificación de la desviación registrada")
     cantidad = models.DecimalField(max_digits=12,decimal_places=2,help_text="Cantidad de material perdido (en kg o unidad según proceso)")

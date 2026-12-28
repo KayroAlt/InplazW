@@ -2,7 +2,7 @@
 import { fmt, num, parseIso } from "../../programacion/programacion.model";
 import { DESPERDICIO, fecha, hora } from "../../registro/registro.model";
 import { mismaArea } from "../../wip/wip.model";
-import type { AreaReporte, Parada, Renglon, ReporteId } from "./reporte.types";
+import type { AreaReporte, Parada, Renglon, ReporteId, TipoDesperdicio } from "./reporte.types";
 
 const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 
@@ -73,6 +73,12 @@ export function saldoArea(area: AreaReporte, sobrante: number): string {
 }
 
 export const sobranteDe = (r: ReporteId) => num(r.cuadre?.partes.find(p => p.clave === "sobrante")?.kg);
+
+const nombreTipo = (t: TipoDesperdicio) => (t.tipo === "color_malo" ? "Color malo, a reciclaje" : t.nombre);
+
+/** «Color malo, a reciclaje: 5,00 kg · Recorte: 4,00 kg». Vacío si no hubo. */
+export const textoTipos = (tipos: TipoDesperdicio[]) =>
+  tipos.map(t => `${nombreTipo(t)}: ${t.kg === null ? "sin peso" : `${kg(t.kg)} kg`}`).join(" · ");
 
 export const terminado = (r: ReporteId) => r.paso === "completada";
 

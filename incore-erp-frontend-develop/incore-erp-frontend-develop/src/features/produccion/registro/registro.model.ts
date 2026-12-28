@@ -1,7 +1,8 @@
 import type { IdEjecucion, Operacion } from "../ejecucion/ejecucion.types";
 import { coincide } from "../materiales/materiales.model";
+import { fmt } from "../programacion/programacion.model";
 import type { FaseKg } from "../programacion/programacion.types";
-import type { AreaRegistro, Pieza } from "./registro.types";
+import type { AreaRegistro, Pieza, TipoDesperdicio } from "./registro.types";
 
 export const AREAS: Array<{ clave: AreaRegistro; nombre: string }> = [
   { clave: "extrusion", nombre: "Extrusión" },
@@ -32,6 +33,16 @@ export function trabajosDe(ids: IdEjecucion[], area: AreaRegistro): Trabajo[] {
 
 /** Cómo se llama en planta el material perdido (sin confirmar: podría ser «scrap»). Se cambia solo aquí. */
 export const DESPERDICIO = "desperdicio";
+/** El color malo va a reciclaje, que por ahora solo se cuenta. */
+export const TIPOS_DESPERDICIO: Array<{ tipo: TipoDesperdicio; nombre: string }> = [
+  { tipo: "color_malo", nombre: "Color malo" },
+  { tipo: "recorte", nombre: "Recorte" },
+  { tipo: "merma_normal", nombre: "Otro" },
+];
+/** El que viene marcado en cada área; se puede cambiar. */
+export const TIPO_DE_AREA: Record<AreaRegistro, TipoDesperdicio> = {
+  extrusion: "color_malo", flexografia: "merma_normal", refilado: "recorte", confeccion: "recorte",
+};
 export const OTRO = "Otro motivo";
 /** Motivos que se ofrecen para tocar; siempre se puede escribir otro. */
 export const MOTIVOS_PARADA = ["Cambio de material", "Falla de la máquina", "Corte de luz", "Limpieza"];
@@ -74,6 +85,12 @@ export function porMaquina(trabajos: Trabajo[], busqueda = ""): { listas: Maquin
 /** Flexografía conserva el número con el que la bobina salió de Extrusión. */
 export const nombrePieza = (area: AreaRegistro, p: Pieza) =>
   area === "confeccion" ? `Paquete ${p.numero}` : `Bobina ${area === "flexografia" ? p.bobina_entrada || p.numero : p.numero}`;
+
+/** «desperdicio 2,50 kg de color malo (Arranque)»; el tipo «otro» no agrega nada. */
+export function textoDesperdicio(r: Pick<Pieza, "scrap_kg" | "scrap_tipo" | "scrap_motivo">): string {
+  const tipo = r.scrap_tipo !== "merma_normal" && TIPOS_DESPERDICIO.find(t => t.tipo === r.scrap_tipo)?.nombre.toLowerCase();
+  return `${DESPERDICIO} ${fmt(r.scrap_kg, 2)} kg${tipo ? ` de ${tipo}` : ""}${r.scrap_motivo ? ` (${r.scrap_motivo})` : ""}`;
+}
 
 /** Número que tendrá la próxima pieza: el de una anulada no se reutiliza. */
 export function siguienteNumero(piezas: Array<{ numero: number }>): number {

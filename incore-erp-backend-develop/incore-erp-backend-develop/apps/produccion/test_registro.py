@@ -66,6 +66,16 @@ class ExtrusionTests(RegistroBase):
         self.assertFalse(MermaProduccion.objects.exists())
         self.pieza(self.extrusion, 50, scrap_kg="2", scrap_motivo="Arranque")
 
+    def test_el_scrap_guarda_su_tipo(self):
+        self.pieza(self.extrusion, 50, scrap_kg="2", scrap_tipo="color_malo")
+        self.pieza(self.extrusion, 50, scrap_kg="1")  # Sin tipo: «otro», como lo anotado antes.
+        self.pieza(self.extrusion, 50)
+        self.assertEqual([p["scrap_tipo"] for p in self.hoja(self.extrusion)["piezas"]], [None, "merma_normal", "color_malo"])
+        # Solo los tres tipos que se ofrecen: lo no conforme se anota en la pieza.
+        for mal in ("producto_no_conforme", "x"):
+            self.pieza(self.extrusion, 50, 400, scrap_kg="2", scrap_tipo=mal)
+        self.assertEqual(self.hoja(self.extrusion)["totales"]["kg_scrap"], "3.00")
+
     def test_no_conforme_no_se_puede_entregar(self):
         self.pieza(self.extrusion, 30)
         self.pieza(self.extrusion, 20, conforme=False, defecto="Líneas")

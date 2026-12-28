@@ -16,6 +16,7 @@ from apps.produccion.models import (
     BobinaConfeccionada,
     CorteRefilado,
     EntregaProduccion,
+    MermaProduccion,
     ProduccionOperacion,
     RegistroPieza,
 )
@@ -27,6 +28,13 @@ from apps.produccion.services import wip_service as wip
 from apps.produccion.services.pedidos_ids_service import es_unidad_kg
 
 CERO = Decimal("0")
+TIPOS_DESPERDICIO = {
+    "color_malo": "Color malo",
+    "recorte": "Recorte",
+    "otro": "Otro",
+    "con_defecto": "Con defecto",
+    "fuera_de_ruta": "Merma fuera de la ruta",
+}
 Estado = EntregaProduccion.Estado
 
 
@@ -109,6 +117,31 @@ def _renglones(operacion, ratio) -> list[dict]:
     ]
 
 
+def _tipo_desperdicio(merma) -> str:
+    """Color malo, recorte o con defecto; las demás clasificaciones son «otro»."""
+    tipos = MermaProduccion.Clasificacion
+    if merma.clasificacion in (tipos.COLOR_MALO, tipos.RECORTE):
+        return merma.clasificacion
+    return "con_defecto" if merma.clasificacion == registro.NO_CONFORME else "otro"
+
+
+def _desperdicio(kilos) -> list[dict]:
+    """Kg de cada tipo de desperdicio, sin los que están en cero. `kilos`: (tipo, kg)."""
+    totales: dict[str, Decimal | None] = {}
+    for tipo, kg in kilos:
+        antes = totales.get(tipo, CERO)
+        # Un registro en unidades sin peso deja el total sin conocer.
+        totales[tipo] = None if kg is None or antes is None else antes + kg
+    return [
+        {"tipo": tipo, "nombre": nombre, "kg": prog._q(totales[tipo])}
+        for tipo, nombre in TIPOS_DESPERDICIO.items() if tipo in totales and totales[tipo] != CERO
+    ]
+
+
+def _kilos_por_tipo(operacion, ratio) -> list[tuple]:
+    return [(_tipo_desperdicio(m), wip.kg_de(m, ratio)) for m in operacion.mermas.all()]
+
+
 def _notas(operacion, etapa: dict) -> list[str]:
     """Lo que la gente escribió: observaciones, defectos y por qué se cerró con menos."""
     renglones = [*operacion.piezas.all(), *operacion.bobinas_confeccionadas.all(), *operacion.cortes.all()]
@@ -132,6 +165,7 @@ def _area(etapa: dict, operacion, saldo: wip.SaldoEtapa, ratio, recibido, indice
         "kg_producido": prog._q(saldo.producido),
         "kg_no_conforme": prog._q(saldo.no_conforme),
         "kg_desperdicio": prog._q(saldo.merma),
+        "desperdicio_tipos": _desperdicio(_kilos_por_tipo(operacion, ratio)),
         "kg_por_entregar": prog._q(saldo.por_entregar),
         "kg_por_procesar": prog._q(saldo.por_procesar),
         "produccion": _renglones(operacion, ratio),
@@ -245,5 +279,10 @@ def reporte(orden_id: int, usuario) -> dict | None:
         "generado_en": timezone.now(),
         **_avance(ctx, etapas),
         "cuadre": _cuadre(etapas, flujo),
+        # Los mismos kg que «Desperdicio» en el cuadre.
+        "desperdicio_tipos": _desperdicio([
+            *(fila for operacion, _ in etapas for fila in _kilos_por_tipo(operacion, ctx.ratio_kg)),
+            *(("fuera_de_ruta", e.kg) for o, _ in etapas for e in o.entregas_emitidas.all() if e.estado == Estado.BAJA),
+        ]),
         "areas": areas,
     }
