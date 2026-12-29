@@ -337,7 +337,7 @@ export function consolidadoMateriales(lineas: LineaTablero[]): FilaMaterial[] {
 
 /** Extrae el mensaje del backend ({detail}) o el primer error de campo de DRF. */
 export function mensajeError(error: unknown): string {
-  const e = error as { details?: unknown; message?: string } | null;
+  const e = error as { code?: string; details?: unknown; message?: string } | null;
   const details = e?.details as Record<string, unknown> | undefined;
   if (details && typeof details === "object") {
     if (typeof details.detail === "string") return details.detail;
@@ -360,5 +360,14 @@ export function mensajeError(error: unknown): string {
     const m = primero(details);
     if (m) return m;
   }
-  return e?.message || "No se pudo completar la operación.";
+  return FALLAS[e?.code ?? ""]?.(e?.message ?? "") ?? (e?.message && !EN_INGLES.test(e.message) ? e.message : "No se pudo completar la operación.");
 }
+
+/** Lo que dice el navegador cuando la respuesta no trae mensaje. */
+const EN_INGLES = /^(network error|request failed|timeout of|request aborted)/i;
+const FALLAS: Partial<Record<string, (mensaje: string) => string>> = {
+  NETWORK_ERROR: mensaje => !EN_INGLES.test(mensaje) ? mensaje
+    : /^timeout/i.test(mensaje) ? "El sistema tardó demasiado en responder. Antes de repetir, revisa si el cambio ya quedó guardado."
+      : "No hay conexión con el sistema. Revisa la red o que el servidor esté encendido, y vuelve a intentar.",
+  SERVER_ERROR: mensaje => EN_INGLES.test(mensaje) ? "El sistema tuvo una falla interna. Vuelve a intentar y, si sigue igual, avisa a quien lo administra." : mensaje,
+};

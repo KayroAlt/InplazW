@@ -52,7 +52,7 @@ export default function EjecucionPage() {
             ))}
           </div>
           <input className="pid-input" type="search" placeholder="Buscar ID, cliente, producto o máquina" aria-label="Buscar ID, pedido, cliente, producto o máquina" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
-          {visibles.length === 0 && <p className="pid-empty">{ids.length ? "No hay trabajos aquí." : "No hay IDs en seguimiento. Genéralos en Pedidos e IDs."}</p>}
+          {visibles.length === 0 && !(q.error && !ids.length) && <p className="pid-empty">{ids.length ? "No hay trabajos aquí." : "No hay IDs en seguimiento. Genéralos en Pedidos e IDs."}</p>}
           <div ref={lista} className="eje-filas lista-filas">
             {visibles.map(id => {
               const orden = id.orden_produccion;

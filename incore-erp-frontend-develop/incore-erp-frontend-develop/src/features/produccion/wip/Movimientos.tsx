@@ -41,7 +41,7 @@ export function Movimientos({ tipo, onVerId }: { tipo: "areas" | "nepa"; onVerId
         <table className="pid-table prg-table">
           <thead><tr><th className="left">Fecha</th><th className="left">Entrega</th><th className="left">ID</th><th className="left">De → a</th><th>Entregado kg</th><th>Recibido kg</th><th className="left">Personas</th><th className="left">Estado</th></tr></thead>
           <tbody>
-            {!d?.movimientos.length && <tr><td colSpan={8} className="pid-empty">No hay movimientos.</td></tr>}
+            {d && !d.movimientos.length && <tr><td colSpan={8} className="pid-empty">No hay movimientos.</td></tr>}
             {d?.movimientos.map(e => {
               const notas = [e.motivo_desvio, e.observaciones, e.motivo, e.diferencia_nota].filter(Boolean).join(" · ");
               return (

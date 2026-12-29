@@ -68,7 +68,7 @@ export default function RegistroPage() {
         ))}
       </nav>
       <div className="reg-cuerpo">
-        {trabajos.length === 0 && (
+        {trabajos.length === 0 && !(q.error && !ids.length) && (
           <p className="pid-empty reg-vacio">No hay trabajos en {area.nombre}.{area.clave === "flexografia" ? " Aquí solo aparecen los ID con impresión." : area.clave === "refilado" ? " Aquí solo aparecen los ID con «Cortar a medida» en el pedido." : ""}</p>
         )}
         {trabajos.length > 0 && <Maquinas key={area.clave} area={area.nombre} trabajos={trabajos} mia={mia} etapa={etapa} caja={lista} onElegir={elegir} />}

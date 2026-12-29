@@ -12,6 +12,7 @@ import {
   Trash2,
   AlertTriangle,
 } from "lucide-react";
+import { mensajeError } from "@/features/produccion/programacion/programacion.model";
 import { usePosicion } from "@/hooks/usePosicion";
 
 import {
@@ -191,7 +192,7 @@ export default function MaquinariaPage() {
         title: "No se pudo eliminar la maquinaria",
         description:
           error instanceof Error
-            ? error.message
+            ? mensajeError(error)
             : "Verifica si tiene registros relacionados e inténtalo nuevamente.",
         type: "error",
       });
@@ -339,7 +340,7 @@ export default function MaquinariaPage() {
             No se pudo cargar la maquinaria.
 
             {error instanceof Error && (
-              <span className="mt-1 block">{error.message}</span>
+              <span className="mt-1 block">{mensajeError(error)}</span>
             )}
 
             <button
