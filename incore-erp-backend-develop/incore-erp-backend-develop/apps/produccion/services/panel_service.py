@@ -124,7 +124,8 @@ def _entrega(ctx, hoy: date) -> dict | None:
     if not valor:
         return None
     momento = valor if isinstance(valor, datetime) else datetime.fromisoformat(str(valor))
-    dia = timezone.localtime(momento, prog.ZONA_OPERATIVA).date() if momento.tzinfo else momento.date()
+    # Es una fecha sin hora, guardada a medianoche UTC: pasarla a la hora de Bolivia la adelantaría un día.
+    dia = momento.date()
     return {"fecha": dia.isoformat(), "dias": (dia - hoy).days}
 
 
@@ -261,13 +262,15 @@ def panel(area: AreaProduccion, ahora: datetime | None = None) -> dict:
         for c in cola["candidatos"]
         if Decimal(c["kg_habilitable"]) > prog.TOLERANCIA and c["orden_produccion"]["id"] not in falta
     ]
-    metas = [f for filas in por_maquina.values() for f in filas]
+    # Los del encabezado son los de Trabajos del día, que usa este módulo: por eso se importa aquí.
+    from apps.produccion.services import trabajos_dia_service as trabajos_dia
+    kg_meta, kg_hechos = trabajos_dia.kg_del_dia(plan, hoy, hoy, indice) if plan else (CERO, CERO)
     return {
         "area": {"id": area.id, "nombre": area.nombre},
         "jornada": hoy.isoformat(),
         "cronograma": {"id": plan.id, "numero": plan.numero, "version": plan.version} if plan else None,
-        "kg_meta": prog._q(sum((f["meta"] for f in metas), CERO)),
-        "kg_hechos": prog._q(sum((f["hecho"] for f in metas), CERO)),
+        "kg_meta": prog._q(kg_meta),
+        "kg_hechos": prog._q(kg_hechos),
         "maquinas": [maquina_json(e) for e in equipos],
         "siguientes": siguientes,
     }

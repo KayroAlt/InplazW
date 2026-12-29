@@ -1,5 +1,6 @@
 """Pruebas del Panel aeropuerto: estado y trabajo de cada máquina, material y permisos."""
 from datetime import timedelta
+from types import SimpleNamespace
 
 from django.contrib.auth.models import Group
 from rest_framework.test import APIClient
@@ -7,6 +8,7 @@ from rest_framework.test import APIClient
 from apps.inventario.models import MovimientoMezcla
 from apps.inventario.test_mezclado import MARTES, URL as MEZCLADO, MezcladoBase
 from apps.produccion.models import HabilitacionJornada, PlanProduccion
+from apps.produccion.services import panel_service
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.test_cola_trabajo import ColaBase, LUNES, MIERCOLES
 from apps.produccion.test_ejecucion import API, EjecucionBase
@@ -30,6 +32,23 @@ def resumen(datos):
 
 
 class PanelColaTests(ColaBase):
+    def test_la_entrega_es_el_dia_escrito_en_el_pedido(self):
+        ctx = SimpleNamespace(pedido={"fecha_entrega": "2026-12-26T00:00:00+00:00"})
+        self.assertEqual(panel_service._entrega(ctx, MARTES), {"fecha": "2026-12-26", "dias": 4})
+
+    def test_el_encabezado_dice_los_mismos_kg_que_trabajos_del_dia(self):
+        with reloj(momento(MARTES, 10)):
+            self.habilitar(MARTES, (self.o1, 40), (self.o2, 20))
+        self.resultado(self.o1, self.ext1, 15, MARTES, 11)
+        self.resultado(self.o2, self.ext2, 12, MARTES, 11)
+        # El área termina el ID con menos kg: ya no se exigen, pero lo hecho cuenta.
+        self.cartera["results"][0]["productos"][0]["ids"][0]["estado"] = "completada"
+        datos = self.panel()
+        with reloj(momento(MARTES, 12)):
+            area = self.api.get(f"{URL}trabajos-dia/", {"area": self.ext.id}).data["areas"][0]
+        self.assertEqual((datos["kg_meta"], datos["kg_hechos"]), ("35.00", "27.00"))
+        self.assertEqual((area["kg_carga"], area["kg_hechos"]), ("35.00", "27.00"))
+
     def panel(self, dia=MARTES, hora=12, area=None):
         with reloj(momento(dia, hora)):
             r = self.api.get(PANEL, {"area": (area or self.ext).id})
