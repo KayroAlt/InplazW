@@ -39,7 +39,7 @@
 }
 
 .mat-reparto .mat-total {
-  background: var(--pid-badge-open-bg);
+  background: var(--cat-suave);
   font-weight: 700;
 }
 
@@ -109,8 +109,8 @@
 }
 
 .mat .mat-boton:not(.verde) {
-  border-color: var(--reg-verde);
-  color: var(--pid-badge-done);
+  border-color: var(--pid-blue);
+  color: var(--pid-blue);
 }
 
 .mat-enlaces {
@@ -288,7 +288,7 @@
 .mat-cargas .sigue {
   background: none;
   color: var(--pid-badge-open);
-  box-shadow: inset 0 0 0 2px var(--pid-blue);
+  box-shadow: inset 0 0 0 2px var(--pid-en-curso);
 }
 
 .mat-corto {
@@ -317,7 +317,7 @@
 }
 
 .mat-material.listo {
-  border-color: var(--reg-verde);
+  border-color: var(--pid-green);
   background: var(--pid-badge-done-bg);
 }
 

@@ -1,6 +1,7 @@
 /** Materiales y mezclas: lo que falta para Extrusión hoy, las materias primas, las recetas y las tintas. */
 import { Link, useSearchParams } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { usePosicion } from "@/hooks/usePosicion";
 import { TintasAlmacen } from "../tintas/TintasAlmacen";
 import { useTintasAlmacen } from "../tintas/tintas.api";
@@ -40,7 +41,7 @@ export default function MaterialesPage() {
   ];
 
   return (
-    <main className="pid prg reg dia mat pagina-larga mx-auto w-full max-w-[1600px]">
+    <main className={`${CATEGORIA.produccion} pid prg reg dia mat pagina-larga mx-auto w-full max-w-[1600px]`}>
       <header className="pid-top">
         <h1 className="pid-title">Materiales y mezclas</h1>
         <div className="pid-top-actions"><Link className="pid-btn" to="/produccion/cola">Trabajos del día</Link></div>

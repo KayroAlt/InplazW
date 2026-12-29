@@ -1,7 +1,7 @@
 /* Plan semanal. Usa las variables y los botones de ../pedidos-ids y los estados de programacion.css. */
 
 .pse {
-  --pse-sel: #1f3b82;
+  --pse-sel: var(--cat-fondo);
   --pse-llena: #fdeeee;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -9,7 +9,6 @@
 }
 
 .dark .pse {
-  --pse-sel: #3466aa;
   --pse-llena: rgba(248, 113, 113, 0.12);
 }
 
@@ -205,8 +204,9 @@
   background: var(--pid-row-hover);
 }
 
+/* Fondo neutro: con el color de la categoría se perdería el estado del plan. */
 .pse-cal tbody tr.sel td {
-  background: var(--prg-week-sel-bg);
+  background: var(--pid-th-bg);
 }
 
 .pse-cal tbody tr.sel td:first-child {
@@ -490,7 +490,7 @@
 /* Programa */
 
 .pse-tabla .maq > * {
-  background: var(--pid-row-open);
+  background: var(--pid-th-bg);
   font-weight: 700;
 }
 
@@ -763,7 +763,7 @@
   }
 
   .pse-tabla .maq {
-    background: var(--pid-row-open);
+    background: var(--pid-th-bg);
   }
 
   .pse-tabla .maq.llena {

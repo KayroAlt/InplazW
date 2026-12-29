@@ -6,6 +6,7 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { LoadingState } from "@/components/ui/States";
 import { useListaDetalle } from "@/hooks/usePosicion";
 import { useEjecucion } from "../ejecucion/ejecucion.hooks";
@@ -53,7 +54,7 @@ export default function RegistroPage() {
   };
 
   return (
-    <main className={`pid prg reg pagina-larga mx-auto w-full max-w-[1600px]${elegida ? " reg-elegida" : ""}`}>
+    <main className={`${CATEGORIA.produccion} pid prg reg pagina-larga mx-auto w-full max-w-[1600px]${elegida ? " reg-elegida" : ""}`}>
       <header className="pid-top">
         <h1 className="pid-title">Anotar producción</h1>
       </header>

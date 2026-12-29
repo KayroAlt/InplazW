@@ -1,6 +1,7 @@
 /** NEPA: nota de entrega de producto terminado a Almacenes, su recepción y su historial. */
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { usePosicion } from "@/hooks/usePosicion";
 import { Movimientos } from "./wip/Movimientos";
 import { Nepa } from "./wip/Nepa";
@@ -23,7 +24,7 @@ export default function NepaPage() {
   const vista = VISTAS.find(v => v.id === params.get("vista"))?.id ?? "entregas";
 
   return (
-    <main className="pid prg mat pagina-larga mx-auto w-full max-w-[1600px]">
+    <main className={`${CATEGORIA.produccion} pid prg mat pagina-larga mx-auto w-full max-w-[1600px]`}>
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Producto terminado</div>
