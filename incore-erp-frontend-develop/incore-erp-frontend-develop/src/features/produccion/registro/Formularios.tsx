@@ -6,6 +6,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { leerCantidad } from "../ejecucion/ejecucion.model";
 import { fmt } from "../programacion/programacion.model";
+import { SePasaria } from "./KilosDeMas";
 import { DESPERDICIO, editable, hora, leerPeso, mayuscula, siguienteNumero, TIPO_DE_AREA, TIPOS_DESPERDICIO } from "./registro.model";
 import type { AreaRegistro, BobinaDisponible, DatosBobina, DatosCorte, DatosPieza, DatosRenglon, Hoja, TipoDesperdicio } from "./registro.types";
 
@@ -179,7 +180,7 @@ function useRenglon(area: AreaRegistro, operadores: string, inicio: string | nul
       <button type="button" className="reg-enlace" aria-label="Cambiar operador, horas o nota" onClick={() => setAbierto(true)}>Cambiar</button>
     </p>
   );
-  return { leer, desperdicio, datos };
+  return { leer, desperdicio, datos, scrap: leerPeso(r.scrap) ?? 0 };
 }
 
 /** Bobinas que se muestran sin pedir «Ver todas». */
@@ -242,7 +243,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
 }) {
   const s = hoja.sugerido;
   const paquete = area === "confeccion";
-  const { leer, desperdicio, datos } = useRenglon(area, s.operadores, s.hora_inicio);
+  const { leer, desperdicio, datos, scrap } = useRenglon(area, s.operadores, s.hora_inicio);
   const [entrada, setEntrada] = useState({ bobina: "", peso: "" });
   const [metros, setMetros] = useState("");
   const [bruto, setBruto] = useState("");
@@ -256,6 +257,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
   const forro = paquete ? "" : tara.forro;
   // Flexografía conserva el número de la bobina que entró.
   const numero = area === "flexografia" ? entrada.bobina.trim() : String(siguienteNumero(hoja.piezas));
+  const neto = bruto.trim() ? netoDe(bruto, cono, forro) ?? 0 : 0;
   const nombre = `${paquete ? "paquete" : "bobina"} ${numero}`.trim();
 
   const enviar = (e: FormEvent) => {
@@ -296,6 +298,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
       <Calidad {...calidad} onCambio={(mal, defecto) => setCalidad({ mal, defecto })} />
       {!paquete && <Marca label="Ya tiene su etiqueta" valor={etiquetado} onChange={setEtiquetado} />}
       {!paquete && desperdicio}
+      <SePasaria hoja={hoja} sumar={neto > 0 ? neto + scrap : 0} />
       <Guardar texto={`Guardar ${nombre}`} ocupado={ocupado} error={error} />
       {datos}
     </form>
@@ -303,7 +306,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
 }
 
 export function FormBobina({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: boolean; onEnviar: (datos: DatosBobina) => void }) {
-  const { leer, desperdicio, datos } = useRenglon("confeccion", hoja.sugerido.operadores, hoja.sugerido.hora_inicio_bobina);
+  const { leer, desperdicio, datos, scrap } = useRenglon("confeccion", hoja.sugerido.operadores, hoja.sugerido.hora_inicio_bobina);
   const [entrada, setEntrada] = useState({ bobina: "", peso: "" });
   const [unidades, setUnidades] = useState("");
   const [error, setError] = useState("");
@@ -327,6 +330,7 @@ export function FormBobina({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: b
       <BobinaEntrada pregunta="¿Qué bobina fue?" disponibles={hoja.bobinas_disponibles} {...entrada} nota="Si es el saldo de una bobina ya anotada, deja el peso vacío." onCambio={(bobina, peso) => setEntrada({ bobina, peso })} />
       <Grande label="Bolsas que salieron" unidad="bolsas" valor={unidades} onChange={setUnidades} />
       {desperdicio}
+      <SePasaria hoja={hoja} sumar={scrap} />
       <Guardar texto={`Guardar bobina ${entrada.bobina}`.trim()} ocupado={ocupado} error={error} />
       {datos}
     </form>
@@ -404,6 +408,7 @@ export function FormCorte({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: bo
       ))}
       <button type="button" className="reg-boton" onClick={agregar}>+ Salió otra bobina</button>
       {desperdicio}
+      <SePasaria hoja={hoja} sumar={scrap !== null && scrap >= 0 ? peso! : 0} />
       <Guardar texto="Guardar corte" ocupado={ocupado} error={error} />
       {datos}
     </form>

@@ -1,9 +1,11 @@
 """Pruebas del WIP fuera de la ruta (cualquier área, con motivo) y del kardex por área."""
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
-from apps.produccion.models import EntregaProduccion
+from apps.produccion.models import EntregaProduccion, ResultadoProduccion
 from apps.produccion.services import programacion_service as prog
+from apps.produccion.services import wip_consulta_service as consulta
 from apps.produccion.services.pedidos_ids_service import obtener_cartera_pedidos_ids
 from apps.produccion.test_ejecucion import API
 from apps.produccion.test_wip import WipBase
@@ -100,6 +102,8 @@ class RefiladoNoPlanificadoTests(FueraDeRutaBase):
         self.assertIn("Solo hay 70,00", self.mover(71, self.confeccion, 400, sin_procesar=True, destino=self.refilado.id, motivo="x"))
         self.a_refilado(40, self.confeccion, sin_procesar=True)
         self.assertEqual((self.material(1)["por_procesar"], self.material(1)["recibido"]), ("30.00", "100.00"))
+        # Lo que está en Refilado no lo puede trabajar: lo anotado se compara contra 60.
+        self.assertEqual((self.material(0)["material"], self.material(1)["material"]), (None, "60.00"))
         self.assertEqual(self.lista()["de_paso"][0]["destino"], "Confección")
         entrega = self.desde_refilado(38, self.confeccion, sin_procesar=True)
         self.assertEqual([e["destino"] for e in self.lista()["en_transito"]], ["Confección"])
@@ -256,6 +260,31 @@ class KardexPorAreaTests(FueraDeRutaBase):
         self.area("Extrusión", 400, desde="2020-01-01")
         for area, codigo in (("999999", 404), ("x", 400), ("", 200)):
             self.assertEqual(self.op.get(f"{API}wip/kardex-area/?area={area}").status_code, codigo)
+
+    def test_el_dia_va_de_medianoche_a_medianoche_en_bolivia(self):
+        dia = date(2026, 1, 5)
+        self.extruir(self.extrusion, 10)
+        self.extruir(self.extrusion, 20)
+        self.extruir(self.extrusion, 40)
+        horas = [(5, time(0, 0)), (5, time(23, 59)), (6, time(0, 0))]
+        for resultado, (d, hora) in zip(ResultadoProduccion.objects.order_by("id"), horas):
+            momento = datetime.combine(date(2026, 1, d), hora, tzinfo=prog.ZONA_OPERATIVA)
+            ResultadoProduccion.objects.filter(pk=resultado.pk).update(created_at=momento)
+        self.assertEqual(self.totales(self.area("Extrusión", desde=dia, hasta=dia)), ("0.00", "30.00", "0.00", "30.00"))
+        siguiente = dia + timedelta(days=1)
+        self.assertEqual(self.totales(self.area("Extrusión", desde=siguiente, hasta=siguiente)), ("30.00", "40.00", "0.00", "70.00"))
+        # Sin fechas termina en el día de Bolivia, también de noche y de madrugada.
+        for hora, esperado in ((datetime(2026, 1, 5, 21, 30), dia), (datetime(2026, 1, 6, 3, 0), siguiente)):
+            with patch.object(consulta.timezone, "now", return_value=hora.replace(tzinfo=prog.ZONA_OPERATIVA)):
+                self.assertEqual(self.area("Extrusión")["hasta"], esperado)
+
+    def test_los_comprobantes_se_filtran_por_el_dia_de_bolivia(self):
+        self.extruir(self.extrusion, 100)
+        entrega = self.entregar(30).data["entrega"]
+        noche = datetime(2026, 1, 5, 21, 30, tzinfo=prog.ZONA_OPERATIVA)
+        EntregaProduccion.objects.filter(pk=entrega).update(entregada_en=noche)
+        for dia, total in (("2026-01-05", 1), ("2026-01-06", 0)):
+            self.assertEqual(self.op.get(f"{API}wip/movimientos/", {"desde": dia, "hasta": dia}).data["total"], total, dia)
 
     def test_avisa_de_los_registros_sin_peso(self):
         type(self.extrusion).objects.filter(pk=self.extrusion.pk).update(estado="pendiente", fecha_inicio_real=None)

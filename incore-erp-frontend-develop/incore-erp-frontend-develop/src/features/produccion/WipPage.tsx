@@ -1,6 +1,7 @@
 /** WIP: pasar material de un área a otra, lo que hay en cada una y el comprobante de cada traspaso. Lo que va a Almacenes está en NEPA. */
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { usePosicion } from "@/hooks/usePosicion";
 import { num } from "./programacion/programacion.model";
 import { Comprobante } from "./wip/Comprobante";
@@ -65,7 +66,7 @@ export default function WipPage() {
   const busqueda: Busqueda = Object.fromEntries(CAMPOS_BUSQUEDA.flatMap(c => (params.get(c) ? [[c, params.get(c)!]] : [])));
 
   return (
-    <main className="pid prg reg dia mat wip pagina-larga mx-auto w-full max-w-[1600px]">
+    <main className={`${CATEGORIA.produccion} pid prg reg dia mat wip pagina-larga mx-auto w-full max-w-[1600px]`}>
       <header className="pid-top">
         <h1 className="pid-title">WIP</h1>
         <div className="pid-top-actions">

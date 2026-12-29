@@ -2,6 +2,7 @@
  * Pedidos e IDs — estilos replicados del prototipo INCORE V0.52-T.1.
  * Todo queda bajo `.pid` para no afectar al resto de la aplicación.
  * Los colores son variables: el tema oscuro las reemplaza por los tokens de la app.
+ * Con una categoría (styles/categorias.css) en la raíz, botones, enlaces y selección toman su color.
  */
 
 .pid {
@@ -10,7 +11,7 @@
   --pid-muted: #6e7e94;
   --pid-muted-2: #697682;
   --pid-muted-3: #687582;
-  --pid-eyebrow: #3566a7;
+  --pid-eyebrow: var(--cat-texto, #3566a7);
   --pid-card: #ffffff;
   --pid-surface: #fafbfc;
   --pid-border: #dfe6f0;
@@ -21,11 +22,12 @@
   --pid-th-bg: #f0f3f7;
   --pid-th-text: #344152;
   --pid-row-hover: #f7f9fc;
-  --pid-row-open: #f4f8fd;
+  --pid-row-open: var(--cat-suave, #f4f8fd);
   --pid-panel-bg: #f6f8fb;
-  --pid-blue: #1768c5;
-  --pid-btn-blue: #3466aa;
-  --pid-btn-blue-hover: #2b5690;
+  --pid-blue: var(--cat-texto, #1768c5);
+  --pid-en-curso: #1768c5;
+  --pid-btn-blue: var(--cat-fondo, #3466aa);
+  --pid-btn-blue-hover: var(--cat-fondo-hover, #2b5690);
   --pid-btn-text: #1d3765;
   --pid-btn-border: #cad6e5;
   --pid-toggle-border: #dce3e9;
@@ -76,7 +78,7 @@
   --pid-muted: var(--muted-foreground);
   --pid-muted-2: var(--muted-foreground);
   --pid-muted-3: var(--muted-foreground);
-  --pid-eyebrow: #7fb0f0;
+  --pid-eyebrow: var(--cat-texto, #7fb0f0);
   --pid-card: var(--card);
   --pid-surface: color-mix(in srgb, var(--card) 92%, white 8%);
   --pid-border: var(--border);
@@ -87,9 +89,10 @@
   --pid-th-bg: color-mix(in srgb, var(--card) 85%, white 15%);
   --pid-th-text: var(--foreground);
   --pid-row-hover: color-mix(in srgb, var(--card) 94%, white 6%);
-  --pid-row-open: color-mix(in srgb, var(--card) 90%, #1768c5 10%);
+  --pid-row-open: var(--cat-suave, color-mix(in srgb, var(--card) 90%, #1768c5 10%));
   --pid-panel-bg: color-mix(in srgb, var(--card) 94%, black 6%);
-  --pid-blue: #5ea2ef;
+  --pid-blue: var(--cat-texto, #5ea2ef);
+  --pid-en-curso: #5ea2ef;
   --pid-btn-text: var(--foreground);
   --pid-btn-border: var(--border);
   --pid-toggle-border: var(--border);
@@ -798,7 +801,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 2px;
-  background: var(--pid-blue);
+  background: var(--pid-en-curso);
 }
 
 .pid-track i.done { background: var(--pid-green); }
@@ -989,7 +992,7 @@
 }
 
 .pid-area-state.en_proceso {
-  color: var(--pid-blue);
+  color: var(--pid-en-curso);
   font-weight: 700;
 }
 

@@ -1,8 +1,8 @@
 import type { IdEjecucion, Operacion } from "../ejecucion/ejecucion.types";
 import { coincide } from "../materiales/materiales.model";
-import { fmt } from "../programacion/programacion.model";
+import { fmt, num } from "../programacion/programacion.model";
 import type { FaseKg } from "../programacion/programacion.types";
-import type { AreaRegistro, Pieza, TipoDesperdicio } from "./registro.types";
+import type { AreaRegistro, Hoja, Pieza, TipoDesperdicio } from "./registro.types";
 
 export const AREAS: Array<{ clave: AreaRegistro; nombre: string }> = [
   { clave: "extrusion", nombre: "Extrusión" },
@@ -90,6 +90,18 @@ export const nombrePieza = (area: AreaRegistro, p: Pieza) =>
 export function textoDesperdicio(r: Pick<Pieza, "scrap_kg" | "scrap_tipo" | "scrap_motivo">): string {
   const tipo = r.scrap_tipo !== "merma_normal" && TIPOS_DESPERDICIO.find(t => t.tipo === r.scrap_tipo)?.nombre.toLowerCase();
   return `${DESPERDICIO} ${fmt(r.scrap_kg, 2)} kg${tipo ? ` de ${tipo}` : ""}${r.scrap_motivo ? ` (${r.scrap_motivo})` : ""}`;
+}
+
+/**
+ * Kilos anotados por encima del material que tiene el área, contando el desperdicio y los `sumar` que se
+ * están por guardar. null si no se pasa, o si no se puede saber: Extrusión lo controla con la mezcla.
+ */
+export function kilosDeMas({ operacion: { wip } }: Pick<Hoja, "operacion">, sumar = 0): { material: number; anotado: number; demas: number } | null {
+  if (wip.por_procesar === null || wip.recibido === null) return null;
+  const centesimas = (n: number) => Math.round(n * 100) / 100;
+  const demas = centesimas(sumar - num(wip.por_procesar));
+  const material = num(wip.material ?? wip.recibido);
+  return demas > 0 ? { material, anotado: centesimas(material + demas), demas } : null;
 }
 
 /** Número que tendrá la próxima pieza: el de una anulada no se reutiliza. */

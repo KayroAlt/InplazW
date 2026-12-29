@@ -21,7 +21,7 @@ vi.mock("../tintas/TintasEtapa", () => ({ TintasEtapa: () => null }));
 vi.mock("../tintas/tintas.api", () => ({ useTintasEtapa: () => ({ data: { pedidos: [{ estado: "entregado" }] } }) }));
 
 import RegistroPage from "./RegistroPage";
-import { estadoDe, leerPeso, porMaquina, siguienteNumero, textoDesperdicio, trabajosDe } from "./registro.model";
+import { estadoDe, kilosDeMas, leerPeso, porMaquina, siguienteNumero, textoDesperdicio, trabajosDe } from "./registro.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
@@ -69,6 +69,27 @@ describe("textoDesperdicio", () => {
   });
 });
 
+/** Etapa que recibió 100 kg y a la que le quedan `por_procesar` por trabajar. */
+const conMaterial = (clave: "flexografia" | "refilado" | "confeccion", etapa: string, por_procesar: string | null, extra: Partial<OperacionDetalle["wip"]> = {}) =>
+  operacion({ clave, etapa, wip: { ...operacion().wip, recibido: "100.00", material: "100.00", por_procesar, ...extra } });
+
+describe("kilosDeMas", () => {
+  const de = (por_procesar: string | null, sumar?: number, extra = {}) => kilosDeMas({ operacion: conMaterial("flexografia", "Flexografía", por_procesar, extra) }, sumar);
+
+  it("avisa solo al pasar de lo recibido, no al llegar justo", () => {
+    expect(de("0.10", 0.1)).toBeNull();
+    expect(de("0.00")).toBeNull();
+    expect(de("30.00", 30.01)).toEqual({ material: 100, anotado: 100.01, demas: 0.01 });
+    expect(de("-12.00")).toEqual({ material: 100, anotado: 112, demas: 12 });
+  });
+
+  it("no cuenta lo que salió sin trabajar ni opina si faltan pesos", () => {
+    expect(de("-5.00", 0, { material: "60.00" })).toEqual({ material: 60, anotado: 65, demas: 5 });
+    expect(de(null, 500)).toBeNull();
+    expect(kilosDeMas({ operacion: operacion() }, 500)).toBeNull();
+  });
+});
+
 describe("RegistroPage", () => {
   beforeEach(() => {
     [...Object.values(eje), ...Object.values(reg)].forEach(fn => fn.mockReset().mockResolvedValue({ exito: true, mensaje: "Hecho." }));
@@ -98,6 +119,43 @@ describe("RegistroPage", () => {
     }));
     await waitFor(() => expect(screen.getByLabelText("Peso que marca la balanza")).toHaveValue(""));
     expect(screen.getByText("Bobina 1: 50,00 kg guardados.")).toBeInTheDocument();
+  });
+
+  it("avisa antes de guardar si se pasa de lo recibido, contando el desperdicio, y deja guardar", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(conMaterial("flexografia", "Flexografía", "30.00"), { bobinas_disponibles: [{ bobina: "4", peso: "30.00", usada: false }] }));
+    await user.click(await screen.findByRole("button", { name: /N\.º 4/ }));
+    await user.type(screen.getByLabelText("Peso al salir"), "31,7");
+    expect(screen.queryByText(/de más/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+ Hubo desperdicio" }));
+    await user.type(screen.getByLabelText("Desperdicio (kg)"), "2");
+    expect(screen.getByRole("status", { name: "Se pasa de lo recibido" })).toHaveTextContent(
+      "Con esto quedan 2,00 kg de más" + "Flexografía recibió 100,00 kg y quedarían anotados 102,00 kg, contando el desperdicio.");
+    await user.click(screen.getByRole("button", { name: "Guardar bobina 4" }));
+    expect(reg.pieza).toHaveBeenCalledTimes(1);
+  });
+
+  it("en Refilado compara la bobina que entra y en Confección el desperdicio de la bobina usada", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(conMaterial("refilado", "Refilado", "10.00"), { bobinas_disponibles: [{ bobina: "4", peso: "20.00", usada: false }] }));
+    await user.click(await screen.findByRole("button", { name: /N\.º 4/ }));
+    await user.type(screen.getByLabelText("Peso que marca la balanza"), "19");
+    expect(screen.getByText("Con esto quedan 10,00 kg de más")).toBeInTheDocument();
+    cleanup();
+    abrir(hoja(conMaterial("confeccion", "Confección", "1.00")));
+    await user.click(await screen.findByRole("button", { name: "Una bobina usada" }));
+    await user.click(screen.getByRole("button", { name: "+ Hubo desperdicio" }));
+    await user.type(screen.getByLabelText("Desperdicio (kg)"), "3");
+    expect(screen.getByText("Con esto quedan 2,00 kg de más")).toBeInTheDocument();
+  });
+
+  it("deja a la vista los kilos de más ya guardados y lo que falta recibir", async () => {
+    abrir(hoja(conMaterial("confeccion", "Confección", "-12.00")));
+    expect(await screen.findByRole("status", { name: "Kilos de más" })).toHaveTextContent("Confección recibió 100,00 kg y lleva anotados 112,00 kg, contando el desperdicio. Revisa si algún peso");
+    cleanup();
+    abrir(hoja(conMaterial("confeccion", "Confección", "-12.00", { por_recibir: "30.00", material: "60.00" })));
+    expect(await screen.findByRole("status", { name: "Kilos de más" })).toHaveTextContent("se quedó con 60,00 kg y lleva anotados 72,00 kg, contando el desperdicio. Hay 30,00 kg en camino");
+    expect(screen.getByRole("link", { name: "confirma si ya llegaron" })).toHaveAttribute("href", "/produccion/wip");
   });
 
   it("en la primera bobina pide operador, cono y forro, y «Cambiar» los vuelve a abrir", async () => {

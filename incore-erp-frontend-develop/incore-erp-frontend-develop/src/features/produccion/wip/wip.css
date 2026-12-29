@@ -163,7 +163,7 @@
 
 .wip-area.sel {
   border-color: var(--reg-sel);
-  background: var(--pid-badge-open-bg);
+  background: var(--cat-suave);
 }
 
 .wip :is(.wip-area, .wip-id):focus-visible {

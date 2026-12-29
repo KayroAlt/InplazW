@@ -1,6 +1,7 @@
 /** Reporte de producción de un ID: cuánto falta, dónde están los kg y lo que hizo cada área. Solo lectura. */
 import { useEffect, useRef, useState } from "react";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { LoadingState } from "@/components/ui/States";
 import { mensajeError } from "../../programacion/programacion.model";
 import { Barra } from "../../registro/Barra";
@@ -51,7 +52,7 @@ export function Reporte({ id, onVolver }: { id: number; onVolver: () => void }) 
 
   const resumen = r && avance(r);
   return (
-    <main ref={inicio} className="pid prg reg eje rep mx-auto w-full">
+    <main ref={inicio} className={`${CATEGORIA.produccion} pid prg reg eje rep mx-auto w-full`}>
       <button type="button" className="reg-enlace" onClick={onVolver}>‹ Volver a Ejecución</button>
       {q.error && <div className="pid-banner error" role="alert">{mensajeError(q.error)}</div>}
       {q.isLoading && <LoadingState message="Cargando reporte…" />}

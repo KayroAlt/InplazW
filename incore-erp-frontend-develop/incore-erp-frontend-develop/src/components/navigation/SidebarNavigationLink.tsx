@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 
 import type { SidebarItemRenderContext } from "./Sidebar";
 
+import { categoriaDe } from "../../app/config/categorias";
 import type { NavigationItem } from "../../app/config/navigation";
 
 interface SidebarNavigationLinkProps {
@@ -39,7 +40,7 @@ export function SidebarNavigationLink({
           item.disabled && "cursor-not-allowed opacity-50",
 
           isActive && !item.disabled
-            ? "bg-sidebar-active text-white"
+            ? `${categoriaDe(item.href)} bg-(--cat-fondo) text-white`
             : [
               "text-sidebar-foreground",
               "hover:bg-sidebar-hover",

@@ -52,6 +52,8 @@ export interface Operacion {
     por_aclarar: string;
     falta_entregar: boolean;
     recibido: string | null;
+    /** Lo recibido menos lo que salió a otra área sin trabajar. */
+    material?: string | null;
     por_recibir: string;
     por_procesar: string | null;
     entregado: string;

@@ -4,16 +4,12 @@
  */
 
 .reg {
-  --reg-verde: #15803d;
-  --reg-verde-hover: #166534;
-  --reg-sel: #1f3b82;
+  --reg-verde: var(--cat-fondo);
+  --reg-verde-hover: var(--cat-fondo-hover);
+  --reg-sel: var(--cat-fondo);
 
   font-size: 16px;
   line-height: 1.4;
-}
-
-.dark .reg {
-  --reg-sel: #3466aa;
 }
 
 .reg h2 {
@@ -760,4 +756,17 @@
   .reg-cuenta {
     display: none;
   }
+}
+
+/* Más kilos anotados que recibidos: avisa sin impedir guardar. */
+.reg-demas {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--pid-badge-pend-bg);
+  color: var(--pid-badge-pend);
+  font-size: 16px;
+}
+
+.reg-demas p {
+  margin: 4px 0 0;
 }
