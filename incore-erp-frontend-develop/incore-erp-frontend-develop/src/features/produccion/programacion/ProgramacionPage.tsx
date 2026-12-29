@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 
 import { LoadingState } from "@/components/ui/States";
 import { aLaVista, usePosicion } from "@/hooks/usePosicion";
+import { useSalidaSinGuardar } from "@/hooks/useSalidaSinGuardar";
 import { CalendarioSemanas } from "./components/CalendarioSemanas";
 import { ColaTrabajoModal } from "./components/ColaTrabajoModal";
 import { IdsPendientes } from "./components/IdsPendientes";
@@ -53,6 +54,7 @@ import "./plan-semanal.css";
 import "../listas.css";
 
 const TODAS = "todas";
+const SIN_GUARDAR = "Hay cambios sin guardar en el programa. ¿Descartarlos?";
 type Tab = typeof TODAS | number;
 
 interface Edicion {
@@ -131,6 +133,7 @@ export default function ProgramacionPage() {
     ? edicion
     : implicita;
   const reprograma = activa?.modo === "reprogramar";
+  useSalidaSinGuardar(activa?.cambios ?? false, SIN_GUARDAR);
 
   /* Lo que el cronograma de la pantalla ya toma de cada ID; uno cerrado o vencido no reserva kg. */
   const enPlan = activa
@@ -152,7 +155,7 @@ export default function ProgramacionPage() {
   }
 
   function puedeSalir() {
-    if (activa?.cambios && !window.confirm("Hay cambios sin guardar en el programa. ¿Descartarlos?")) return false;
+    if (activa?.cambios && !window.confirm(SIN_GUARDAR)) return false;
     limpiar();
     return true;
   }
