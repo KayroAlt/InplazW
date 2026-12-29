@@ -109,6 +109,7 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
   const registro = `/produccion/registro?area=${o.clave}&etapa=${o.id}`;
   const enlaces: Array<[ruta: string, texto: string]> = [];
   if (ejecuta && o.paso === "producir" && lista && !o.detenida) enlaces.push([registro, "Anotar más"]);
+  if (ejecuta && o.estado === "completada" && num(o.wip.por_procesar) > 0) enlaces.push([registro, `Sobraron ${fmt(o.wip.por_procesar, 2)} kg sin usar`]);
   if (enAlmacenes && !soloAlmacenes) enlaces.push(["/produccion/nepa", `Ir a NEPA: ${fmt(o.wip.en_transito, 2)} kg por recibir`]);
 
   return (

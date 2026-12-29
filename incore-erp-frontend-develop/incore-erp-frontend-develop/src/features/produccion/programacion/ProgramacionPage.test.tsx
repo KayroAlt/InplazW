@@ -308,6 +308,20 @@ describe("ProgramacionPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("excede el saldo libre");
   });
 
+  it("guarda el borrador diciendo cuál tenía en pantalla", async () => {
+    const user = userEvent.setup();
+    const c = { ...cronograma("borrador", "borrador"), actualizado_en: "2026-12-29T12:00:00+00:00" };
+    api.listar.mockResolvedValue([c]);
+    api.tablero.mockResolvedValue(tablero(c));
+    api.actualizar.mockRejectedValue(new Error("Otra persona cambió este borrador"));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Guardar borrador" }));
+    expect(api.actualizar).toHaveBeenCalledWith(50, expect.objectContaining({ visto: c.actualizado_en }));
+    expect(await screen.findByText("Otra persona cambió este borrador")).toBeInTheDocument();
+    // Se vuelve a pedir: al descartar se ve lo de la otra persona.
+    await waitFor(() => expect(api.tablero.mock.calls.length).toBeGreaterThan(1));
+  });
+
   it("reprogramar exige motivo y envía la nueva versión", async () => {
     const user = userEvent.setup();
     const vigente = cronograma("publicado", "vigente");

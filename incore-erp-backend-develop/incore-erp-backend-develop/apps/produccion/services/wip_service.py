@@ -14,6 +14,7 @@ Reglas aún por confirmar con la planta, reunidas aquí para cambiarlas en un so
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 from django.db import transaction
@@ -42,6 +43,10 @@ ALMACENES = "Almacenes"
 Estado = EntregaProduccion.Estado
 Diferencia = EntregaProduccion.Diferencia
 EstadoEtapa = ProduccionOperacion.Estado
+
+
+# Lo que puede variar una balanza respecto de otra.
+MARGEN_RECEPCION = Decimal("0.02")
 
 
 class WipError(ValueError):
@@ -244,13 +249,14 @@ def _anterior(operacion) -> ProduccionOperacion | None:
     return _ruta(operacion).filter(numero_operacion__lt=operacion.numero_operacion).order_by("-numero_operacion").first()
 
 
-def control_final(operacion) -> ControlCalidad | None:
-    """Última calidad final vigente: un rechazo ya reabierto no cuenta."""
-    control = (
-        operacion.controles_calidad.filter(momento_control=ControlCalidad.MomentoControl.FINAL)
-        .order_by("-fecha_control", "-id").first()
-    )
-    return None if control and operacion.reaperturas.filter(control_calidad=control).exists() else control
+def control_final(operacion, hasta: datetime | None = None) -> ControlCalidad | None:
+    """Última calidad final vigente, ahora o en `hasta`: un rechazo ya reabierto no cuenta."""
+    controles = operacion.controles_calidad.filter(momento_control=ControlCalidad.MomentoControl.FINAL)
+    reaperturas = operacion.reaperturas.all()
+    if hasta:
+        controles, reaperturas = controles.filter(fecha_control__lt=hasta), reaperturas.filter(created_at__lt=hasta)
+    control = controles.order_by("-fecha_control", "-id").first()
+    return None if control and reaperturas.filter(control_calidad=control).exists() else control
 
 
 def calidad_aprobada(operacion) -> bool:
@@ -555,6 +561,20 @@ def _marcar_las_que_llegaron(entrega, llegaron: set[int], kg: Decimal) -> None:
     entrega.bobinas.exclude(pieza__in=llegaron).update(llego=False)
 
 
+def _exigir_que_cuadren(entrega, llegaron: set[int], kg: Decimal) -> None:
+    """Si faltan los kg de una bobina entera y ninguna figura como faltante, alguna no llegó y seguiría contándose."""
+    filas = [b.pieza for b in entrega.bobinas.select_related("pieza") if not llegaron or b.pieza_id in llegaron]
+    if len(filas) < 2:
+        return
+    esperado = min(piezas.suma(filas), entrega.kg)
+    falta = esperado - kg
+    if falta >= min(p.peso_neto for p in filas) and falta > esperado * MARGEN_RECEPCION:
+        raise WipError(
+            f"Lo que marcas como llegado pesa {cantidad_texto(esperado)} kg y escribes {cantidad_texto(kg)}: falta lo de una pieza entera. "
+            "Quita la marca a la que no llegó o corrige los kg."
+        )
+
+
 @transaction.atomic
 def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: list[int] | None = None) -> EntregaProduccion:
     """`bobinas`: las que llegaron, si faltó alguna. Vacío: llegaron todas."""
@@ -572,6 +592,8 @@ def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: li
             entrega.diferencia_estado = Diferencia.PENDIENTE
     if bobinas:
         _marcar_las_que_llegaron(entrega, set(bobinas), kg)
+    if falta:
+        _exigir_que_cuadren(entrega, set(bobinas or ()), kg)
     return _cerrar(entrega, usuario, Estado.RECIBIDA, motivo if falta else "", kg)
 
 

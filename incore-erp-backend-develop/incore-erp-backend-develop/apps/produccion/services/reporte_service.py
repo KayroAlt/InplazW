@@ -281,6 +281,8 @@ def reporte(orden_id: int, usuario) -> dict | None:
         "generado_en": timezone.now(),
         **_avance(ctx, etapas),
         "cuadre": _cuadre(etapas, flujo),
+        # No entró a la primera etapa, así que no está en el cuadre.
+        "mezcla_faltante": [{**f, "kg": prog._q(f["kg"])} for f in mezclado.faltantes_de_mezcla(orden_id)],
         # Los mismos kg que «Desperdicio» en el cuadre.
         "desperdicio_tipos": _desperdicio([
             *(fila for operacion, _ in etapas for fila in _kilos_por_tipo(operacion, ctx.ratio_kg)),

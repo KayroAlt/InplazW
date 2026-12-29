@@ -27,6 +27,8 @@ class CronogramaCrearSerializer(serializers.Serializer):
 class CronogramaEditarSerializer(serializers.Serializer):
     lineas = LineaCronogramaInputSerializer(many=True, required=False)
     observaciones = serializers.CharField(required=False, allow_blank=True)
+    # `actualizado_en` del borrador que se tenía en pantalla: si ya cambió, se rechaza.
+    visto = serializers.DateTimeField(required=False)
 
 
 class CronogramaReprogramarSerializer(serializers.Serializer):

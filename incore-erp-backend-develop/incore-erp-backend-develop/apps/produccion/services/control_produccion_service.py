@@ -127,6 +127,8 @@ def registrar_calidad_final(produccion_operacion_id, usuario, resultado, observa
     from apps.produccion.services import wip_service as wip
     from apps.produccion.services.orden_produccion_service import completar_orden_produccion
 
+    # Mismo orden de bloqueo que Ejecución y WIP: primero la OT.
+    wip._bloquear_orden(rutas__operaciones=produccion_operacion_id)
     operacion = ProduccionOperacion.objects.select_for_update().get(id=produccion_operacion_id)
     if operacion.estado != ProduccionOperacion.Estado.COMPLETADA:
         return {
@@ -138,6 +140,13 @@ def registrar_calidad_final(produccion_operacion_id, usuario, resultado, observa
         return {
             "exito": False,
             "mensaje": "La etapa ya tiene la calidad final aprobada.",
+            "operacion": operacion.id,
+        }
+    vigente = wip.control_final(operacion)
+    if vigente and vigente.resultado == ControlCalidad.Resultado.RECHAZADO:
+        return {
+            "exito": False,
+            "mensaje": f"{wip.nombre_usuario(vigente.usuario)} ya rechazó esta etapa: reábrela para corregirla y volver a revisarla.",
             "operacion": operacion.id,
         }
 

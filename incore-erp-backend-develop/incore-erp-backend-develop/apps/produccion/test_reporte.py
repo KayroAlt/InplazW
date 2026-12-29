@@ -101,6 +101,14 @@ class RenglonesTests(ReporteMixin, RegistroBase):
 
 
 class CuadreTests(ReporteMixin, FueraDeRutaBase):
+    def test_dice_la_mezcla_que_no_llego(self):
+        self.assertEqual(self.reporte()["mezcla_faltante"], [])
+        recepcion = RecepcionMezcla.objects.get()
+        RecepcionMezcla.objects.update(kg_recibidos=recepcion.kg_recibidos - 5, motivo_diferencia="Bolsa rota")
+        self.assertEqual(self.reporte()["mezcla_faltante"], [
+            {"kg": "5.00", "referencia": recepcion.salida.referencia, "destino": "Extrusión", "motivo": "Bolsa rota"},
+        ])
+
     def test_id_sin_ruta_o_inexistente(self):
         self.reporte(404, 999999)
         datos = self.reporte(orden=self.crear_orden("OT-2", 100, "bolsa", 10).id)

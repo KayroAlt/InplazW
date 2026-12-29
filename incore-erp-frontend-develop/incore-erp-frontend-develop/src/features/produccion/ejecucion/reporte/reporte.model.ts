@@ -103,6 +103,10 @@ export function descuadre(r: ReporteId): string {
     : `Faltan ubicar ${fmt(kilos, 2)} kg. Revisa los registros o las entregas.`;
 }
 
+/** Una línea por cada entrega o devolución de mezcla que llegó con menos kg. */
+export const mezclaFaltante = (r: ReporteId) => (r.mezcla_faltante ?? []).map(f =>
+  `${f.referencia}: faltaron ${kg(f.kg)} kg de mezcla al llegar a ${f.destino}${f.motivo ? `, ${f.motivo.toLowerCase()}` : ""}.`);
+
 export const tituloCuadre = (r: ReporteId) =>
   (r.cuadre ? `Dónde están los ${fmt(r.cuadre.entrada, 2)} kg ${r.cuadre.es_mezcla ? "de mezcla" : "anotados"}` : "Dónde están los kg");
 
@@ -113,6 +117,7 @@ export const sinCuadre = (r: ReporteId) =>
 export function observaciones(r: ReporteId): string[] {
   return [
     descuadre(r),
+    ...mezclaFaltante(r),
     ...r.areas.flatMap(a => [
       a.maquina_programada && `${a.etapa} estaba programada en ${a.maquina_programada.codigo} y se hizo en ${a.equipo.codigo}.`,
       ...a.traspasos.filter(e => e.motivo || e.motivo_desvio).map(e => {

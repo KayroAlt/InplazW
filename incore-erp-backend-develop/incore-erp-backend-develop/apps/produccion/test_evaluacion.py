@@ -153,6 +153,18 @@ class EvaluacionSemanalTests(EjecucionBase):
         self.assertEqual(self.accion(self.extrusion, "reabrir", {"motivo": "Corregir"}, self.api).status_code, 200)
         self.assertEqual(self.evaluar("Extrusión")[1]["kg_conformes"], "80.00")
 
+    def test_la_semana_da_lo_mismo_aunque_se_reabra_despues(self):
+        self.extruir(self.extrusion, 80)
+        self.pasar(self.extrusion, 30)
+        self.finalizar(self.extrusion)
+        self.accion(self.extrusion, "calidad-final", {"resultado": "rechazado", "observaciones": "Micraje"}, self.api)
+        corte = timezone.now()
+        self.accion(self.extrusion, "reabrir", {"motivo": "Corregir"}, self.api)
+        self.extruir(self.extrusion, 60)
+        area, desde = "Extrusión", corte - timedelta(days=7)
+        hecho = prog.kg_procesados([self.orden.id], area, desde, corte)
+        self.assertEqual(prog.kg_conformes(hecho, area, desde, corte), {self.orden.id: Decimal("30")})
+
     def test_material_que_quedo_de_la_semana_anterior(self):
         self.extruir(self.extrusion, 60)
         self.pasar(self.extrusion, 60)

@@ -123,7 +123,7 @@ export interface IdEjecucionDetalle extends Omit<IdEjecucion, "operaciones">, Pe
 
 export interface RegistroMerma {
   cantidad: string;
-  unidad_medida: Unidad;
+  unidad_medida: "kg";
   clasificacion: string;
   observaciones?: string;
 }

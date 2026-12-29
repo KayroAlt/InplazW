@@ -257,4 +257,29 @@ describe("MaterialesPage", () => {
     await user.click(terminar);
     expect(api.post).toHaveBeenCalledWith(`${BASE}preparadas/21/finalizar/`, { kg_reales: "249.5", observaciones: "" });
   });
+
+  it("avisa si el peso está lejos de lo previsto y deja corregirlo después", async () => {
+    const user = userEvent.setup();
+    respuestas["ordenes/"] = { ...JEFE, capacidad_kg: "250.000", ordenes: [orden([11, 12])] };
+    abrir("hoy");
+    await user.click((await tarjeta("BD NATURAL C/REP R40MB0")).getByRole("button", { name: /^Preparar carga 1/ }));
+    await user.type(screen.getByLabelText(/¿Cuánto pesó en total/), "60");
+    expect(screen.getByRole("note")).toHaveTextContent("Lo previsto era 250 kg y escribiste 60");
+  });
+
+  it("corrige el peso de una carga terminada con un motivo", async () => {
+    const user = userEvent.setup();
+    const hecha = orden([11, 12]);
+    hecha.estado = "ejecutada";
+    Object.assign(hecha.preparadas[0], { estado: "finalizada", kg_reales: "250.000", diferencia: "0.000" });
+    respuestas["ordenes/"] = { ...JEFE, capacidad_kg: "250.000", ordenes: [hecha] };
+    abrir("hoy");
+    await user.click(await screen.findByRole("button", { name: "Cargas hechas y corregir su peso" }));
+    await user.click(screen.getByRole("button", { name: "A001" }));
+    await user.click(screen.getByRole("button", { name: "Corregir el peso de A001-1" }));
+    await user.type(screen.getByLabelText(/Peso correcto/), "60");
+    await user.click(screen.getByRole("button", { name: "Se escribió mal" }));
+    await user.click(screen.getByRole("button", { name: "Corregir peso" }));
+    expect(api.post).toHaveBeenCalledWith(`${BASE}preparadas/21/corregir-peso/`, { kg_reales: "60", motivo: "Se escribió mal" });
+  });
 });

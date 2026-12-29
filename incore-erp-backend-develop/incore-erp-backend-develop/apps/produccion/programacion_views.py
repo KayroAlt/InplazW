@@ -135,6 +135,7 @@ class CronogramaViewSet(viewsets.GenericViewSet):
                 plan, request.user,
                 _lineas(datos["lineas"]) if "lineas" in datos else None,
                 datos.get("observaciones"),
+                visto=datos.get("visto"),
             )
         except svc.ProgramacionError as exc:
             return _error(exc)

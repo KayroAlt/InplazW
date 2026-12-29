@@ -230,6 +230,25 @@ class CrearYValidarTests(ProgramacionBase):
         self.assertEqual(self.api.patch(f"{URL}{plan_id}/", {"lineas": []}, format="json").status_code, 400)
 
 
+    def test_un_borrador_no_borra_el_cambio_de_otra_persona(self):
+        r = self.crear([self.linea(self.o1)])
+        plan_id, visto = r.data["cronograma"]["id"], r.data["cronograma"]["actualizado_en"]
+
+        def guardar(visto, *lineas):
+            return self.api.patch(f"{URL}{plan_id}/", {"lineas": lineas, "visto": visto}, format="json")
+
+        # Dos personas lo abren; la segunda guarda después que la primera.
+        with reloj(momento(LUNES, 8)):
+            r = guardar(visto, self.linea(self.o1), self.linea(self.o2, kg="40"))
+            self.assertEqual(r.status_code, 200, r.data)
+            otra = guardar(visto, self.linea(self.o1, kg="90"))
+            self.assertEqual(otra.status_code, 400)
+            self.assertIn("Otra persona cambió este borrador", otra.data["detail"])
+            self.assertEqual(PlanProduccion.objects.get(pk=plan_id).detalles.count(), 2)
+            nuevo = r.data["cronograma"]["actualizado_en"]
+            self.assertEqual(guardar(nuevo, self.linea(self.o1, kg="90")).status_code, 200)
+
+
 class CicloDeVidaTests(ProgramacionBase):
     def test_publicar_reprogramar_cerrar_y_siguiente_ciclo(self):
         plan_id = self.crear([self.linea(self.o1, kg="150"), self.linea(self.o2, self.ext2, kg="100")]).data["cronograma"]["id"]
@@ -426,6 +445,18 @@ class CierreAutomaticoTests(ProgramacionBase):
             self.assertEqual(filas["OT-00002"]["arrastre"]["kg_saldo"], "15.00")
             # Desde el propio cronograma nuevo se sigue viendo de dónde viene.
             self.assertEqual(self.pendientes(cronograma=nuevo)["OT-00001"]["arrastre"]["kg_saldo"], "40.00")
+
+    def test_anular_despues_del_cierre_vuelve_a_sugerir_los_kg(self):
+        plan_id = self.publicado(self.linea(self.o1, kg="100"))
+        self.producir(100)
+        with reloj(momento(self.SIGUIENTE, 8)):
+            self.assertIsNone(self.pendientes()["OT-00001"]["arrastre"])
+            # El lunes se anula una pieza de 30 kg del domingo: la semana cerrada no cambia, pero falta hacerla.
+            self.producir(70)
+            arrastre = self.pendientes()["OT-00001"]["arrastre"]
+            self.assertEqual((arrastre["kg_procesados"], arrastre["kg_saldo"]), ("70.00", "30.00"))
+            r = self.api.post(f"{URL}{plan_id}/siguiente-ciclo/")
+            self.assertEqual((r.status_code, r.data["totales"]["kg_plan"]), (201, "30.00"), r.data)
 
     def test_id_terminado_no_vuelve(self):
         self.publicado(self.linea(self.o1, kg="120"))

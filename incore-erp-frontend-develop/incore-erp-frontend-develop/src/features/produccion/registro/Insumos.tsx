@@ -44,7 +44,7 @@ function FormCamara({ insumo, ocupado, onEnviar }: { insumo: Insumo; ocupado: bo
     if (pesos.some(([, n]) => n === null) || obturadores === null || !Number.isInteger(obturadores)) return setError("Revisa las cantidades: solo números.");
     setError("");
     onEnviar({
-      camara: insumo.camara,
+      camara: insumo.camara, tinta_vista: insumo.tinta_inicial, solvente_vista: insumo.solvente_inicial,
       ...Object.fromEntries(TEXTOS.map(campo => [campo, v[campo].trim()])),
       ...Object.fromEntries(pesos.map(([campo, n]) => [campo, n === undefined ? null : n!.toFixed(campo.endsWith("metros") ? 2 : 3)])),
       obturadores: v.obturadores.trim() ? obturadores : null,

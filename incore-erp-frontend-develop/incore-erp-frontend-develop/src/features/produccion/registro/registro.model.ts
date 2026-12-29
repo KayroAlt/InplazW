@@ -134,6 +134,24 @@ export function leerPeso(texto: string): number | null {
   return /^\d+(\.\d+)?$/.test(t) ? Math.round(Number(t) * 1000) / 1000 : null;
 }
 
+/** «1.500» puede ser 1,5 kg de la balanza o mil quinientos: dice cómo se guarda. */
+export function dudaPeso(texto: string): string | null {
+  const t = texto.trim();
+  if (!/^[1-9]\d{0,2}\.\d{3}$/.test(t)) return null;
+  return `Se guarda como ${fmt(leerPeso(t), 2)} kg. Si son ${fmt(Number(t.replace(".", "")), 0)}, escríbelo sin punto.`;
+}
+
+/** El reloj de la planta puede ir algo adelantado. Igual que el backend. */
+const TOLERANCIA_MIN = 5;
+
+/** Horas que todavía no llegan y se guardarían con la fecha de ayer; null si no hay ninguna. */
+export function horaDeAyer(inicio: string, fin: string, ahora = hora(new Date().toISOString())): string | null {
+  const minutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+  if (fin && minutos(fin) > minutos(ahora) + TOLERANCIA_MIN) return `Todavía no son las ${fin}: se guardará como de ayer.`;
+  if (inicio && !fin && minutos(inicio) > minutos(ahora)) return `Todavía no son las ${inicio}: el inicio se guardará como de ayer.`;
+  return null;
+}
+
 /** «1,7» para volver a escribir en un campo un decimal que llega como «1.700». */
 export function editable(valor: string | number | null | undefined): string {
   return valor === null || valor === undefined || valor === "" || Number(valor) === 0 ? "" : String(Number(valor)).replace(".", ",");

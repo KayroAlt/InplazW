@@ -7,8 +7,8 @@ import { Aviso, Campo, PedirMotivo } from "../materiales/partes";
 import { fmt, num } from "../programacion/programacion.model";
 import { FormCantidad, FormCantidades, TablaDevoluciones, TablaPedidos } from "./partes";
 import { tintasApi, useAccionTintas, useTintasEtapa } from "./tintas.api";
-import { cantidad } from "./tintas.model";
-import type { Articulo, DevolucionTintas, EnArea, LineaNueva, PedidoTintas, PropuestaCamara, TipoArticulo } from "./tintas.types";
+import { cantidad, escritoAMano } from "./tintas.model";
+import type { Articulo, CamaraAnotada, DevolucionTintas, EnArea, LineaNueva, PedidoTintas, PropuestaCamara, TipoArticulo } from "./tintas.types";
 import "../materiales/materiales.css";
 import "./tintas.css";
 
@@ -103,7 +103,7 @@ type Abierto =
   | { tipo: "devolver"; fila: EnArea }
   | { tipo: "anular-devolucion"; devolucion: DevolucionTintas };
 
-export function TintasEtapa({ etapa }: { etapa: number }) {
+export function TintasEtapa({ etapa, camaras = [] }: { etapa: number; camaras?: CamaraAnotada[] }) {
   const q = useTintasEtapa(etapa);
   const accion = useAccionTintas();
   const [pidiendo, setPidiendo] = useState(false);
@@ -151,7 +151,8 @@ export function TintasEtapa({ etapa }: { etapa: number }) {
 
       {abierto?.tipo === "recibir" && (
         <FormCantidades pedido={abierto.pedido} titulo={`Recibir ${abierto.pedido.numero}`} boton="Confirmar recepción" campo="entregada"
-          onEnviar={(lineas, motivo) => tintasApi.recibir(abierto.pedido.id, lineas, motivo)} onCerrar={cerrar} />
+          escrito={linea => escritoAMano(linea, d.pedidos, camaras)}
+          onEnviar={(lineas, motivo, incluidas) => tintasApi.recibir(abierto.pedido.id, lineas, motivo, incluidas)} onCerrar={cerrar} />
       )}
       {abierto?.tipo === "devolver" && (
         <FormCantidad titulo={`Devolver ${abierto.fila.articulo.nombre}`} subtitulo={`Máximo ${cantidad(abierto.fila.por_devolver, abierto.fila.articulo)}`}

@@ -233,8 +233,45 @@ class DesperdicioAparteTests(RegistroBase):
         # Pasarse un poco solo avisa: la regla sigue siendo avisar.
         self.anotar(self.confeccion, 5)
         self.assertIn("ya hay 5,00 kg de desperdicio", self.anotar(self.confeccion, 46, 400)["mensaje"])
-        # 2.500 bolsas de 20 g son 50 kg.
-        self.anotar(self.confeccion, 2500, 400, unidad_medida="unidad")
+
+    def test_se_anota_solo_en_kg_y_sin_cantidades_imposibles(self):
+        self.assertIn("se anota en kg", str(self.anotar(self.extrusion, 25, 400, unidad_medida="unidad")))
+        self.assertIn("demasiado grande", str(self.anotar(self.extrusion, "99999999999999", 400)))
+        self.assertIn("demasiado grande", str(self.pieza(self.extrusion, "99999999999999", 400)))
+
+    def test_lo_que_sobra_al_terminar_se_da_de_baja(self):
+        self.pieza(self.extrusion, 60)
+        self.abrir_confeccion(60)
+        self.pieza(self.confeccion, 50, unidades=2500)
+        antes = self.anotar(self.confeccion, 1)["merma"]
+        for etapa in (self.extrusion, self.confeccion):
+            self.finalizar(etapa)
+            self.assertEqual(self.accion(etapa, "calidad-final", {"resultado": "aprobado"}, self.api).status_code, 201)
+        self.assertIn("sobran 9,00 kg", self.anotar(self.confeccion, 10, 400)["mensaje"])
+        self.anotar(self.confeccion, 5, 400, "producto_no_conforme")
+        merma = self.anotar(self.confeccion, 9, observaciones="Puntas de bobina")["merma"]
+        hoja = self.hoja(self.confeccion)
+        self.assertEqual(hoja["operacion"]["wip"]["por_procesar"], "0.00")
+        # Lo anotado antes de terminar ya lo revisó Calidad.
+        self.assertEqual({d["id"]: d["se_anula"] for d in hoja["desperdicios"]}, {antes: False, merma: True})
+        self.anular(self.confeccion, antes, 400)
+        self.anular(self.confeccion, merma)
+        self.assertEqual(self.hoja(self.confeccion)["operacion"]["wip"]["por_procesar"], "9.00")
+        self.assertIn("se devuelve desde Materiales", self.anotar(self.extrusion, 1, 400)["mensaje"])
+
+
+class DosALaVezTests(RegistroBase):
+    def test_el_mismo_paquete_no_se_guarda_dos_veces(self):
+        primera = self.pieza(self.extrusion, 50, visto=0)["id"]
+        r = self.pieza(self.extrusion, 50, 400, visto=0)
+        self.assertRegex(r["mensaje"], "acaba de anotar una bobina igual")
+        # Otra persona anota una distinta: no estorba.
+        self.pieza(self.extrusion, 49, visto=0)
+        # Ya la vio en la lista: es otra bobina que pesa lo mismo.
+        self.pieza(self.extrusion, 50, visto=self.hoja(self.extrusion)["piezas"][0]["id"])
+        self.enviar(self.extrusion, f"piezas/{primera}/anular", {"motivo": "Error"})
+        self.pieza(self.extrusion, 50)
+        self.assertEqual(self.hoja(self.extrusion)["totales"]["piezas"], 3)
 
 
 class BobinaRepetidaTests(RegistroBase):
@@ -287,6 +324,11 @@ class FlexografiaTests(RegistroBase):
         self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "camara": 7}).status_code, 400)
         self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "tinta_final": "4.5"}).status_code, 200)
         self.assertEqual([(i["camara"], i["tinta_final"], i["guardada"]) for i in self.hoja(self.flexo)["insumos"]], [(1, "4.500", True), (2, None, False)])
+        # Mientras la llenaba, una recepción le sumó tinta: guardarla la borraría.
+        r = self.enviar(self.flexo, "insumos", {**camara, "tinta_vista": "5", "solvente_vista": "8"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("tinta de la cámara 1 cambió mientras la llenabas: ahora es 7,00 kg", r.data["mensaje"])
+        self.assertEqual(self.enviar(self.flexo, "insumos", {**camara, "tinta_final": "4.5", "tinta_vista": "7", "solvente_vista": "8"}).status_code, 200)
 
         self.pieza(self.flexo, "39.2", peso_cono="1.7", bobina_entrada="1", peso_entrada="40", metros="1650", scrap_kg="1")
         hoja = self.hoja(self.flexo)

@@ -1,5 +1,5 @@
 /** Piezas comunes de Flexografía y Almacenes: tabla de pedidos, cantidades por línea y devoluciones. */
-import { useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 
 import { fechaHora, leerNumero } from "../materiales/materiales.model";
 import { Aviso, Campo } from "../materiales/partes";
@@ -55,7 +55,7 @@ export function TablaPedidos({ pedidos, vacio, conTrabajo, acciones }: {
 }
 
 /** Entrega o recepción de un pedido: propone lo esperado y, si es menos, pide el motivo. */
-export function FormCantidades({ pedido, titulo, boton, campo, saldos, onEnviar, onCerrar }: {
+export function FormCantidades({ pedido, titulo, boton, campo, saldos, escrito, onEnviar, onCerrar }: {
   pedido: PedidoTintas;
   titulo: string;
   boton: string;
@@ -63,7 +63,9 @@ export function FormCantidades({ pedido, titulo, boton, campo, saldos, onEnviar,
   campo: "pedida" | "entregada";
   /** Saldo por artículo: solo al entregar. */
   saldos?: Map<string, number>;
-  onEnviar: (lineas: CantidadLinea[], motivo: string) => Promise<unknown>;
+  /** Kg que ya figuran a mano en la cámara de esa línea: solo al recibir. */
+  escrito?: (linea: LineaPedido) => number;
+  onEnviar: (lineas: CantidadLinea[], motivo: string, incluidas: number[]) => Promise<unknown>;
   onCerrar: () => void;
 }) {
   const accion = useAccionTintas();
@@ -73,25 +75,32 @@ export function FormCantidades({ pedido, titulo, boton, campo, saldos, onEnviar,
   });
   const [textos, setTextos] = useState(() => Object.fromEntries(filas.map(f => [f.linea.id, editable(f.maximo)])));
   const [motivo, setMotivo] = useState("");
+  const [incluidas, setIncluidas] = useState<number[]>([]);
   const leidas = filas.map(f => ({ ...f, valor: leerNumero(textos[f.linea.id], 2) }));
   const invalida = leidas.some(f => f.valor === null || f.valor > f.maximo);
   const menor = leidas.some(f => f.valor !== null && f.valor < f.esperado);
   const enviar = (e: FormEvent) => {
     e.preventDefault();
-    accion.mutate(() => onEnviar(leidas.map(f => ({ linea: f.linea.id, cantidad: String(f.valor) })), menor ? motivo.trim() : ""), { onSuccess: onCerrar });
+    accion.mutate(() => onEnviar(leidas.map(f => ({ linea: f.linea.id, cantidad: String(f.valor) })), menor ? motivo.trim() : "", incluidas), { onSuccess: onCerrar });
   };
   return (
     <Ventana abierta onCerrar={onCerrar} titulo={titulo} subtitulo={`${pedido.orden_produccion.numero} · ${pedido.maquina}`}>
       <form className="mat-form" onSubmit={enviar}>
         <Aviso error={accion.error} />
-        {leidas.map(({ linea: l, saldo, esperado, maximo, valor }) => (
-          <Campo key={l.id} label={`Cámara ${l.camara} · ${l.articulo.nombre} (${l.articulo.unidad})`}>
+        {leidas.map(({ linea: l, saldo, esperado, maximo, valor }) => <Fragment key={l.id}>
+          <Campo label={`Cámara ${l.camara} · ${l.articulo.nombre} (${l.articulo.unidad})`}>
             <input className="pid-input" inputMode="decimal" value={textos[l.id]} onChange={e => setTextos({ ...textos, [l.id]: e.target.value })} />
             <small className={valor === null || valor > maximo ? "eje-error" : "mat-nota"}>
               {campo === "pedida" ? "Pedido" : "Entregado"}: {fmt(esperado, 2)}{saldo !== null && ` · saldo: ${fmt(saldo, 2)}`}
             </small>
           </Campo>
-        ))}
+          {escrito && escrito(l) > 0 && (
+            <label className="reg-check">
+              <input type="checkbox" checked={incluidas.includes(l.id)} onChange={e => setIncluidas(e.target.checked ? [...incluidas, l.id] : incluidas.filter(id => id !== l.id))} />
+              {" "}La cámara {l.camara} ya tiene {fmt(escrito(l), 2)} {l.articulo.unidad} escritos a mano: son estos mismos, no los sumes otra vez
+            </label>
+          )}
+        </Fragment>)}
         {menor && <Campo label="Motivo de la diferencia"><input className="pid-input" maxLength={255} value={motivo} onChange={e => setMotivo(e.target.value)} /></Campo>}
         <button type="submit" className="pid-btn blue" disabled={invalida || (menor && !motivo.trim()) || accion.isPending}>{boton}</button>
       </form>

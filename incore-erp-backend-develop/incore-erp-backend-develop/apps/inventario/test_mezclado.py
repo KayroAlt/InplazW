@@ -338,6 +338,28 @@ class EjecucionTests(MezcladoBase):
         self.assertEqual(kardex["existencias"][0]["saldo_bs"], "5040.00")
         self.assertIsNone(self.kardex(self.lectura)["existencias"][0]["saldo_bs"])
 
+    def corregir(self, kg, motivo="Se escribió mal", cliente=None):
+        return (cliente or self.api).post(
+            f"{URL}preparadas/{self.carga['id']}/corregir-peso/", {"kg_reales": str(kg), "motivo": motivo}, format="json")
+
+    def test_corregir_el_peso_de_una_carga_terminada(self):
+        self.assertIn("no está terminada", self.corregir(60).data["detail"])
+        self.ejecutar(self.orden, self.carga, 250)
+        self.assertEqual(self.corregir(60, motivo="").status_code, 400)
+        self.assertEqual(self.corregir(60, cliente=self.lectura).status_code, 403)
+        self.assertEqual(self.corregir("250.001").status_code, 400)
+        self.assertEqual(self.corregir(250).status_code, 400)
+        r = self.corregir(200)
+        self.assertEqual((r.status_code, r.data["kg_reales"]), (200, "200.000"))
+        self.assertIn("Pesaba 250 kg", r.data["preparadas"][0]["observaciones"])
+        kardex = self.kardex()
+        self.assertEqual((kardex["total"], kardex["existencias"][0]["saldo_kg"]), (1, "200.000"))
+        # No se baja de lo ya entregado, y una entrega anulada deja de contar.
+        self.salida(self.o1, 150)
+        self.assertIn("menos de 150 kg", self.corregir("149.999").data["detail"])
+        self.assertEqual(self.corregir(150).status_code, 200)
+        self.assertEqual(self.kardex()["existencias"][0]["saldo_kg"], "0.000")
+
     def test_salida_consume_saldo_y_se_anula(self):
         self.ejecutar(self.orden, self.carga, 200)
         self.assertEqual(self.salida(self.o2, 10).status_code, 400)  # sin mezcla asignada

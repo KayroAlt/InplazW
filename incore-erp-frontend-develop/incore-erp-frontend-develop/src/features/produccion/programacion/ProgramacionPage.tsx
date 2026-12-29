@@ -63,6 +63,8 @@ interface Edicion {
   planId: number | null;
   /** Versión que se está cambiando; solo al reprogramar. */
   version?: number;
+  /** Cuándo se guardó por última vez el borrador que se está cambiando. */
+  visto?: string;
   areaId: number;
   lunes: string;
   lineas: LineaBorrador[];
@@ -145,7 +147,7 @@ export default function ProgramacionPage() {
     if (!puede || !area) return null;
     const base = { areaId: area.id, lunes: semana, motivo: "", cambios: false };
     if (cronograma?.estado === "borrador") {
-      return tablero ? { ...base, modo: "borrador", planId: cronograma.id, lineas: borradorDesdeTablero(tablero) } : null;
+      return tablero ? { ...base, modo: "borrador", planId: cronograma.id, visto: tablero.cronograma.actualizado_en, lineas: borradorDesdeTablero(tablero) } : null;
     }
     return !cronograma && semanaLista && !semanaTerminada ? { ...base, modo: "nuevo", planId: null, lineas: [] } : null;
   }, [puede, area, cronograma, tablero, semanaLista, semana, semanaTerminada]);
@@ -165,7 +167,7 @@ export default function ProgramacionPage() {
   const sinProgramar = porProgramar(cronograma && !tablero ? [] : pendQ.data ?? [], enPlan);
   const saldos = activa ? sinProgramar.filter(p => p.arrastre && !activa.lineas.some(l => l.orden_produccion === p.orden_produccion.id)) : [];
   const puntos = activa && area
-    ? puntosPorRevisar({ lineas: activa.lineas, maquinas: area.maquinas, pendientes: pendQ.data, sinProgramar, lunes: semana, reprograma })
+    ? puntosPorRevisar({ lineas: activa.lineas, maquinas: area.maquinas, pendientes: pendQ.data, sinProgramar, lunes: semana, reprograma, antes: reprograma && tablero ? borradorDesdeTablero(tablero) : [] })
     : [];
 
   /* ------------------------------------------------------------ navegación */
@@ -260,19 +262,19 @@ export default function ProgramacionPage() {
     });
   }
 
-  const guardarBorrador = () => guardarCon(async (lineas, { modo, planId }, areaId) => {
+  const guardarBorrador = () => guardarCon(async (lineas, { modo, planId, visto }, areaId) => {
     const r = modo === "nuevo"
       ? await acciones.crear.mutateAsync({ area_produccion: areaId, fecha_inicio: semana, lineas })
-      : await acciones.guardar.mutateAsync({ id: planId!, lineas });
+      : await acciones.guardar.mutateAsync({ id: planId!, lineas, visto });
     return `Borrador del cronograma N° ${r.cronograma.numero} guardado.`;
   });
 
-  const publicar = () => guardarCon(async (lineas, { modo, planId }, areaId) => {
+  const publicar = () => guardarCon(async (lineas, { modo, planId, visto }, areaId) => {
     const r = modo === "nuevo"
       ? await acciones.publicar.mutateAsync({
         id: (await acciones.crear.mutateAsync({ area_produccion: areaId, fecha_inicio: semana, lineas })).cronograma.id,
       })
-      : await acciones.publicar.mutateAsync({ id: planId!, lineas });
+      : await acciones.publicar.mutateAsync({ id: planId!, lineas, visto });
     return `Cronograma N° ${r.cronograma.numero} publicado.`;
   });
 

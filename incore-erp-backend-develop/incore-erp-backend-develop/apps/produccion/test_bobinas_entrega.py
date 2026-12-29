@@ -70,6 +70,14 @@ class ElegirBobinasTests(BobinasBase):
         self.assertEqual([(b["numero"], b["llego"]) for b in detalle], [("1", False), ("2", True)])
         self.assertEqual(self.listas(), ["3", "4"])
 
+    def test_si_falta_el_peso_de_una_entera_pide_cual(self):
+        entrega = self.llevar(130, self.b1, self.b2, self.b3)
+        self.assertIn("falta lo de una pieza entera", self.llego(entrega, 100, 400, motivo="Falta un rollo"))
+        self.assertIn("falta lo de una pieza entera", self.llego(entrega, 40, 400, motivo="x", bobinas=[self.b1, self.b2]))
+        # Menos que una bobina: se dañó parte o la balanza marca distinto.
+        self.llego(entrega, 125, motivo="Rollo dañado")
+        self.assertEqual(self.disponibles(), ["1", "2", "3"])
+
     def test_devolver_las_deja_otra_vez_listas(self):
         entrega = self.llevar(100, self.b1, self.b2)
         self.assertEqual(self.wip(f"{entrega}/devolver", {"motivo": "Sin etiqueta"}).status_code, 200)

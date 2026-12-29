@@ -25,7 +25,7 @@ export function SeccionTintas({ hoja, etapa, editable, ocupado, onGuardar }: {
       <summary>
         <span><b>Tintas y solventes</b><small>{mayuscula(pendiente) || (camaras ? `${camaras} ${camaras === 1 ? "cámara" : "cámaras"}` : "Pide aquí a Almacenes")}</small></span>
       </summary>
-      <TintasEtapa etapa={etapa} />
+      <TintasEtapa etapa={etapa} camaras={hoja.insumos} />
       <Insumos insumos={hoja.insumos} editable={editable} ocupado={ocupado} onGuardar={onGuardar} />
     </details>
   );

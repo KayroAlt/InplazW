@@ -87,6 +87,11 @@ class CantidadesSerializer(serializers.Serializer):
     motivo = TextoField()
 
 
+class RecepcionSerializer(CantidadesSerializer):
+    # Líneas que el operador ya había contado en el peso inicial de su cámara.
+    incluidas = serializers.ListField(child=serializers.IntegerField(), max_length=50, required=False, default=list)
+
+
 class DevolucionEntradaSerializer(serializers.Serializer):
     operacion = serializers.IntegerField()
     articulo = ArticuloField()
@@ -108,7 +113,7 @@ def _ref(articulo) -> dict:
     }
 
 
-def articulo_json(articulo, inventario) -> dict:
+def articulo_json(articulo, inventario, otros: Decimal = Decimal("0")) -> dict:
     tinta = isinstance(articulo, Pintura)
     return {
         **_ref(articulo),
@@ -118,6 +123,8 @@ def articulo_json(articulo, inventario) -> dict:
         "proveedor": articulo.proveedor,
         "activo": articulo.activo,
         "saldo": str(inventario.cantidad if inventario else Decimal("0.00")),
+        # En otro almacén: no se entrega desde aquí.
+        "en_otro_almacen": str(otros),
     }
 
 

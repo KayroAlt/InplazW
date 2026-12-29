@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 
-from apps.inventario.models import Disolvente, Inventario, MovimientoInventario, PedidoTintas, Pintura
+from apps.inventario.models import Almacen, Disolvente, Inventario, MovimientoInventario, PedidoTintas, Pintura
 from apps.produccion.models import InsumoFlexografia, ParametrosFlexografiaOT, ProduccionOperacion
 from apps.produccion.test_registro import RegistroBase
 
@@ -119,9 +119,11 @@ class TintasTests(RegistroBase):
         self.recibido()
         InsumoFlexografia.objects.update(tinta_final=Decimal("4.5"))
         fila = self.etapa()["en_area"][0]
-        self.assertEqual((fila["por_devolver"], fila["sugerida"]), ("7.00", "4.50"))
+        # Ya pesó lo que quedó: los otros 2,50 kg se usaron y no se pueden devolver.
+        self.assertEqual((fila["por_devolver"], fila["sugerida"]), ("4.50", "4.50"))
         datos = {"operacion": self.flexo.id, "articulo": self.azul["clave"], "cantidad": "4.5", "motivo": "Sobrante"}
-        self.post("devoluciones", {**datos, "cantidad": "7.01"}, 400, self.op)
+        r = self.post("devoluciones", {**datos, "cantidad": "7"}, 400, self.op)
+        self.assertIn("corrige primero ese peso final", str(r))
         self.post("devoluciones", {**datos, "motivo": ""}, 400, self.op)
         d = self.post("devoluciones", datos, 201, self.op)
         self.assertEqual((self.saldo(self.azul), self.etapa()["en_area"][0]["sugerida"]), ("13.00", "0.00"))
@@ -129,10 +131,32 @@ class TintasTests(RegistroBase):
         self.post(f"devoluciones/{d['id']}/recibir", {"recibida": "4", "motivo": "Pesó menos"})
         self.assertEqual(self.saldo(self.azul), "17.00")
         self.post(f"devoluciones/{d['id']}/anular", {"motivo": "x"}, 400, self.op)
+        InsumoFlexografia.objects.update(tinta_final=Decimal("7"))
         d = self.post("devoluciones", {**datos, "cantidad": "2.5"}, 201, self.op)
         self.post("devoluciones", {**datos, "cantidad": "0.01"}, 400, self.op)
         self.post(f"devoluciones/{d['id']}/anular", {"motivo": "Se va a usar"}, cliente=self.op)
         self.assertEqual(self.etapa()["en_area"][0]["por_devolver"], "2.50")
+
+    def test_lo_que_ya_estaba_en_el_inicial_no_se_suma_otra_vez(self):
+        p = self.pedir()
+        self.mover(p, "entregar", "7", "8")
+        # El operador escribió la tinta antes de confirmar que la recibió.
+        InsumoFlexografia.objects.create(produccion_operacion=self.flexo, camara=1, color="Azul", tinta_inicial=7, usuario=self.operador)
+        tinta, solvente = p["lineas"]
+        self.post(f"pedidos/{p['id']}/recibir", {
+            "lineas": [{"linea": tinta["id"], "cantidad": "7"}, {"linea": solvente["id"], "cantidad": "8"}], "incluidas": [tinta["id"]],
+        }, cliente=self.op)
+        camara = InsumoFlexografia.objects.get()
+        self.assertEqual((camara.tinta_inicial, camara.solvente_inicial, camara.tinta_tipo), (7, 8, "PA"))
+        self.recibido((1, self.azul, "2"))
+        camara.refresh_from_db()
+        self.assertEqual(camara.tinta_inicial, 9)
+
+    def test_avisa_del_saldo_en_otro_almacen(self):
+        otro = Almacen.objects.create(codigo="ALM-02", nombre="Planta")
+        Inventario.objects.create(almacen=otro, pintura_id=int(self.azul["clave"].split("-")[1]), cantidad=5, unidad_medida="kg")
+        fila = next(a for a in self.almacen.get(URL).data["articulos"] if a["clave"] == self.azul["clave"])
+        self.assertEqual((fila["saldo"], fila["en_otro_almacen"]), ("20.00", "5.00"))
 
     # ------------------------------------------------------------ reglas
 

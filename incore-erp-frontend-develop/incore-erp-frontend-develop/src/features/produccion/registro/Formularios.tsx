@@ -9,7 +9,7 @@ import { fmt } from "../programacion/programacion.model";
 import { useBorrador } from "./borrador";
 import { BolsasRaras, SePasaria } from "./KilosDeMas";
 import type { TipoRenglon } from "./registro.api";
-import { DESPERDICIO, editable, hora, leerPeso, mayuscula, siguienteNumero, TIPO_DE_AREA, TIPOS_DESPERDICIO } from "./registro.model";
+import { DESPERDICIO, dudaPeso, editable, hora, horaDeAyer, leerPeso, mayuscula, siguienteNumero, TIPO_DE_AREA, TIPOS_DESPERDICIO } from "./registro.model";
 import type { AreaRegistro, BobinaDisponible, DatosBobina, DatosCorte, DatosPieza, DatosRenglon, Hoja, TipoDesperdicio } from "./registro.types";
 
 export function Campo({ label, ancho, children }: { label: string; ancho?: boolean; children: ReactNode }) {
@@ -26,9 +26,11 @@ export function Texto({ label, valor, onChange, numero, foco, ancho, max, ayuda 
   max?: number;
   ayuda?: string;
 }) {
+  const duda = numero && label.endsWith("(kg)") ? dudaPeso(valor) : null;
   return (
     <Campo label={label} ancho={ancho}>
       <input className="pid-input" inputMode={numero ? "decimal" : undefined} autoFocus={foco} maxLength={max} placeholder={ayuda} autoComplete="off" value={valor} onChange={e => onChange(e.target.value)} />
+      {duda && <small className="reg-nota">{duda}</small>}
     </Campo>
   );
 }
@@ -36,6 +38,7 @@ export function Texto({ label, valor, onChange, numero, foco, ancho, max, ayuda 
 /** El dato principal del formulario, en grande. */
 function Grande({ label, valor, onChange, foco, unidad = "kg" }: { label: string; valor: string; onChange: (valor: string) => void; foco?: boolean; unidad?: string }) {
   const id = useId();
+  const duda = unidad === "kg" ? dudaPeso(valor) : null;
   return (
     <div className="reg-grande">
       <label htmlFor={id}>{label}</label>
@@ -43,6 +46,7 @@ function Grande({ label, valor, onChange, foco, unidad = "kg" }: { label: string
         <input id={id} className="pid-input" inputMode="decimal" autoFocus={foco} autoComplete="off" placeholder="0" value={valor} onChange={e => onChange(e.target.value)} />
         <b>{unidad}</b>
       </div>
+      {duda && <p className="reg-nota">{duda}</p>}
     </div>
   );
 }
@@ -175,11 +179,13 @@ function useRenglon(clave: string, area: AreaRegistro, operadores: string, inici
     </>
   ) : <button type="button" className="reg-boton" onClick={() => setHubo(true)}>+ Hubo {DESPERDICIO}</button>;
   const operador = <Texto label="Operador(es)" ancho max={200} valor={r.operadores} onChange={poner("operadores")} />;
+  const ayer = horaDeAyer(r.inicio, r.fin);
   const datos = abierto ? (
     <div className="reg-campos reg-datos-renglon">
       {!falta && operador}
       <Campo label="Empezó"><input type="time" className="pid-input" value={r.inicio} onChange={e => poner("inicio")(e.target.value)} /></Campo>
       <Campo label="Terminó (vacía = ahora)"><input type="time" className="pid-input" value={r.fin} onChange={e => poner("fin")(e.target.value)} /></Campo>
+      {ayer && <p className="reg-nota ancho">{ayer}</p>}
       <Texto label="Nota" ancho max={1000} valor={r.observaciones} onChange={poner("observaciones")} />
     </div>
   ) : (

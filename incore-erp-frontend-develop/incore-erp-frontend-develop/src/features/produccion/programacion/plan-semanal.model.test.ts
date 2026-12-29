@@ -106,4 +106,13 @@ describe("puntos por revisar", () => {
     ]);
     expect(puntos[1].arreglo).toEqual({ texto: "Marcar", marcar: [2, 3] });
   });
+
+  it("avisa si se quita del plan un ID que ya se está trabajando", () => {
+    const antes = [linea(1, 1, "100", { procesado: 40 }), linea(2, 1, "50"), linea(3, 1, "80", { procesado: 80, terminado: true })];
+    const quedan = [linea(4, 2, "10")];
+    const puntos = revisar(quedan, [pendiente(4, "10")], { reprograma: true, antes }).filter(p => p.key.startsWith("quitado"));
+    expect(puntos.map(p => [p.titulo, p.bloquea])).toEqual([["OT-1", undefined]]);
+    expect(puntos[0].texto).toContain("en EXT-01: van 40 de 100 kg");
+    expect(puntos[0].arreglo).toMatchObject({ lineas: [quedan[0], antes[0]] });
+  });
 });
