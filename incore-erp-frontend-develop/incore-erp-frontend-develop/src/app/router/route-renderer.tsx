@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { Route, Routes } from "react-router-dom";
 
+import { LimiteError } from "../errors/LimiteError";
 import { RouteGuard, type RouteAccessResult } from "./route-guard";
 import type { AppRoute } from "./route.types";
 
@@ -123,10 +124,12 @@ const renderRoute = (
 
 export const RouteRenderer = ({ routes, canAccess }: RouteRendererProps) => {
   return (
-    <Suspense fallback={<div>Cargando...</div>}>
-      <Routes>
-        {routes.map((route, index) => renderRoute(route, index, canAccess))}
-      </Routes>
-    </Suspense>
+    <LimiteError>
+      <Suspense fallback={<div>Cargando...</div>}>
+        <Routes>
+          {routes.map((route, index) => renderRoute(route, index, canAccess))}
+        </Routes>
+      </Suspense>
+    </LimiteError>
   );
 };

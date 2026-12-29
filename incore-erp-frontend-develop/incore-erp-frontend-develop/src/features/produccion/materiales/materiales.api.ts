@@ -50,6 +50,8 @@ export const materialesApi = {
     api.post<OrdenPreparada>(`${BASE}preparadas/${preparada}/alistar/`, { material, listo }),
   finalizar: (preparada: number, kg_reales: string, observaciones: string) =>
     api.post<OrdenPreparada>(`${BASE}preparadas/${preparada}/finalizar/`, { kg_reales, observaciones }),
+  corregirPeso: (preparada: number, kg_reales: string, motivo: string) =>
+    api.post<OrdenPreparada>(`${BASE}preparadas/${preparada}/corregir-peso/`, { kg_reales, motivo }),
 
   kardex: (filtro: FiltroKardex) => api.get<Kardex>(`${BASE}kardex/`, { params: { ...filtro } }),
   salida: (orden_produccion: number, kg: string, observaciones: string) =>

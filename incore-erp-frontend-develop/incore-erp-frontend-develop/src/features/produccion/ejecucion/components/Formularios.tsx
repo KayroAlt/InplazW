@@ -1,28 +1,19 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { SePasaria } from "../../registro/KilosDeMas";
-import { DESPERDICIO, TIPO_DE_AREA } from "../../registro/registro.model";
+import { DESPERDICIO, editable, TIPO_DE_AREA } from "../../registro/registro.model";
 import type { AreaRegistro, Hoja } from "../../registro/registro.types";
 import { fmt, num } from "../../programacion/programacion.model";
 import { CLASIFICACIONES_MERMA, leerCantidad } from "../ejecucion.model";
-import type { RegistroMerma, ResultadoCalidad, Unidad } from "../ejecucion.types";
+import type { RegistroMerma, ResultadoCalidad } from "../ejecucion.types";
 
 function Campo({ label, children }: { label: string; children: ReactNode }) {
   return <label className="eje-campo"><span>{label}</span>{children}</label>;
 }
 
-function SelectUnidad({ value, onChange }: { value: Unidad; onChange: (u: Unidad) => void }) {
-  return (
-    <select className="pid-select" value={value} onChange={e => onChange(e.target.value as Unidad)}>
-      <option value="kg">kg</option>
-      <option value="unidad">unidades</option>
-    </select>
-  );
-}
-
-export function FormMerma({ area, hoja, ocupado, onEnviar }: { area: AreaRegistro; hoja: Hoja; ocupado: boolean; onEnviar: (datos: RegistroMerma) => void }) {
-  const [cantidad, setCantidad] = useState("");
-  const [unidad, setUnidad] = useState<Unidad>("kg");
+/** `sobrante`: kg que quedaron al terminar la etapa; solo se anota hasta ahí. */
+export function FormMerma({ area, hoja, sobrante, ocupado, onEnviar }: { area: AreaRegistro; hoja: Hoja; sobrante?: string; ocupado: boolean; onEnviar: (datos: RegistroMerma) => void }) {
+  const [cantidad, setCantidad] = useState(sobrante ? editable(sobrante) : "");
   const [clasificacion, setClasificacion] = useState<string>(TIPO_DE_AREA[area]);
   const [observaciones, setObservaciones] = useState("");
   const [error, setError] = useState("");
@@ -33,18 +24,18 @@ export function FormMerma({ area, hoja, ocupado, onEnviar }: { area: AreaRegistr
     e.preventDefault();
     const n = leerCantidad(cantidad);
     if (n === null) return setError("Escribe una cantidad mayor que 0.");
+    if (sobrante && n > num(sobrante)) return setError(`Solo sobran ${fmt(sobrante, 2)} kg.`);
     setError("");
-    onEnviar({ cantidad: n.toFixed(2), unidad_medida: unidad, clasificacion, observaciones: observaciones.trim() });
+    onEnviar({ cantidad: n.toFixed(2), unidad_medida: "kg", clasificacion, observaciones: observaciones.trim() });
   };
 
   return (
-    <form className="eje-form" aria-label="Registrar merma" onSubmit={enviar}>
+    <form className="eje-form" aria-label="Registrar desperdicio" onSubmit={enviar}>
       <div className="eje-campos">
-        <Campo label="Cantidad"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
-        <Campo label="Unidad"><SelectUnidad value={unidad} onChange={setUnidad} /></Campo>
+        <Campo label="Cantidad (kg)"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
         <Campo label="Clasificación">
           <select className="pid-select" value={clasificacion} onChange={e => setClasificacion(e.target.value)}>
-            {CLASIFICACIONES_MERMA.map(([valor, label]) => <option key={valor} value={valor}>{label}</option>)}
+            {CLASIFICACIONES_MERMA.filter(([valor]) => !sobrante || valor !== "producto_no_conforme").map(([valor, label]) => <option key={valor} value={valor}>{label}</option>)}
           </select>
         </Campo>
         <Campo label="Observaciones"><input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
@@ -53,7 +44,7 @@ export function FormMerma({ area, hoja, ocupado, onEnviar }: { area: AreaRegistr
         <p className="reg-nota">Ya hay {fmt(hoja.totales.kg_no_conforme, 2)} kg marcados «Con defecto» en lo anotado. No los anotes otra vez aquí.</p>
       )}
       {/* Lo no conforme ya se contó al producirlo. */}
-      <SePasaria hoja={hoja} sumar={unidad === "kg" && !noConforme ? leerCantidad(cantidad) ?? 0 : 0} />
+      <SePasaria hoja={hoja} sumar={!noConforme ? leerCantidad(cantidad) ?? 0 : 0} />
       {error && <p className="eje-error" role="alert">{error}</p>}
       <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar {DESPERDICIO}</button>
     </form>

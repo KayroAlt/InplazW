@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { ChevronLeft, X } from "lucide-react";
-import { Outlet, useNavigate } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { Header } from "../../components/navigation/Header";
 
@@ -10,13 +10,17 @@ import { SidebarNavigationLink } from "../../components/navigation/SidebarNaviga
 
 import { navigationItems } from "../../app/config/navigation";
 
+import { LimiteError } from "@/app/errors/LimiteError";
+import { LoadingState } from "@/components/ui/States";
 import { useAuthStore } from "@/app/store/auth.store";
 import { useMarcarNotificacionLeida, useMarcarTodasNotificacionesLeidas, useNotificaciones, useNotificacionesNoLeidasCount } from "@/features/notificaciones/notificaciones.hooks";
+import { Buscador } from "@/features/produccion/ejecucion/Buscador";
 import type { HeaderNotification } from "../../components/navigation/Header";
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { user, roles, logout } = useAuthStore();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { data: notificationData = [] } = useNotificaciones();
   const { data: unreadData } = useNotificacionesNoLeidasCount();
   const markRead = useMarcarNotificacionLeida();
@@ -108,6 +112,7 @@ export function AppLayout() {
           title="INPLAZ"
           search
           searchPlaceholder="Buscar..."
+          renderSearchResults={(texto, cerrar) => <Buscador texto={texto} pantallas={visibleNavigationItems} onCerrar={cerrar} />}
           showMenuButton
           onMenuClick={() => setMobileOpen(true)}
           user={headerUser}
@@ -119,7 +124,11 @@ export function AppLayout() {
         />
 
         <main className="min-w-0 flex-1 overflow-x-hidden bg-background p-4 md:p-6">
-          <Outlet />
+          <LimiteError ruta={pathname}>
+            <Suspense fallback={<LoadingState message="Cargando…" />}>
+              <Outlet />
+            </Suspense>
+          </LimiteError>
         </main>
       </div>
     </div>

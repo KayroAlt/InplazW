@@ -104,7 +104,7 @@ export function maximoDe(linea: LineaBorrador, pendientes: IdPendiente[], reprog
   return Math.round((num(p?.kg_libre) + (reprograma ? linea.conforme : 0)) * 100) / 100;
 }
 
-export function puntosPorRevisar({ lineas, maquinas, pendientes, sinProgramar, lunes, reprograma }: {
+export function puntosPorRevisar({ lineas, maquinas, pendientes, sinProgramar, lunes, reprograma, antes = [] }: {
   lineas: LineaBorrador[];
   maquinas: MaquinaArea[];
   /** undefined mientras se consultan: sin ellos no se conoce el saldo de cada ID. */
@@ -112,6 +112,8 @@ export function puntosPorRevisar({ lineas, maquinas, pendientes, sinProgramar, l
   sinProgramar: IdPorProgramar[];
   lunes: string;
   reprograma: boolean;
+  /** Las líneas publicadas, al reprogramar. */
+  antes?: LineaBorrador[];
 }): Punto[] {
   const puntos: Punto[] = [];
   const cambiar = (linea: LineaBorrador, cambio: Partial<LineaBorrador>) => lineas.map(l => (l === linea ? { ...l, ...cambio } : l));
@@ -127,6 +129,16 @@ export function puntosPorRevisar({ lineas, maquinas, pendientes, sinProgramar, l
       arreglo: maximo === null ? undefined
         : maximo > TOLERANCIA ? { texto: `Usar ${kgTexto(maximo)} kg`, lineas: cambiar(l, { cantidad: kgTexto(maximo) }) }
           : { texto: "Quitar del plan", lineas: lineas.filter(x => x !== l) },
+    });
+  }
+
+  for (const l of antes) {
+    if (l.terminado || l.procesado <= TOLERANCIA || lineas.some(x => x.orden_produccion === l.orden_produccion)) continue;
+    const codigo = maquinas.find(m => m.id === l.equipo)?.codigo;
+    puntos.push({
+      key: `quitado-${l.key}`, titulo: l.numero,
+      texto: `lo quitas del plan y ya se está trabajando${codigo ? ` en ${codigo}` : ""}: van ${kgTexto(l.procesado)} de ${l.cantidad} kg`,
+      arreglo: { texto: "Dejarlo en el plan", lineas: [...lineas, l] },
     });
   }
 

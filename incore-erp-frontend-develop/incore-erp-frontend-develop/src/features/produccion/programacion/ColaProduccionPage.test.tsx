@@ -79,7 +79,7 @@ describe("Trabajos del día", () => {
     expect(api.trabajosDia).toHaveBeenCalledWith({ area: 1 });
     expect(await sigue()).toHaveTextContent("EXT-02 no tiene trabajo para hoy");
     expect(await sigue()).toHaveTextContent("Hecho hoy: 250 de 2.000 kg");
-    expect(screen.getByRole("button", { name: /^Extrusión/ })).toHaveTextContent("12% hecho");
+    expect(screen.getByRole("button", { name: /^Extrusión/ })).toHaveTextContent("13% hecho");
     expect(screen.getByRole("button", { name: /^Confección/ })).toHaveTextContent("Sin plan");
     expect(screen.getByRole("button", { name: "lunes 21 de diciembre" })).toHaveTextContent("1.900 kg hechos");
   });
@@ -172,8 +172,8 @@ describe("Trabajos del día", () => {
     expect(await tarjetaDe("EXT-01")).toHaveTextContent("Falta que llegue de Extrusión");
     expect(await tarjetaDe("EXT-02")).toHaveTextContent("Motivo: Corte de luz.");
     expect(await tarjetaDe("EXT-03")).toHaveTextContent("Está haciendo OT-9, que en el plan era de EXT-01.");
-    await user.click(screen.getByRole("button", { name: "Ver en Ejecución" }));
-    expect(ruta()).toBe("/produccion/ejecucion");
+    await user.click(screen.getByRole("button", { name: "Ver OT-1 en Ejecución" }));
+    expect(ruta()).toBe("/produccion/ejecucion?id=1");
   });
 
   it("un día pasado solo se consulta y permite volver a hoy", async () => {

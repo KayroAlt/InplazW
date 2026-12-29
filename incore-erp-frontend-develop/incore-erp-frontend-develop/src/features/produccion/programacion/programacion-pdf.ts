@@ -4,7 +4,7 @@ import { jsPDF } from "jspdf";
 import {
   avanceDeId, etapaActual, etiquetaJornada, etiquetaVersion, faltaMaterial, notaEvaluacion, resumenEvaluacion,
 } from "./programacion.reportes";
-import { addDays, fmt, fmtBs, fmtPct } from "./programacion.model";
+import { addDays, fechaDoc, fmt, fmtBs, fmtPct, num } from "./programacion.model";
 import type { ColaTrabajo, DocumentoCronograma, EvaluacionCronograma, IdBasico } from "./programacion.types";
 
 /* jsPDF con Helvetica solo admite Latin-1: se reemplazan los caracteres que no entran. */
@@ -193,8 +193,8 @@ export function construirPdfCronograma(d: DocumentoCronograma): DocumentoPdf {
   const pdf = new DocumentoPdf("portrait");
   pdf.encabezado("INPLAZ SRL · INCORE · PROGRAMACIÓN", `Cronograma semanal · ${c.area?.nombre ?? ""}`, [
     `N° ${c.numero ?? "—"} / ${etiquetaVersion(d.version)} · ${d.estado_label}`,
-    c.fecha_inicio ? `${c.fecha_inicio} 07:00 → ${addDays(c.fecha_inicio, 7)} 07:00` : "",
-    c.fecha_fin ? `Cierre: ${addDays(c.fecha_fin, 1)} 07:00` : "",
+    c.fecha_inicio ? `Del ${fechaDoc(c.fecha_inicio)} 07:00 al ${fechaDoc(addDays(c.fecha_inicio, 7))} 07:00` : "",
+    c.fecha_fin ? `Cierre: ${fechaDoc(addDays(c.fecha_fin, 1))} 07:00` : "",
   ]);
   if (d.historico) pdf.nota(`Versión sustituida${d.sustituido_en ? ` el ${new Date(d.sustituido_en).toLocaleString("es-BO")}` : ""}${d.sustituido_por ? ` por ${d.sustituido_por}` : ""}. Motivo: ${d.motivo || "—"}`);
   else if (d.motivo) pdf.nota(`Último cambio: ${d.motivo}`);
@@ -203,7 +203,7 @@ export function construirPdfCronograma(d: DocumentoCronograma): DocumentoPdf {
     { titulo: "ID / producto", ancho: 78 },
     { titulo: "Día", ancho: 18 },
     { titulo: "Plan kg", ancho: 20, alinear: "right" },
-    { titulo: "Hecho", ancho: 20, alinear: "right" },
+    { titulo: "Hecho", ancho: 26, alinear: "right" },
     { titulo: "Pendiente", ancho: 20, alinear: "right" },
   ];
   if (!d.maquinas.length) pdf.linea("Cronograma sin IDs.");
@@ -214,9 +214,9 @@ export function construirPdfCronograma(d: DocumentoCronograma): DocumentoPdf {
         celdas: [
           String(i + 1),
           `${idTexto(l)}\n${productoTexto(l.producto, l.pedido?.cliente)}`,
-          l.fecha_programada ?? "Semana",
+          l.fecha_programada ? fechaDoc(l.fecha_programada).slice(0, 5) : "Semana",
           fmt(l.kg_plan),
-          fmt(l.kg_procesados),
+          `${fmt(l.kg_procesados)}${num(l.kg_no_conformes) > 0 ? `\n${fmt(l.kg_no_conformes)} rechazados` : ""}`,
           fmt(l.kg_saldo),
         ],
       })),
@@ -230,7 +230,7 @@ export function construirPdfCronograma(d: DocumentoCronograma): DocumentoPdf {
     ["Hecho kg", fmt(d.totales.kg_procesados)],
     ["Pendiente kg", fmt(d.totales.kg_saldo)],
   ]);
-  pdf.nota("Hecho: producción registrada del ID en el área durante la semana (lunes 07:00 a lunes 07:00).");
+  pdf.nota("Hecho: producción registrada del ID en el área durante la semana (lunes 07:00 a lunes 07:00). Los kg rechazados por Calidad vuelven a quedar pendientes.");
   pdf.pie(`Generado ${ahora()}`);
   return pdf;
 }
@@ -244,7 +244,7 @@ export function construirPdfAvance(l: IdBasico, consulta: string): DocumentoPdf 
     `${l.orden_produccion.numero}${l.pedido ? ` / ${l.pedido.numero}` : ""}`,
     `Consulta: ${consulta}`,
   ]);
-  pdf.linea(`Cliente: ${l.pedido?.cliente || "—"}    Entrega comprometida: ${l.pedido?.fecha_entrega?.slice(0, 10) ?? "Sin fecha"}`);
+  pdf.linea(`Cliente: ${l.pedido?.cliente || "—"}    Entrega comprometida: ${l.pedido?.fecha_entrega ? fechaDoc(l.pedido.fecha_entrega) : "Sin fecha"}`);
   pdf.linea(`${l.producto?.nombre ?? "Producto"} · ${[l.producto?.medida, l.producto?.material?.toUpperCase()].filter(Boolean).join(" · ") || "—"}`, { bold: true });
   pdf.linea(`Estado: ${etapaActual(l)}`);
   pdf.y += 2;
@@ -308,7 +308,7 @@ export function construirPdfCola(c: ColaTrabajo): DocumentoPdf {
     c.trabajos.length
       ? [
         ...c.trabajos.map(t => ({
-          celdas: [t.jornada, t.referencia, etiquetaVersion(t.version), t.equipo?.codigo ?? "—", `${idTexto(t)}\n${productoTexto(t.producto)}`,
+          celdas: [fechaDoc(t.jornada), t.referencia, etiquetaVersion(t.version), t.equipo?.codigo ?? "—", `${idTexto(t)}\n${productoTexto(t.producto)}`,
             fmt(t.kg_habilitados, 2), fmt(t.kg_hechos, 2), fmt(t.kg_saldo, 2), t.estado_label],
         })),
         { celdas: ["", "", "", "", "Total", fmt(c.trabajos.reduce((s, t) => s + Number(t.kg_habilitados), 0), 2), fmt(c.resumen.kg_hechos, 2), fmt(c.resumen.kg_saldo, 2), ""], tipo: "total" as const },
@@ -327,7 +327,7 @@ export function construirPdfEvaluacion(e: EvaluacionCronograma): DocumentoPdf {
   const pdf = new DocumentoPdf("landscape");
   pdf.encabezado("INPLAZ SRL · INCORE · PROGRAMACIÓN", `Evaluación semanal · ${c.area?.nombre ?? ""}`, [
     `N° ${c.numero ?? "—"} / ${etiquetaVersion(c.version)} · ${c.estado_visual_label}`,
-    c.fecha_inicio && c.fecha_fin ? `${c.fecha_inicio} → ${c.fecha_fin}` : "",
+    c.fecha_inicio && c.fecha_fin ? `Del ${fechaDoc(c.fecha_inicio)} al ${fechaDoc(c.fecha_fin)}` : "",
   ]);
   pdf.kpis(resumenEvaluacion(e).map(k => [k.titulo, k.valor]));
   pdf.tabla(

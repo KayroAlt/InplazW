@@ -48,6 +48,8 @@ export interface HeaderProps {
   search?: boolean;
   searchPlaceholder?: string;
   onSearch?: (value: string) => void;
+  /** Resultados de lo escrito. Enter pulsa el primer elemento marcado con `data-resultado`. */
+  renderSearchResults?: (value: string, close: () => void) => ReactNode;
 
   user?: HeaderUser;
   userActions?: HeaderUserAction[];
@@ -73,6 +75,7 @@ export function Header({
   search = false,
   searchPlaceholder = "Buscar...",
   onSearch,
+  renderSearchResults,
 
   user,
   userActions = [],
@@ -96,6 +99,7 @@ export function Header({
   const [userOpen, setUserOpen] = useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = unreadNotificationsCount ?? notifications.filter(
     (notification) => !notification.read,
@@ -161,6 +165,12 @@ export function Header({
 
   const handleSearchSubmit = () => {
     onSearch?.(searchValue);
+    resultsRef.current?.querySelector<HTMLElement>("[data-resultado]")?.click();
+  };
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearchValue("");
   };
 
   /**
@@ -510,14 +520,12 @@ export function Header({
               </button>
             </div>
 
-            <div className="p-4">
-              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Buscar
-              </p>
-
-              <p className="mt-2 text-sm text-muted-foreground">
-                Escribe lo que deseas encontrar en el sistema.
-              </p>
+            <div ref={resultsRef} className="max-h-[60vh] overflow-y-auto p-4">
+              {renderSearchResults?.(searchValue, closeSearch) ?? (
+                <p className="text-sm text-muted-foreground">
+                  Escribe lo que deseas encontrar en el sistema.
+                </p>
+              )}
             </div>
           </div>
         </div>

@@ -16,6 +16,7 @@ from apps.produccion.models import OrdenProduccion, OrdenRuta, ProduccionOperaci
 from apps.produccion.permisos import puede_ejecutar, puede_gestionar
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
+from apps.produccion.services.formato import nombre_desperdicio
 from apps.produccion.services.liberacion_service import RUTAS_VERSION
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
 from apps.productos.services.homologacion_service import (
@@ -343,7 +344,7 @@ def detalle(orden_id, usuario):
         fila["mermas"] = [
             {
                 "id": m.id,
-                "clasificacion": m.get_clasificacion_display() or "",
+                "clasificacion": nombre_desperdicio(m),
                 "cantidad": prog._q(m.cantidad),
                 "unidad": m.unidad_medida,
                 "fecha": m.fecha_merma,

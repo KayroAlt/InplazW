@@ -20,7 +20,9 @@ export const tintasApi = {
   pedir: (operacion: number, lineas: LineaNueva[], observaciones: string) =>
     api.post<PedidoTintas>(`${BASE}pedidos/`, { operacion, lineas, observaciones }),
   entregar: (id: number, lineas: CantidadLinea[], motivo: string) => api.post<PedidoTintas>(`${BASE}pedidos/${id}/entregar/`, { lineas, motivo }),
-  recibir: (id: number, lineas: CantidadLinea[], motivo: string) => api.post<PedidoTintas>(`${BASE}pedidos/${id}/recibir/`, { lineas, motivo }),
+  /** `incluidas`: líneas que ya estaban contadas en el peso inicial de su cámara. */
+  recibir: (id: number, lineas: CantidadLinea[], motivo: string, incluidas: number[] = []) =>
+    api.post<PedidoTintas>(`${BASE}pedidos/${id}/recibir/`, { lineas, motivo, ...(incluidas.length > 0 && { incluidas }) }),
   anular: (id: number, motivo: string) => api.post<PedidoTintas>(`${BASE}pedidos/${id}/anular/`, { motivo }),
   anularEntrega: (id: number, motivo: string) => api.post<PedidoTintas>(`${BASE}pedidos/${id}/anular-entrega/`, { motivo }),
 

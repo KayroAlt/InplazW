@@ -142,6 +142,11 @@ class FinalizarSerializer(serializers.Serializer):
     observaciones = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
 
 
+class CorregirPesoSerializer(serializers.Serializer):
+    kg_reales = KgField()
+    motivo = serializers.CharField(max_length=255)
+
+
 class SalidaSerializer(serializers.Serializer):
     orden_produccion = serializers.PrimaryKeyRelatedField(queryset=OrdenProduccion.objects.all())
     kg = KgField()

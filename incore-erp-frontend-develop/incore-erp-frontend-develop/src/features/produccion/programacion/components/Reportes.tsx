@@ -1,12 +1,12 @@
 /** Ventanas de consulta: «Ver cronograma», «Avance productivo» y «Evaluar». */
-import type { ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { FileDown } from "lucide-react";
 
 import { Modal } from "@/components/ui/Modal";
 import { RiskSignal } from "../../pedidos-ids/RiskSignal";
 import { useDocumento, useEvaluacion } from "../programacion.hooks";
-import { addDays, fmt, fmtBs, fmtPct, mensajeError, num } from "../programacion.model";
+import { addDays, fechaDoc, fmt, fmtBs, fmtPct, mensajeError, num } from "../programacion.model";
 import { construirPdfAvance, construirPdfCronograma, construirPdfEvaluacion } from "../programacion-pdf";
 import {
   avanceDeId, etapaActual, etiquetaVersion, faltaMaterial, notaEvaluacion, plazoEntrega, resumenEvaluacion,
@@ -24,9 +24,13 @@ export function Ventana({ abierta, onCerrar, titulo, subtitulo, children, pie, a
   ancha?: boolean;
   etiqueta?: string;
 }) {
+  /** Con algo escrito, Esc o un clic afuera no la cierran: se perdería. */
+  const [escrito, setEscrito] = useState(false);
+  if (!abierta && escrito) setEscrito(false);
+  const alEscribir = (e: FormEvent<HTMLDivElement>) => { if ((e.target as HTMLElement).closest("form")) setEscrito(true); };
   return (
-    <Modal open={abierta} onClose={onCerrar} size="xl" className={ancha ? "prg-modal-wide" : undefined}>
-      <div className="pid prg pid-modal" role="document" aria-label={etiqueta ?? titulo}>
+    <Modal open={abierta} onClose={onCerrar} size="xl" className={ancha ? "prg-modal-wide" : undefined} closeOnEscape={!escrito} closeOnBackdrop={!escrito}>
+      <div className="pid prg pid-modal" role="document" aria-label={etiqueta ?? titulo} onInput={alEscribir}>
         <div className="pid-modal-head">
           <div>
             <h2>{titulo}</h2>
@@ -36,7 +40,7 @@ export function Ventana({ abierta, onCerrar, titulo, subtitulo, children, pie, a
         <div className="pid-modal-body prg-modal-body">{children}</div>
         <div className="pid-modal-foot">
           {pie}
-          <button type="button" className="pid-btn blue" onClick={onCerrar}>Cerrar</button>
+          <button type="button" className="pid-btn" onClick={onCerrar}>Cerrar</button>
         </div>
       </div>
     </Modal>
@@ -125,7 +129,7 @@ export function DocumentoCronogramaModal({ planId, version, onCerrar }: {
                         {l.producto?.nombre ?? "Producto"}{l.pedido?.cliente ? ` · ${l.pedido.cliente}` : ""}<br />
                         {[l.producto?.medida, l.producto?.material?.toUpperCase()].filter(Boolean).join(" · ") || "—"}
                       </td>
-                      <td className="left">{l.fecha_programada ?? "Semana"}</td>
+                      <td className="left">{l.fecha_programada ? fechaDoc(l.fecha_programada).slice(0, 5) : "Semana"}</td>
                       <td>{fmt(l.kg_plan)}</td>
                       <td>{fmt(l.kg_procesados)}{l.kg_no_conformes && <Rechazado kg={l.kg_no_conformes} />}</td>
                       <td>{fmt(l.kg_saldo)}</td>
@@ -147,7 +151,7 @@ export function DocumentoCronogramaModal({ planId, version, onCerrar }: {
             <span>Hecho <b>{fmt(d.totales.kg_procesados)} kg</b></span>
             <span>Pendiente <b>{fmt(d.totales.kg_saldo)} kg</b></span>
           </div>
-          <p className="prg-note">Hecho: producción registrada del ID en el área durante la semana (lunes 07:00 a lunes 07:00).{d.historico ? " En versiones sustituidas solo se muestra lo planificado." : ""}</p>
+          <p className="prg-note">Hecho: producción registrada del ID en el área durante la semana (lunes 07:00 a lunes 07:00). Los kg rechazados por Calidad vuelven a quedar pendientes.{d.historico ? " En versiones sustituidas solo se muestra lo planificado." : ""}</p>
         </div>
       )}
     </Ventana>
@@ -196,7 +200,7 @@ export function AvanceProductivoModal({ linea, hoy, onCerrar }: {
         </div>
         <div className="prg-info prg-info-3">
           <div><small>Cliente</small><b>{linea.pedido?.cliente || "—"}</b></div>
-          <div><small>Entrega comprometida</small><b>{linea.pedido?.fecha_entrega?.slice(0, 10) ?? "Sin fecha"}</b></div>
+          <div><small>Entrega comprometida</small><b>{linea.pedido?.fecha_entrega ? fechaDoc(linea.pedido.fecha_entrega) : "Sin fecha"}</b></div>
           <div><small>Producto</small><b>{linea.producto?.nombre ?? "—"}</b><small>{[linea.producto?.medida, linea.producto?.material?.toUpperCase()].filter(Boolean).join(" · ") || "—"}</small></div>
         </div>
         <p className="prg-status-line">

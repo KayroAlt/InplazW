@@ -191,7 +191,7 @@ function DiaDeArea({ datos, area, puede, onJornada }: {
     },
     plan: () => navegar("/produccion/programacion"),
     hoy: () => onJornada(hoy),
-    ejecucion: () => navegar("/produccion/ejecucion"),
+    ejecucion: () => navegar(`/produccion/ejecucion?${sigue.abre?.id ? `id=${sigue.abre.id}` : `buscar=${sigue.abre?.numero ?? ""}`}`),
     planta: () => navegar(`/produccion/panel?area=${area.id}`),
   };
 

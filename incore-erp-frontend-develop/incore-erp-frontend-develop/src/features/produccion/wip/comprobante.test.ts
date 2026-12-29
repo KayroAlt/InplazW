@@ -26,7 +26,7 @@ describe("Comprobante", () => {
 
   it("una merma no tiene quien la reciba", () => {
     const c = datosComprobante({ ...traspaso, estado: "baja", origen: "Refilado", destino: "Merma", sigue: "", motivo_desvio: "Corte de orillas" });
-    expect([c.pesos, c.personas.length, c.sigue]).toEqual([[["Merma", "50 kg"]], 1, "Motivo: corte de orillas"]);
+    expect([c.pesos, c.personas.length, c.sigue]).toEqual([[["Desperdicio", "50 kg"]], 1, "Motivo: corte de orillas"]);
   });
 
   it("dice qué bobinas pasaron y cuál faltó", () => {

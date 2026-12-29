@@ -120,22 +120,24 @@ export function pdfReporte(r: ReporteId): jsPDF {
   const ultima = r.areas.at(-1);
   const unidades = num(ultima?.unidades_producidas);
   const datos: Array<[string, string]> = [
-    ["Producto", nombreProducto(r.producto)],
     ["Cliente", r.pedido?.cliente || "Sin cliente"],
     ["Pedido", r.pedido?.numero || "Sin pedido"],
     ["Pedido por", r.kg_objetivo === null ? "Sin peso" : `${kg(r.kg_objetivo)} kg`],
     ["Terminado", r.kg_terminado === null ? "Sin peso" : `${kg(r.kg_terminado)} kg`],
     ultima && unidades > 0 ? ["Unidades", `${fmt(unidades, 0)} en ${totalBultos(ultima)} ${nombreBultos(ultima).toLowerCase()}`] : ["En Almacenes", `${kg(r.kg_almacenes)} kg`],
   ];
+  // El producto va en su propio renglón: los nombres largos no caben en un tercio de la hoja.
+  h.texto("Producto", M, 32.5, 9);
+  h.texto(nombreProducto(r.producto), M + 15, 32.5, 9.5, { negrita: true, ancho: UTIL - 15 });
   const tercio = UTIL / 3;
   datos.forEach(([nombre, valor], i) => {
     const x = M + (i % 3) * tercio;
-    const y = 32.5 + Math.floor(i / 3) * 5.5;
+    const y = 38 + Math.floor(i / 3) * 5.5;
     h.texto(nombre, x, y, 9);
     const ancho = doc.getTextWidth(latin1(nombre)) + 1.8;
     h.texto(valor, x + ancho, y, 9.5, { negrita: true, ancho: tercio - ancho - 3 });
   });
-  h.y = 40;
+  h.y = 45.5;
 
   h.titulo("Qué pasó con los kilos");
   if (r.cuadre) {

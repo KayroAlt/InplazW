@@ -20,6 +20,7 @@ from apps.inventario.tintas_serializers import (
     ArticuloEntradaSerializer,
     ArticuloField,
     CantidadesSerializer,
+    RecepcionSerializer,
     DevolucionEntradaSerializer,
     DevolucionRecepcionSerializer,
     IngresoSerializer,
@@ -40,9 +41,9 @@ DEVOLUCIONES = DevolucionTintas.objects.select_related(*TRABAJO, "pintura", "dis
 
 
 def _articulos(solo_activos: bool = False) -> list[dict]:
-    saldos = svc.existencias()
+    saldos, otros = svc.existencias(), svc.en_otros_almacenes()
     filas = [*Pintura.objects.order_by("nombre"), *Disolvente.objects.order_by("nombre")]
-    return [articulo_json(a, saldos.get(svc.clave_de(a))) for a in filas if a.activo or not solo_activos]
+    return [articulo_json(a, saldos.get(svc.clave_de(a)), otros.get(svc.clave_de(a), 0)) for a in filas if a.activo or not solo_activos]
 
 
 def _recientes(consulta, abiertos: Q) -> list:
@@ -152,9 +153,9 @@ class PedidoTintasViewSet(TintasBase):
     def _json(self, pedido, codigo=status.HTTP_200_OK) -> Response:
         return Response(pedido_json(self.get_queryset().get(pk=pedido.pk)), status=codigo)
 
-    def _cantidades(self) -> tuple[dict, str]:
-        datos = self.entrada(CantidadesSerializer)
-        return {l["linea"]: l["cantidad"] for l in datos["lineas"]}, datos["motivo"]
+    def _cantidades(self, clase=CantidadesSerializer) -> tuple:
+        datos = self.entrada(clase)
+        return {l["linea"]: l["cantidad"] for l in datos["lineas"]}, datos["motivo"], *([datos["incluidas"]] if "incluidas" in datos else [])
 
     def create(self, request):
         self.exigir("puede_pedir")
@@ -176,7 +177,7 @@ class PedidoTintasViewSet(TintasBase):
     @action(detail=True, methods=["post"])
     def recibir(self, request, pk=None):
         self.exigir("puede_pedir")
-        return self._json(svc.recibir(request.user, self.get_object().pk, *self._cantidades()))
+        return self._json(svc.recibir(request.user, self.get_object().pk, *self._cantidades(RecepcionSerializer)))
 
     @action(detail=True, methods=["post"])
     def anular(self, request, pk=None):

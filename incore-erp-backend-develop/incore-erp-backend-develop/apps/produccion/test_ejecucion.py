@@ -406,10 +406,19 @@ class EjecucionTests(EjecucionBase):
     def test_no_reabre_una_etapa_aprobada(self):
         extrusion, _ = self.en_proceso()
         self.extruir(extrusion, 50)
-        self.rechazar(extrusion)
+        self.finalizar(extrusion)
         self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api)
         r = self.accion(extrusion, "reabrir", {"motivo": "Corregir"}, self.api)
         self.assertEqual((r.status_code, r.data["mensaje"]), (400, "La etapa ya tiene la calidad final aprobada."))
+
+    def test_no_se_aprueba_lo_que_otra_persona_rechazo(self):
+        extrusion, _ = self.en_proceso()
+        self.extruir(extrusion, 50)
+        self.rechazar(extrusion)
+        r = self.accion(extrusion, "calidad-final", {"resultado": "aprobado"}, self.api)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("jefe ya rechazó esta etapa", r.data["mensaje"])
+        self.assertEqual(self.ver()["operaciones"][0]["calidad_final"]["resultado"], "rechazado")
 
     def test_no_reabre_con_la_maquina_ocupada(self):
         extrusion, _ = self.en_proceso()
@@ -533,6 +542,11 @@ class MezclaRecibidaTests(EjecucionBase):
         self.accion(extrusion, "calidad-final", {"resultado": "rechazado", "observaciones": "Micraje"}, self.api)
         self.assertEqual(self.accion(extrusion, "reabrir", {"motivo": "Repetir"}, self.api).status_code, 200)
         self.assertEqual(self.producir(extrusion, 30).status_code, 200)
+        # Rehace hasta lo que recibió: un cero de más ya no entra.
+        r = self.producir(extrusion, 300)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("solo quedan 20,00 kg por anotar", r.data["mensaje"])
+        self.assertEqual(self.producir(extrusion, 20).status_code, 200)
 
 
 class AvanceUnidadesTests(EjecucionBase):

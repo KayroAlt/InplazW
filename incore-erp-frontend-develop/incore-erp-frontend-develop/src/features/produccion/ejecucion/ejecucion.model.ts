@@ -84,14 +84,8 @@ export function tareaDe(id: IdEjecucion): Tarea {
 export const CLASIFICACIONES_MERMA = [
   ["color_malo", "Color malo (a reciclaje)"],
   ["recorte", "Recorte"],
-  ["merma_normal", "Merma normal"],
-  ["merma_extraordinaria", "Merma extraordinaria"],
-  ["producto_no_conforme", "Producto no conforme"],
-  ["error_operativo", "Error operativo"],
-  ["falla_tecnica", "Falla técnica"],
-  ["defecto_materia_prima", "Defecto de materia prima"],
-  ["error_procedimiento", "Error de procedimiento"],
-  ["causa_externa_no_determinada", "Causa externa o no determinada"],
+  ["merma_normal", "Otro"],
+  ["producto_no_conforme", "Producto con defecto"],
 ] as const;
 
 /** Cantidad escrita a mano → número con dos decimales. «1.500» son mil quinientos y «25,5» lleva decimales. */
@@ -107,7 +101,7 @@ export function leerCantidad(texto: string): number | null {
 export function nombreProducto(producto: IdEjecucion["producto"]) {
   if (!producto?.nombre) return producto?.medida ?? "Producto";
   const medida = producto.medida?.replace(/\.0+(?=\D|$)/g, "") ?? "";
-  const comparable = (texto: string) => texto.toLowerCase().replace(/×/g, "x");
+  const comparable = (texto: string) => texto.toLowerCase().replace(/×/g, "x").replace(/,/g, ".");
   return comparable(producto.nombre).includes(comparable(medida)) ? producto.nombre : `${producto.nombre} · ${medida}`;
 }
 

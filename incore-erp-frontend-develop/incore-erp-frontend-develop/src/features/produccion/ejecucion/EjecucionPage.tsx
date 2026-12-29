@@ -23,7 +23,14 @@ import "../listas.css";
 export default function EjecucionPage() {
   const [params, setParams] = useSearchParams();
   const [grupo, setGrupo] = useState<Grupo | null>(null);
-  const [busqueda, setBusqueda] = useState("");
+  /** Lo que se buscó desde otra pantalla o desde el buscador de arriba. */
+  const buscar = params.get("buscar") ?? "";
+  const [llego, setLlego] = useState(buscar);
+  const [busqueda, setBusqueda] = useState(buscar);
+  if (llego !== buscar) {
+    setLlego(buscar);
+    if (buscar) setBusqueda(buscar);
+  }
   /** El que se abre solo en la computadora: se fija una vez para que no cambie al avanzar o filtrar. */
   const [primero, setPrimero] = useState<number | null>(null);
   const q = useEjecucion();
@@ -52,7 +59,7 @@ export default function EjecucionPage() {
             ))}
           </div>
           <input className="pid-input" type="search" placeholder="Buscar ID, cliente, producto o máquina" aria-label="Buscar ID, pedido, cliente, producto o máquina" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
-          {visibles.length === 0 && <p className="pid-empty">{ids.length ? "No hay trabajos aquí." : "No hay IDs en seguimiento. Genéralos en Pedidos e IDs."}</p>}
+          {visibles.length === 0 && !(q.error && !ids.length) && <p className="pid-empty">{ids.length ? "No hay trabajos aquí." : "No hay IDs en seguimiento. Genéralos en Pedidos e IDs."}</p>}
           <div ref={lista} className="eje-filas lista-filas">
             {visibles.map(id => {
               const orden = id.orden_produccion;

@@ -101,6 +101,14 @@ class RenglonesTests(ReporteMixin, RegistroBase):
 
 
 class CuadreTests(ReporteMixin, FueraDeRutaBase):
+    def test_dice_la_mezcla_que_no_llego(self):
+        self.assertEqual(self.reporte()["mezcla_faltante"], [])
+        recepcion = RecepcionMezcla.objects.get()
+        RecepcionMezcla.objects.update(kg_recibidos=recepcion.kg_recibidos - 5, motivo_diferencia="Bolsa rota")
+        self.assertEqual(self.reporte()["mezcla_faltante"], [
+            {"kg": "5.00", "referencia": recepcion.salida.referencia, "destino": "Extrusión", "motivo": "Bolsa rota"},
+        ])
+
     def test_id_sin_ruta_o_inexistente(self):
         self.reporte(404, 999999)
         datos = self.reporte(orden=self.crear_orden("OT-2", 100, "bolsa", 10).id)
@@ -128,7 +136,7 @@ class CuadreTests(ReporteMixin, FueraDeRutaBase):
             "En Confección": "108.00", "En Extrusión": "55.00", "De paso en Refilado": "37.00", "Desperdicio": "3.00",
             "Faltó en traspasos": "2.00", "Mezcla sin usar": "5.00",
         })
-        self.assertEqual([(d["nombre"], d["kg"]) for d in self.reporte()["desperdicio_tipos"]], [("Merma fuera de la ruta", "3.00")])
+        self.assertEqual([(d["nombre"], d["kg"]) for d in self.reporte()["desperdicio_tipos"]], [("Desperdicio fuera de la ruta", "3.00")])
 
     def test_almacenes_y_las_diferencias_de_nepa(self):
         RecepcionMezcla.objects.update(kg_recibidos=100)

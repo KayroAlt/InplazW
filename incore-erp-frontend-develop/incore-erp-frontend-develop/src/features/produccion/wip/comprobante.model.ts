@@ -23,7 +23,7 @@ export function datosComprobante(e: Comprobante) {
     : e.sigue === "Almacenes" ? "Es la última área, después sale por NEPA"
       : e.sigue && `Después va a ${e.sigue}`;
   return {
-    titulo: e.es_nepa ? "Entrega a Almacenes" : merma ? "Comprobante de merma" : "Comprobante de traspaso entre áreas",
+    titulo: e.es_nepa ? "Entrega a Almacenes" : merma ? "Comprobante de desperdicio" : "Comprobante de traspaso entre áreas",
     numero: e.numero,
     estado: estadoTraspaso(e),
     origen: e.origen,
@@ -35,7 +35,7 @@ export function datosComprobante(e: Comprobante) {
       [unidadBultos(e.origen) === "rollos" ? "Rollos" : "Paquetes", textoBultos(e) || "Sin anotar"],
       ["Visto bueno de Calidad", e.calidad_por || (e.motivo_desvio ? "No hace falta, va fuera de la ruta" : "Sin anotar")],
     ] as Array<[string, string]>,
-    pesos: (merma ? [["Merma", conKg(e.kg)]] : [
+    pesos: (merma ? [["Desperdicio", conKg(e.kg)]] : [
       ["Entregado", conKg(e.kg)],
       ["Recibido", e.estado === "en_transito" ? "Falta" : e.estado === "devuelta" ? "0 kg" : conKg(e.kg_recibidos)],
       ["Diferencia", e.estado !== "recibida" ? "—" : e.kg_diferencia ? `${conKg(e.kg_diferencia)} menos` : "Ninguna"],

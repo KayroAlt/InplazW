@@ -121,10 +121,10 @@ function FormMerma({ listo, onHecho, onCerrar }: { listo: ListoArea } & DeFormul
     if (falla) return envio.setError(falla);
     envio.enviar(() => wipApi.mermaDePaso({
       operacion: listo.operacion, area_origen: listo.area_origen!, sin_procesar: Boolean(listo.sin_procesar), kg: kg!.toFixed(2), motivo,
-    }), `${kilos(kg!)} kg de ${listo.orden_produccion.numero} quedaron como merma en ${listo.origen}.`);
+    }), `${kilos(kg!)} kg de ${listo.orden_produccion.numero} quedaron como desperdicio en ${listo.origen}.`);
   };
   return (
-    <PedirPorQue titulo="¿Cuánto se perdió?" nota="Se da de baja y no se puede recuperar." opciones={["Corte de orillas", "Rollo dañado"]} boton="Anotar merma" envio={envio} onEnviar={anotar} onCerrar={onCerrar}>
+    <PedirPorQue titulo="¿Cuánto se perdió?" nota="Se da de baja y no se puede recuperar." opciones={["Corte de orillas", "Rollo dañado"]} boton="Anotar desperdicio" envio={envio} onEnviar={anotar} onCerrar={onCerrar}>
       <CampoKg label="Kg perdidos" foco valor={cantidad} onChange={setCantidad} />
     </PedirPorQue>
   );
@@ -308,7 +308,7 @@ export function PasarMaterial({ area, onElegirArea, onVerComprobante, onVerId }:
                 ruta={<>{l.origen} → {l.destino || <Link className="pid-link" to="/produccion/nepa">Almacenes, por NEPA</Link>}</>}
                 boton={d.puede_ejecutar && !paso && <button type="button" className="reg-boton mat-boton" aria-label={`Entregar ${numero} desde ${l.origen}`} onClick={() => abrir({ clave, paso: "entregar" })}>Entregar</button>}
               >
-                {dePaso && d.puede_ejecutar && !paso && <div className="mat-enlaces"><button type="button" className="reg-enlace" aria-label={`Anotar merma de ${numero} en ${l.origen}`} onClick={() => abrir({ clave, paso: "merma" })}>Anotar merma</button></div>}
+                {dePaso && d.puede_ejecutar && !paso && <div className="mat-enlaces"><button type="button" className="reg-enlace" aria-label={`Anotar desperdicio de ${numero} en ${l.origen}`} onClick={() => abrir({ clave, paso: "merma" })}>Anotar desperdicio</button></div>}
                 {paso === "entregar" && <FormEntregar listo={l} {...cierre} />}
                 {paso === "merma" && <FormMerma listo={l} {...cierre} />}
               </Tarjeta>

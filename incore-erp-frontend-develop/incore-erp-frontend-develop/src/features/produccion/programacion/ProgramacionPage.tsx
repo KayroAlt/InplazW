@@ -63,6 +63,8 @@ interface Edicion {
   planId: number | null;
   /** Versión que se está cambiando; solo al reprogramar. */
   version?: number;
+  /** Cuándo se guardó por última vez el borrador que se está cambiando. */
+  visto?: string;
   areaId: number;
   lunes: string;
   lineas: LineaBorrador[];
@@ -76,6 +78,26 @@ function mesDe(iso: string) {
   return { anio: jueves.getFullYear(), mes: jueves.getMonth() };
 }
 
+/** El área que se miraba: al volver al plan desde otra pantalla se abre la misma. Dura lo que la pestaña del navegador. */
+const CLAVE_TAB = "inplaz-plan-area";
+
+function leerTab(): Tab | null {
+  try {
+    const valor = sessionStorage.getItem(CLAVE_TAB);
+    return valor === TODAS ? TODAS : Number(valor) || null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarTab(tab: Tab) {
+  try {
+    sessionStorage.setItem(CLAVE_TAB, String(tab));
+  } catch {
+    // Sin espacio o en modo privado: solo se pierde la comodidad.
+  }
+}
+
 export default function ProgramacionPage() {
   const navegar = useNavigate();
   const areasQ = useAreasProgramacion();
@@ -83,7 +105,7 @@ export default function ProgramacionPage() {
   const puede = areasQ.data?.puede_programar ?? false;
   const hoy = areasQ.data?.jornada_operativa ?? toIso(new Date());
 
-  const [tab, setTab] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab | null>(leerTab);
   const [semana, setSemana] = useState(() => lunesDe(toIso(new Date())));
   const [vistaMes, setVistaMes] = useState(() => mesDe(lunesDe(toIso(new Date()))));
   const [edicion, setEdicion] = useState<Edicion | null>(null);
@@ -98,7 +120,7 @@ export default function ProgramacionPage() {
   const pendientesRef = useRef<HTMLDivElement>(null);
   usePosicion();
 
-  const tabActual: Tab = tab ?? (areas.find(a => normalizar(a.nombre).includes("extrus"))?.id ?? areas[0]?.id ?? TODAS);
+  const tabActual: Tab = (tab === TODAS || areas.some(a => a.id === tab) ? tab : null) ?? (areas.find(a => normalizar(a.nombre).includes("extrus"))?.id ?? areas[0]?.id ?? TODAS);
   const area = areas.find(a => a.id === tabActual) ?? null;
 
   const semanas = useMemo(() => semanasDelMes(vistaMes.anio, vistaMes.mes), [vistaMes]);
@@ -125,7 +147,7 @@ export default function ProgramacionPage() {
     if (!puede || !area) return null;
     const base = { areaId: area.id, lunes: semana, motivo: "", cambios: false };
     if (cronograma?.estado === "borrador") {
-      return tablero ? { ...base, modo: "borrador", planId: cronograma.id, lineas: borradorDesdeTablero(tablero) } : null;
+      return tablero ? { ...base, modo: "borrador", planId: cronograma.id, visto: tablero.cronograma.actualizado_en, lineas: borradorDesdeTablero(tablero) } : null;
     }
     return !cronograma && semanaLista && !semanaTerminada ? { ...base, modo: "nuevo", planId: null, lineas: [] } : null;
   }, [puede, area, cronograma, tablero, semanaLista, semana, semanaTerminada]);
@@ -145,7 +167,7 @@ export default function ProgramacionPage() {
   const sinProgramar = porProgramar(cronograma && !tablero ? [] : pendQ.data ?? [], enPlan);
   const saldos = activa ? sinProgramar.filter(p => p.arrastre && !activa.lineas.some(l => l.orden_produccion === p.orden_produccion.id)) : [];
   const puntos = activa && area
-    ? puntosPorRevisar({ lineas: activa.lineas, maquinas: area.maquinas, pendientes: pendQ.data, sinProgramar, lunes: semana, reprograma })
+    ? puntosPorRevisar({ lineas: activa.lineas, maquinas: area.maquinas, pendientes: pendQ.data, sinProgramar, lunes: semana, reprograma, antes: reprograma && tablero ? borradorDesdeTablero(tablero) : [] })
     : [];
 
   /* ------------------------------------------------------------ navegación */
@@ -177,6 +199,7 @@ export default function ProgramacionPage() {
   function cambiarTab(t: Tab) {
     if (t === tabActual || !puedeSalir()) return;
     setTab(t);
+    guardarTab(t);
     setMensaje(null);
   }
 
@@ -239,19 +262,19 @@ export default function ProgramacionPage() {
     });
   }
 
-  const guardarBorrador = () => guardarCon(async (lineas, { modo, planId }, areaId) => {
+  const guardarBorrador = () => guardarCon(async (lineas, { modo, planId, visto }, areaId) => {
     const r = modo === "nuevo"
       ? await acciones.crear.mutateAsync({ area_produccion: areaId, fecha_inicio: semana, lineas })
-      : await acciones.guardar.mutateAsync({ id: planId!, lineas });
+      : await acciones.guardar.mutateAsync({ id: planId!, lineas, visto });
     return `Borrador del cronograma N° ${r.cronograma.numero} guardado.`;
   });
 
-  const publicar = () => guardarCon(async (lineas, { modo, planId }, areaId) => {
+  const publicar = () => guardarCon(async (lineas, { modo, planId, visto }, areaId) => {
     const r = modo === "nuevo"
       ? await acciones.publicar.mutateAsync({
         id: (await acciones.crear.mutateAsync({ area_produccion: areaId, fecha_inicio: semana, lineas })).cronograma.id,
       })
-      : await acciones.publicar.mutateAsync({ id: planId!, lineas });
+      : await acciones.publicar.mutateAsync({ id: planId!, lineas, visto });
     return `Cronograma N° ${r.cronograma.numero} publicado.`;
   });
 

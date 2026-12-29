@@ -1,6 +1,6 @@
 /** Qué dice la pantalla «Trabajos del día» en cada momento. Sin estado ni llamadas a la API. */
 import { nombreProducto } from "../ejecucion/ejecucion.model";
-import { DIAS_CORTOS, MESES, addDays, fmt, kgTexto, leerKg, normalizar, num, parseIso } from "./programacion.model";
+import { DIAS_CORTOS, MESES, addDays, fmt, kgTexto, leerKg, normalizar, num, parseIso, pctEntero } from "./programacion.model";
 import type { DetalleDia, FaltaPoner, MaquinaDia, ResumenAreaDia, TrabajoDia, TrabajosDia } from "./programacion.types";
 
 export const MOTIVOS_QUITAR = ["Falta material", "Falla de la máquina", "Entró algo urgente"];
@@ -128,6 +128,8 @@ export type AccionSiguiente = "poner" | "plan" | "hoy" | "ejecucion" | "planta";
 /** Qué sigue: la frase principal de la pantalla y su único botón. */
 export function queSigue(datos: TrabajosDia, area: ResumenAreaDia, puede: boolean): {
   titulo: string; detalle: string; accion: AccionSiguiente; boton: string;
+  /** Trabajo que abre «Ver en Ejecución»; sin `id` se busca por su número. */
+  abre?: { id?: number; numero: string };
 } {
   const { jornada, hoy, detalle: d } = datos;
   const pasado = jornada < hoy;
@@ -171,16 +173,16 @@ export function queSigue(datos: TrabajosDia, area: ResumenAreaDia, puede: boolea
   }
   const frenados = jornada === hoy ? d.maquinas.flatMap(m => {
     if (m.estado === "detenida") {
-      const parado = m.ajeno?.numero ?? m.trabajos.find(t => t.en_marcha)?.orden_produccion.numero;
-      return parado ? [`${parado} en ${m.equipo.codigo}`] : [];
+      const parado: { id?: number; numero: string } | undefined = m.ajeno ? { numero: m.ajeno.numero } : m.trabajos.find(t => t.en_marcha)?.orden_produccion;
+      return parado ? [{ ...parado, maquina: m.equipo.codigo }] : [];
     }
-    return m.trabajos.filter(t => faltaMaterialDe(t, d.area.nombre)).map(t => `${t.orden_produccion.numero} en ${m.equipo.codigo}`);
+    return m.trabajos.filter(t => faltaMaterialDe(t, d.area.nombre)).map(t => ({ ...t.orden_produccion, maquina: m.equipo.codigo }));
   }) : [];
   if (frenados.length) {
     return {
       titulo: "Hoy ya está todo repartido",
-      detalle: `${frenados.length === 1 ? "1 trabajo está frenado" : `${frenados.length} trabajos están frenados`}: ${lista(frenados)}.`,
-      accion: "ejecucion", boton: "Ver en Ejecución",
+      detalle: `${frenados.length === 1 ? "1 trabajo está frenado" : `${frenados.length} trabajos están frenados`}: ${lista(frenados.map(f => `${f.numero} en ${f.maquina}`))}.`,
+      accion: "ejecucion", boton: `Ver ${frenados[0].numero} en Ejecución`, abre: frenados[0],
     };
   }
   return {
@@ -201,7 +203,7 @@ export function resumenArea(r: ResumenAreaDia, pasado: boolean) {
   if (sinPlan(r)) return { corto: "Sin plan", avance: null, titulo: "Sin plan publicado", detalle: pasado ? "" : "Falta publicar su plan de la semana." };
   const libres = r.maquinas_libres;
   return {
-    corto: avance === null ? "Sin trabajos" : `${Math.floor(avance)}% hecho`,
+    corto: avance === null ? "Sin trabajos" : `${pctEntero(avance)}% hecho`,
     avance,
     titulo: avance === null ? "Sin trabajos" : `Hecho ${kgTotal(r.kg_hechos)} de ${kgTotal(r.kg_carga)} kg`,
     detalle: libres ? (libres === 1 ? "1 máquina sin trabajo" : `${libres} máquinas sin trabajo`)

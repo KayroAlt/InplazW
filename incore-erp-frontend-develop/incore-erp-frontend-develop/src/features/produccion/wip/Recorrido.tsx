@@ -43,7 +43,7 @@ function Area({ parada: p, onVer }: { parada: Parada; onVer: (entrega: number) =
       {nada && <p className="reg-nota">Todavía no tiene nada de este ID.</p>}
       {p.recibio.length > 0 && <Bloque titulo="Recibió" total={p.kg_recibio}><Traspasos lista={p.recibio} onVer={onVer} /></Bloque>}
       {p.produjo.length > 0 && <Bloque titulo="Produjo" total={p.kg_produjo}>{p.produjo.map((l, i) => <li key={i}><span>Lote {l.lote}</span><span>{conKg(l.kg)}</span></li>)}</Bloque>}
-      {p.perdio.length > 0 && <Bloque titulo="Merma" total={p.kg_perdio}>{p.perdio.map((l, i) => <li key={i}><span>{l.tipo}</span><span>{conKg(l.kg)}</span></li>)}</Bloque>}
+      {p.perdio.length > 0 && <Bloque titulo="Desperdicio" total={p.kg_perdio}>{p.perdio.map((l, i) => <li key={i}><span>{l.tipo}</span><span>{conKg(l.kg)}</span></li>)}</Bloque>}
       {p.entrego.length > 0 && <Bloque titulo="Entregó" total={p.kg_entrego}><Traspasos lista={p.entrego} salida onVer={onVer} /></Bloque>}
       {(p.quedan?.length ?? 0) > 0 && p.entrego.length > 0 && <p className="wip-siguen"><b>Siguen aquí:</b> {textoBobinas(p.quedan, p.area)}</p>}
     </section>

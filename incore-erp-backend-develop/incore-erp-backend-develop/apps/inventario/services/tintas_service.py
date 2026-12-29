@@ -81,6 +81,18 @@ def existencias() -> dict[str, Inventario]:
     }
 
 
+def en_otros_almacenes() -> dict[str, Decimal]:
+    """Lo que hay de cada artículo fuera de la existencia de la que se entrega."""
+    usadas = existencias()
+    otros: dict[str, Decimal] = {}
+    filas = Inventario.objects.filter(producto__isnull=True, materia_prima__isnull=True, tesa__isnull=True, cantidad__gt=0)
+    for i in filas.exclude(pk__in=[u.pk for u in usadas.values()]):
+        if i.pintura_id or i.disolvente_id:
+            clave = f"tinta-{i.pintura_id}" if i.pintura_id else f"solvente-{i.disolvente_id}"
+            otros[clave] = otros.get(clave, CERO) + i.cantidad
+    return otros
+
+
 def _inventario(articulo) -> Inventario:
     """Bloquea la existencia del artículo; la crea vacía si nunca tuvo."""
     # El artículo serializa la creación de su primera existencia.
@@ -276,8 +288,14 @@ def anular(usuario, pedido_id: int, motivo: str) -> PedidoTintas:
     return pedido
 
 
-def _anotar_en_camara(operacion, usuario, camara: int, articulo, cantidad: Decimal) -> None:
-    """Suma lo recibido al peso inicial de la cámara y completa los datos que sigan vacíos."""
+def _anotar_en_camara(operacion, usuario, camara: int, articulo, cantidad: Decimal, incluida: bool = False) -> None:
+    """Suma lo recibido al peso inicial de la cámara y completa los datos que sigan vacíos.
+
+    `incluida`: el operador ya lo había escrito en el inicial, así que no se suma otra vez.
+    """
+    def inicial(anotado: Decimal | None) -> Decimal:
+        return max(anotado or CERO, cantidad) if incluida else (anotado or CERO) + cantidad
+
     fila = InsumoFlexografia.objects.filter(produccion_operacion=operacion, camara=camara).first()
     if fila is None:
         propuesta = next((c for c in registro.camaras_de_la_ot(operacion.orden_ruta.orden_produccion) if c.camara == camara), None)
@@ -286,18 +304,21 @@ def _anotar_en_camara(operacion, usuario, camara: int, articulo, cantidad: Decim
     if isinstance(articulo, Pintura):
         fila.color = fila.color or articulo.color[:50]
         fila.tinta_tipo = fila.tinta_tipo or articulo.tipo[:30]
-        fila.tinta_inicial = (fila.tinta_inicial or CERO) + cantidad
+        fila.tinta_inicial = inicial(fila.tinta_inicial)
     else:
         fila.color = fila.color or "Sin color"
         fila.solvente_tipo = fila.solvente_tipo or articulo.nombre[:30]
-        fila.solvente_inicial = (fila.solvente_inicial or CERO) + cantidad
+        fila.solvente_inicial = inicial(fila.solvente_inicial)
     fila.usuario = usuario
     fila.save()
 
 
 @transaction.atomic
-def recibir(usuario, pedido_id: int, cantidades: dict[int, Decimal], motivo: str = "") -> PedidoTintas:
-    """Flexografía confirma lo que llegó. Se puede recibir aunque la etapa ya haya terminado."""
+def recibir(usuario, pedido_id: int, cantidades: dict[int, Decimal], motivo: str = "", incluidas: Iterable[int] = ()) -> PedidoTintas:
+    """Flexografía confirma lo que llegó. Se puede recibir aunque la etapa ya haya terminado.
+
+    `incluidas`: líneas que el operador ya había contado en el peso inicial de su cámara.
+    """
     operacion = _bloquear_etapa(PedidoTintas.objects.get(pk=pedido_id).produccion_operacion_id)
     pedido = _bloquear_pedido(pedido_id, Estado.ENTREGADO, "recibir")
     lineas, menor = _cantidades(pedido, cantidades, "entregada", motivo)
@@ -306,7 +327,7 @@ def recibir(usuario, pedido_id: int, cantidades: dict[int, Decimal], motivo: str
         linea.recibida = cantidades[linea.id]
         linea.save(update_fields=["recibida"])
         if linea.recibida:
-            _anotar_en_camara(operacion, usuario, linea.camara, linea.articulo, linea.recibida)
+            _anotar_en_camara(operacion, usuario, linea.camara, linea.articulo, linea.recibida, linea.id in incluidas)
     pedido.estado, pedido.motivo_recepcion = Estado.RECIBIDO, motivo if menor else ""
     pedido.recibido_por, pedido.recibido_en = usuario, timezone.now()
     pedido.save()
@@ -321,6 +342,7 @@ def en_area(operacion: ProduccionOperacion) -> list[dict]:
     """Recibido que todavía no se devolvió, por artículo. Sugiere devolver el peso final de sus cámaras."""
     filas: dict[str, dict] = {}
     camaras: dict[tuple[str, int], set[str]] = {}
+    pesadas: dict[tuple[str, int], bool] = {}
     lineas = PedidoTintasLinea.objects.filter(
         pedido__produccion_operacion=operacion, recibida__gt=0,
     ).select_related("pintura", "disolvente").order_by("camara", "id")
@@ -335,12 +357,19 @@ def en_area(operacion: ProduccionOperacion) -> list[dict]:
     for insumo in operacion.insumos_flexografia.all():
         for tipo, final in (("tinta", insumo.tinta_final), ("solvente", insumo.solvente_final)):
             claves = camaras.get((tipo, insumo.camara), set())
+            pesadas[tipo, insumo.camara] = final is not None
             # Con dos artículos en la misma cámara no se sabe de cuál es el sobrante.
             if final and len(claves) == 1:
                 filas[next(iter(claves))]["final"] += final
-    for fila in filas.values():
+    for clave, fila in filas.items():
+        suyas = [c for c, claves in camaras.items() if clave in claves]
+        queda = max(fila.pop("final") - fila["devuelta"], CERO).quantize(Decimal("0.01"))
         fila["por_devolver"] = fila["recibida"] - fila["devuelta"]
-        fila["sugerida"] = min(max(fila.pop("final") - fila["devuelta"], CERO), fila["por_devolver"]).quantize(Decimal("0.01"))
+        fila["sugerida"] = min(queda, fila["por_devolver"])
+        # Con el peso final de todas sus cámaras ya se sabe lo que sobró: el resto se usó.
+        fila["pesada"] = all(len(camaras[c]) == 1 and pesadas.get(c) for c in suyas)
+        if fila["pesada"]:
+            fila["por_devolver"] = fila["sugerida"]
     return list(filas.values())
 
 
@@ -348,8 +377,14 @@ def en_area(operacion: ProduccionOperacion) -> list[dict]:
 def devolver(usuario, operacion_id: int, articulo, cantidad: Decimal, motivo: str) -> DevolucionTintas:
     etapa_flexografia(operacion_id)
     operacion = _bloquear_etapa(operacion_id)
-    disponible = next((f["por_devolver"] for f in en_area(operacion) if f["articulo"] == articulo), CERO)
+    fila = next((f for f in en_area(operacion) if f["articulo"] == articulo), None)
+    disponible = fila["por_devolver"] if fila else CERO
     if cantidad > disponible:
+        if fila and fila["pesada"]:
+            raise TintasError(
+                f"Según el peso final anotado en la cámara quedan {cantidad_texto(disponible)} {articulo.unidad_medida} de "
+                f"{articulo.nombre} por devolver. Si sobró más, corrige primero ese peso final."
+            )
         raise TintasError(f"Flexografía tiene {cantidad_texto(disponible)} {articulo.unidad_medida} de {articulo.nombre} recibidos para este trabajo.")
     return DevolucionTintas.objects.create(
         numero=f"DT-{_siguiente('devolucion_tintas'):05d}", produccion_operacion=operacion, cantidad=cantidad, motivo=motivo,

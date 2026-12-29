@@ -35,6 +35,7 @@ export function Nepa() {
   const [mensaje, setMensaje] = useState("");
   if (q.isLoading) return <LoadingState message="Cargando entregas a Almacenes…" />;
   const d = q.data;
+  if (!d) return <Aviso error={q.error} />;
   const abrir = (ventana: Abierta) => { setMensaje(""); setAbierta(ventana); };
   const cierre = { onCerrar: () => setAbierta(null), onHecho: setMensaje };
 
@@ -46,19 +47,19 @@ export function Nepa() {
       <section className="pid-card prg-card pid-scroll" aria-label="Por entregar a Almacenes">
         <div className="prg-card-head">
           <h2>1. Producción entrega</h2>
-          {!!d?.listos.length && <span>{kg(total(d.listos.map(l => l.kg)))} por entregar</span>}
+          {!!d.listos.length && <span>{kg(total(d.listos.map(l => l.kg)))} por entregar</span>}
         </div>
-        <table className="pid-table prg-table">
+        <table className="pid-table prg-table nepa-tabla">
           <thead><tr><th className="left">ID</th><th className="left">Producto</th><th className="left">Sale de</th><th className="left">Aceptado por Almacenes</th><th>Por entregar</th><th /></tr></thead>
           <tbody>
-            {!d?.listos.length && <tr><td colSpan={6} className="pid-empty">No hay producto terminado por entregar.</td></tr>}
-            {d?.listos.map(l => (
+            {!d.listos.length && <tr><td colSpan={6} className="pid-empty">No hay producto terminado por entregar.</td></tr>}
+            {d.listos.map(l => (
               <tr key={`${l.operacion}-${l.area_origen ?? ""}`} className="pid-row">
                 <td className="prg-prod"><b><Link className="pid-link" to={`/produccion/ejecucion?id=${l.orden_produccion.id}`}>{l.orden_produccion.numero}</Link></b>{l.pedido}</td>
                 <td className="prg-prod"><b>{l.producto || "Producto"}</b>{l.cliente}</td>
-                <td className="prg-prod"><b>{l.origen}</b>{l.area_origen ? "Fuera de la ruta" : ""}</td>
-                <td className="left"><Aceptado listo={l} /></td>
-                <td><b>{l.kg === null ? "Pesar" : kg(l.kg)}</b></td>
+                <td className="prg-prod" data-t="Sale de"><b>{l.origen}</b>{l.area_origen ? "Fuera de la ruta" : ""}</td>
+                <td className="left" data-t="Aceptado por Almacenes"><Aceptado listo={l} /></td>
+                <td data-t="Por entregar"><b>{l.kg === null ? "Pesar" : kg(l.kg)}</b></td>
                 <td><div className="prg-actions">
                   {d.puede_ejecutar && <button type="button" className="pid-btn blue" aria-label={`Entregar ${l.orden_produccion.numero}${l.area_origen ? ` desde ${l.origen}` : ""}`} onClick={() => abrir({ tipo: "entregar", listo: l })}>Entregar</button>}
                 </div></td>
@@ -71,19 +72,19 @@ export function Nepa() {
       <section className="pid-card prg-card pid-scroll mat-bloque" aria-label="Por recibir en Almacenes">
         <div className="prg-card-head">
           <h2>2. Almacenes recibe</h2>
-          {!!d?.en_transito.length && <span>{kg(total(d.en_transito.map(e => e.kg)))} por recibir</span>}
+          {!!d.en_transito.length && <span>{kg(total(d.en_transito.map(e => e.kg)))} por recibir</span>}
         </div>
-        <table className="pid-table prg-table">
+        <table className="pid-table prg-table nepa-tabla">
           <thead><tr><th className="left">NEPA</th><th className="left">ID</th><th className="left">Entregó</th><th className="left">Calidad</th><th>Entregado</th><th /></tr></thead>
           <tbody>
-            {!d?.en_transito.length && <tr><td colSpan={6} className="pid-empty">No hay entregas por recibir.</td></tr>}
-            {d?.en_transito.map(e => (
+            {!d.en_transito.length && <tr><td colSpan={6} className="pid-empty">No hay entregas por recibir.</td></tr>}
+            {d.en_transito.map(e => (
               <tr key={e.id} className="pid-row">
                 <td className="prg-prod"><b>{e.numero}</b>{e.observaciones}</td>
                 <td className="prg-prod"><b>{e.orden_produccion.numero}</b>{e.cliente}</td>
-                <td className="prg-prod"><b>{e.entregada_por}</b>{e.origen} · {fechaHora(e.entregada_en)}</td>
-                <td className="left">{e.calidad_por || "—"}</td>
-                <td><b>{kg(e.kg)}</b></td>
+                <td className="prg-prod" data-t="Entregó"><b>{e.entregada_por}</b>{e.origen} · {fechaHora(e.entregada_en)}</td>
+                <td className="left" data-t="Calidad">{e.calidad_por || "—"}</td>
+                <td data-t="Entregado"><b>{kg(e.kg)}</b></td>
                 <td><div className="prg-actions">
                   {d.puede_ejecutar && (
                     <>
@@ -98,23 +99,23 @@ export function Nepa() {
         </table>
       </section>
 
-      {!!d?.diferencias.length && (
+      {!!d.diferencias.length && (
         <section className="pid-card prg-card pid-scroll mat-bloque" aria-label="Diferencias por aclarar">
           <div className="prg-card-head">
             <h2>Diferencias por aclarar</h2>
             <span className="mat-falta">{kg(total(d.diferencias.map(e => e.kg_diferencia)))}</span>
           </div>
-          <table className="pid-table prg-table">
+          <table className="pid-table prg-table nepa-tabla">
             <thead><tr><th className="left">NEPA</th><th className="left">ID</th><th className="left">Motivo al recibir</th><th>Entregado</th><th>Recibido</th><th>Falta</th><th /></tr></thead>
             <tbody>
               {d.diferencias.map(e => (
                 <tr key={e.id} className="pid-row">
                   <td className="left"><b>{e.numero}</b></td>
                   <td className="prg-prod"><b>{e.orden_produccion.numero}</b>{e.cliente}</td>
-                  <td className="prg-prod"><b>{e.motivo}</b>{e.cerrada_por} · {fechaHora(e.cerrada_en)}</td>
-                  <td>{kg(e.kg)}</td>
-                  <td>{kg(e.kg_recibidos)}</td>
-                  <td><b className="mat-falta">{kg(e.kg_diferencia)}</b></td>
+                  <td className="prg-prod" data-t="Motivo al recibir"><b>{e.motivo}</b>{e.cerrada_por} · {fechaHora(e.cerrada_en)}</td>
+                  <td data-t="Entregado">{kg(e.kg)}</td>
+                  <td data-t="Recibido">{kg(e.kg_recibidos)}</td>
+                  <td data-t="Falta"><b className="mat-falta">{kg(e.kg_diferencia)}</b></td>
                   <td><div className="prg-actions">
                     {d.puede_ejecutar && <button type="button" className="pid-btn" aria-label={`Aclarar ${e.numero}`} onClick={() => abrir({ tipo: "aclarar", entrega: e })}>Aclarar</button>}
                   </div></td>

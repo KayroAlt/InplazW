@@ -20,6 +20,7 @@ from apps.produccion.services import bobinas_service as piezas
 from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
+from apps.produccion.services.formato import nombre_cliente, nombre_desperdicio
 from apps.recursos.models import AreaProduccion
 
 POR_PAGINA = 50
@@ -47,7 +48,7 @@ def entrega_json(e: EntregaProduccion, indice: dict) -> dict:
         "id": e.id,
         "numero": e.numero,
         "orden_produccion": {"id": orden.id, "numero": orden.numero},
-        "cliente": pedido.cuenta_comercial.razon_social if pedido and pedido.cuenta_comercial_id else "",
+        "cliente": nombre_cliente(pedido),
         "origen": wip.nombre_origen(e),
         "destino": wip.nombre_destino(e),
         "producto": _producto(indice, orden.id),
@@ -243,6 +244,7 @@ def _coinciden(busqueda: str) -> Q:
     return (
         Q(numero__icontains=busqueda) | Q(**{f"{orden}__numero__icontains": busqueda})
         | Q(**{f"{orden}__pedido_detalle__pedido__cuenta_comercial__razon_social__icontains": busqueda})
+        | Q(**{f"{orden}__pedido_detalle__pedido__cuenta_comercial__nombre_comercial__icontains": busqueda})
         | Q(**{f"{orden}__in": ordenes})
         | Q(area_origen__in=areas) | Q(area_destino__in=areas)
         | Q(area_origen__isnull=True, operacion_origen__ruta_operacion__ruta_paso__in=pasos)
@@ -274,7 +276,7 @@ def movimientos(estado="", desde: date | None = None, hasta: date | None = None,
 
 
 def _tipo_salida(e: EntregaProduccion) -> str:
-    return "Merma" if e.estado == Estado.BAJA else "Entrega a Almacenes" if e.es_nepa else "Entrega"
+    return "Desperdicio" if e.estado == Estado.BAJA else "Entrega a Almacenes" if e.es_nepa else "Entrega"
 
 
 def _salida(e: EntregaProduccion) -> list[tuple]:
@@ -314,7 +316,7 @@ def _filas(operacion, es_primera: bool, ratio) -> list[tuple]:
             continue
         # La merma de la primera etapa es mezcla que no llegó a ser producto.
         if m.clasificacion == no_conforme or not es_primera:
-            filas.append((m.fecha_merma, m.get_clasificacion_display() or "Merma", "", wip.kg_de(m, ratio), -1, m.observaciones, None))
+            filas.append((m.fecha_merma, nombre_desperdicio(m), "", wip.kg_de(m, ratio), -1, m.observaciones, None))
     filas += [_entrada(e) for e in operacion.entregas_recibidas.all() if e.estado == Estado.RECIBIDA]
     for e in operacion.entregas_emitidas.all():
         if e.area_origen_id is None:
@@ -409,7 +411,7 @@ def _parada(area: str, saldo: str | None, recibio, entrego, produjo=(), perdio=(
 
 def _parada_etapa(operacion, es_primera: bool, saldo: str | None, ratio, quedan) -> dict:
     def tipo(m) -> str:
-        nombre = m.get_clasificacion_display() or "Merma"
+        nombre = nombre_desperdicio(m)
         # En la primera etapa se pierde mezcla: no sale de los kg producidos.
         return f"{nombre}, de la mezcla" if es_primera and m.clasificacion != MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME else nombre
 
@@ -428,7 +430,7 @@ def _parada_de_paso(area, saldo: str | None, entregas) -> dict:
     return _parada(
         area.nombre, saldo, de_paso=True,
         recibio=sorted((e for e in entregas if e.area_destino_id == area.id and e.estado == Estado.RECIBIDA), key=lambda e: e.cerrada_en),
-        perdio=[("Merma", e.kg) for e in salidas if e.estado == Estado.BAJA],
+        perdio=[("Desperdicio", e.kg) for e in salidas if e.estado == Estado.BAJA],
         entrego=[e for e in salidas if e.estado != Estado.BAJA],
     )
 
@@ -600,7 +602,7 @@ def kardex_area(area_id: int | None, desde: date, hasta: date) -> dict | None:
         ids.append({
             "orden_produccion": {"id": orden.id, "numero": orden.numero},
             "producto": (ctx.producto.get("nombre") if ctx else "") or "",
-            "cliente": pedido.cuenta_comercial.razon_social if pedido and pedido.cuenta_comercial_id else "",
+            "cliente": nombre_cliente(pedido),
             **{clave: prog._q(kg) for clave, kg in suma.items()},
             "saldo": prog._q(saldo),
             "sin_peso": sin_peso,

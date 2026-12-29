@@ -89,6 +89,8 @@ export interface ReporteId extends Pick<IdBasico, "orden_produccion" | "pedido" 
   kg_almacenes: string | null;
   /** null si no entró nada o si hay registros sin peso. */
   cuadre: Cuadre | null;
+  /** Mezcla que salió de un lado y no llegó entera al otro: no entró a Extrusión, así que no está en el cuadre. */
+  mezcla_faltante?: Array<{ kg: string; referencia: string; destino: string; motivo: string }>;
   /** De todas las áreas: suma lo mismo que «Desperdicio» en el cuadre. */
   desperdicio_tipos: TipoDesperdicio[];
   areas: AreaReporte[];

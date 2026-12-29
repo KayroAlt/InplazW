@@ -3,6 +3,8 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.utils import timezone
+
 from apps.produccion.models import EntregaProduccion, ResultadoProduccion
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_consulta_service as consulta
@@ -85,7 +87,7 @@ class RefiladoNoPlanificadoTests(FueraDeRutaBase):
         # La producción de Extrusión y el avance del pedido no cambian por el paso extra.
         self.assertEqual(self.avances(), avances)
         merma = EntregaProduccion.objects.get(estado="baja")
-        self.assertEqual((merma.kg, merma.motivo_desvio, merma.es_nepa), (Decimal("2.00"), "Merma al pasar por Refilado", False))
+        self.assertEqual((merma.kg, merma.motivo_desvio, merma.es_nepa), (Decimal("2.00"), "Desperdicio al pasar por Refilado", False))
         for tipo, total in (("areas", 3), ("nepa", 0)):
             self.assertEqual(self.op.get(f"{API}wip/movimientos/?tipo={tipo}").data["total"], total)
         self.assertEqual(self.op.get(f"{API}wip/movimientos/?estado=baja").data["total"], 1)
@@ -236,7 +238,7 @@ class KardexPorAreaTests(FueraDeRutaBase):
         self.assertEqual(self.totales(refilado), ("0.00", "50.00", "50.00", "0.00"))
         self.assertEqual(self.totales(confeccion), ("0.00", "48.00", "0.00", "48.00"))
         self.assertEqual([(l["tipo"], l["entrada"], l["salida"], l["saldo"]) for l in refilado["lineas"]], [
-            ("Recepción", "50.00", None, "50.00"), ("Merma", None, "2.00", "48.00"), ("Entrega", None, "48.00", "0.00"),
+            ("Recepción", "50.00", None, "50.00"), ("Desperdicio", None, "2.00", "48.00"), ("Entrega", None, "48.00", "0.00"),
         ])
         self.assertEqual(refilado["lineas"][0]["nota"], "Bobina mal enrollada")
         fila = confeccion["ids"][0]
@@ -293,7 +295,8 @@ class KardexPorAreaTests(FueraDeRutaBase):
         self.extruir(extrusion, 30)
         self.pasar(extrusion, 30)
         self.accion(confeccion, "iniciar")
-        self.accion(confeccion, "registrar-merma", {"cantidad": "5", "unidad_medida": "unidad", "clasificacion": "merma_normal"})
+        # Antes se podía anotar en unidades; lo que quedó así se sigue avisando.
+        confeccion.mermas.create(cantidad=5, unidad_medida="unidad", clasificacion="merma_normal", fecha_merma=timezone.now(), usuario=self.operador)
         datos = self.area("Confección")
         self.assertEqual((datos["entradas"], datos["salidas"], datos["sin_peso"], [l["sin_peso"] for l in datos["lineas"]]),
                          ("30.00", "0.00", True, [False, True]))

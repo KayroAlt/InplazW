@@ -30,11 +30,15 @@ from apps.produccion.models import(
 )
 
 
+DEMASIADO_GRANDE = dict.fromkeys(("max_digits", "max_whole_digits", "max_string_length"), "La cantidad es demasiado grande: revísala.")
+
+
 class CantidadPositivaField(serializers.DecimalField):
     def __init__(self, **kwargs):
         kwargs.setdefault("max_digits", 12)
         kwargs.setdefault("decimal_places", 2)
         kwargs.setdefault("min_value", Decimal("0.01"))
+        kwargs["error_messages"] = {**DEMASIADO_GRANDE, **kwargs.get("error_messages", {})}
         super().__init__(**kwargs)
 
 
@@ -85,6 +89,12 @@ class RegistrarMermaInputSerializer(serializers.Serializer):
     clasificacion = serializers.ChoiceField(choices=MermaProduccion.Clasificacion.choices)
     observaciones = serializers.CharField(required=False, allow_blank=True, default="")
 
+    def validate_unidad_medida(self, value):
+        # En unidades de un producto sin peso, esos kg no aparecían en ninguna cuenta.
+        if value != "kg":
+            raise serializers.ValidationError("El desperdicio se anota en kg: pésalo.")
+        return value
+
 
 class PesoField(serializers.DecimalField):
     """Peso de balanza en kg, con tres decimales."""
@@ -92,6 +102,7 @@ class PesoField(serializers.DecimalField):
     def __init__(self, **kwargs):
         kwargs.setdefault("max_digits", 10)
         kwargs.setdefault("min_value", Decimal("0"))
+        kwargs["error_messages"] = {**DEMASIADO_GRANDE, **kwargs.get("error_messages", {})}
         super().__init__(decimal_places=3, **kwargs)
 
 
@@ -108,6 +119,8 @@ class RenglonInputSerializer(serializers.Serializer):
     )
     scrap_motivo = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
     observaciones = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+    # Id del último renglón que mostraba la pantalla: con él se nota si otra persona anotó lo mismo a la vez.
+    visto = serializers.IntegerField(min_value=0, required=False, allow_null=True, default=None)
 
 
 class PesajeInputSerializer(serializers.Serializer):
@@ -152,6 +165,10 @@ class BobinaConfeccionadaInputSerializer(RenglonInputSerializer):
 
 
 class InsumoFlexografiaSerializer(serializers.ModelSerializer):
+    # Pesos iniciales que mostraba la pantalla: si una recepción los cambió, guardar los pisaría.
+    tinta_vista = PesoField(required=False, allow_null=True, write_only=True)
+    solvente_vista = PesoField(required=False, allow_null=True, write_only=True)
+
     class Meta:
         model = InsumoFlexografia
         exclude = ["id", "produccion_operacion", "usuario", "updated_at"]

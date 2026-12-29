@@ -107,6 +107,16 @@ def _trabajos(dia: DiaArea, todas: list[HabilitacionJornada], jornada: date, hoy
     return sorted(trabajos.values(), key=lambda t: not t.abiertas)
 
 
+def kg_del_dia(plan: PlanProduccion, jornada: date, hoy: date, indice) -> tuple[Decimal, Decimal]:
+    """(Kg por hacer, kg hechos) del área en la jornada, iguales a los de la pantalla Trabajos del día."""
+    todas = list(HabilitacionJornada.objects.filter(plan_produccion=plan).select_related("orden_produccion", "equipo"))
+    antes, al_final = cola.kg_hechos_en(plan, todas, indice, [
+        cola.inicio_jornada(jornada), cola.inicio_jornada(jornada + timedelta(days=1)),
+    ])
+    trabajos = _trabajos(DiaArea(plan.area_produccion, plan, []), todas, jornada, hoy, indice, antes, al_final)
+    return sum((t.carga for t in trabajos), CERO), sum((t.hecho for t in trabajos), CERO)
+
+
 def _dia_area(area: AreaProduccion, plan: PlanProduccion | None, jornada: date, hoy: date, ahora: datetime,
               indice, en_marcha: dict[int, ProduccionOperacion]) -> DiaArea:
     dia = DiaArea(area, plan, list(prog.maquinas_del_area(area)))

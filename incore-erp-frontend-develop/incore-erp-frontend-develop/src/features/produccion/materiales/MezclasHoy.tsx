@@ -20,7 +20,7 @@ const OPCIONES = [
   { id: "kardex", label: "Entradas y salidas de mezcla" },
   { id: "uso", label: "Cuánto usó cada trabajo" },
   { id: "entregas", label: "Corregir una entrega" },
-  { id: "cargas", label: "Todas las cargas" },
+  { id: "cargas", label: "Cargas hechas y corregir su peso" },
   { id: "fecha", label: "Elegir otra fecha" },
 ] as const satisfies Array<Opcion<string>>;
 export type OpcionHoy = (typeof OPCIONES)[number]["id"];

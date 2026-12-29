@@ -184,11 +184,11 @@ class KardexTests(WipBase):
         extrusion, confeccion = self.kardex()
         self.assertEqual([(l["tipo"], l["entrada"], l["salida"], l["saldo"]) for l in extrusion["lineas"]], [
             ("Producción", "100.00", None, "100.00"),
-            ("Producto no conforme", None, "4.00", "96.00"),
+            ("Con defecto", None, "4.00", "96.00"),
             ("Entrega", None, "60.00", "36.00"),
         ])
         self.assertEqual([(l["tipo"], l["entrada"], l["salida"], l["saldo"]) for l in confeccion["lineas"]], [
-            ("Recepción", "58.00", None, "58.00"), ("Merma normal", None, "3.00", "55.00"),
+            ("Recepción", "58.00", None, "58.00"), ("Otro desperdicio", None, "3.00", "55.00"),
         ])
         # 2.000 bolsas pesan 40 kg según el pedido: 58 − 40 − 3.
         self.assertEqual((confeccion["producido"], confeccion["por_procesar"], confeccion["saldo"]), ("40.00", "15.00", "55.00"))

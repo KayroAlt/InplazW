@@ -11,7 +11,7 @@ const FILTROS: Array<{ id: string; label: string; filtro: FiltroMovimientos }> =
   { id: "camino", label: "Falta recibir", filtro: { estado: "en_transito" } },
   { id: "diferencia", label: "Con diferencia", filtro: { con_diferencia: 1 } },
   { id: "devueltos", label: "Devueltos", filtro: { estado: "devuelta" } },
-  { id: "merma", label: "Merma fuera de la ruta", filtro: { estado: "baja" } },
+  { id: "merma", label: "Desperdicio fuera de la ruta", filtro: { estado: "baja" } },
 ];
 
 /** Lo que se busca, tal como va en la dirección de la página. */
