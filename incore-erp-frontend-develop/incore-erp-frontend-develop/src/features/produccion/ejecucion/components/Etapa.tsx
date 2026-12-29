@@ -63,7 +63,12 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
 
   const enviar = async (fn: () => Promise<Respuesta>) => { if (await ejecutar(fn)) setPanel(null); };
   const hecho = (mensaje: string) => { setPanel(null); onHecho(mensaje); };
-  const entregar = (
+  const entregar = o.wip.a_almacenes ? (
+    <>
+      <p>{o.wip.por_entregar === null ? "Hay producto" : <b>{fmt(o.wip.por_entregar, 2)} kg</b>} para entregar a Almacenes. Sale con una nota NEPA, solo o con otros ID de {o.etapa}.</p>
+      <Link className="reg-boton verde" to={`/produccion/nepa?q=${encodeURIComponent(d.orden_produccion.numero)}`}>Entregar en NEPA</Link>
+    </>
+  ) : (
     <FormEntregar
       key={o.wip.por_entregar ?? "sin-peso"}
       listo={{ operacion: o.id, orden_produccion: d.orden_produccion, origen: o.etapa, destino: o.wip.destino, kg: o.wip.por_entregar, requiere_visto_bueno: o.wip.requiere_visto_bueno }}
@@ -103,7 +108,7 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
   if (ejecuta && o.wip.puede_entregar && !entrega) {
     secundarios.push(["entregar", o.wip.por_entregar === null ? `Entregar a ${o.wip.destino}` : `Entregar ${fmt(o.wip.por_entregar, 2)} kg a ${o.wip.destino}`]);
   }
-  if (gestiona && rechazo) secundarios.push(["reabrir", `Volver a producir ${o.etapa}`]);
+  if (gestiona && (rechazo || o.wip.puede_corregir)) secundarios.push(["reabrir", `Volver a producir ${o.etapa}`]);
   if (ejecuta && porRecibir && o.paso !== "recibir") secundarios.push(["recibir", `Recibir ${fmt(o.wip.por_recibir, 2)} kg`]);
   // Se hace en otra pantalla: la producción solo se anota con su bobina o paquete, y el producto terminado solo se recibe en NEPA.
   const registro = `/produccion/registro?area=${o.clave}&etapa=${o.id}`;

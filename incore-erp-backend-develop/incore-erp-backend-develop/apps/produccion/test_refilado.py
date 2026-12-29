@@ -156,7 +156,7 @@ class RegistroRefiladoTests(RefiladoBase):
         pieza = RegistroPieza.objects.filter(corte=a).first()
         r = self.enviar(self.refilado, f"piezas/{pieza.id}/anular", {"motivo": "x"})
         self.assertIn("corte completo", r.data["mensaje"])
-        self.pasar(self.refilado, 50)
+        self.a_almacenes(self.refilado, 50, 1)
         r = self.enviar(self.refilado, f"cortes/{a}/anular", {"motivo": "x"})
         self.assertEqual((r.status_code, "Solo quedan 44,00 kg" in r.data["mensaje"]), (400, True))
         b = CorteRefilado.objects.get(bobina="1", peso=40)
@@ -206,6 +206,6 @@ class RutaImpresaTests(RefiladoBase):
         self.corte(refilado, "1", 97, 47, 47)
         etapa = self.ver()["operaciones"][2]
         self.assertEqual((etapa["wip"]["destino"], etapa["wip"]["a_almacenes"], etapa["unidad_sugerida"]), ("Almacenes", True, "kg"))
-        self.pasar(refilado, 190)
+        self.a_almacenes(refilado, 190, 4, 4)
         self.assertEqual(self.fases()[0]["kg_terminado"], "190.00")
         self.assertEqual(OrdenProduccion.objects.get(id=self.orden.id).estado, "en_proceso")

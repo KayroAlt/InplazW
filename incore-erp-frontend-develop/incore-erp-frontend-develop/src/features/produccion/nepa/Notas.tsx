@@ -1,25 +1,25 @@
 /** Todas las NEPA, para buscarlas y abrir su hoja. */
 import { LoadingState } from "@/components/ui/States";
-import { kilos } from "../materiales/materiales.model";
 import { Aviso, Campo } from "../materiales/partes";
-import { useMovimientos } from "../wip/wip.api";
-import { conKg, cuando, textoBultos } from "../wip/wip.model";
+import { useNotas } from "../wip/wip.api";
+import { conKg, cuando } from "../wip/wip.model";
 import type { FiltroMovimientos } from "../wip/wip.types";
 import { Filtros } from "./Filtros";
-import { clienteYPedido, estadoNota, type Busqueda } from "./nepa.model";
+import { estadoNota, type Busqueda } from "./nepa.model";
+import { TablaNota } from "./TablaNota";
 
 const VER: Array<{ id: string; label: string; filtro: FiltroMovimientos }> = [
   { id: "", label: "Todas", filtro: {} },
   { id: "camino", label: "Falta recibir", filtro: { estado: "en_transito" } },
-  { id: "diferencia", label: "Con diferencia", filtro: { con_diferencia: 1 } },
-  { id: "rechazadas", label: "Rechazadas", filtro: { estado: "devuelta" } },
+  { id: "recibidas", label: "Recibidas", filtro: { estado: "recibida" } },
+  { id: "rechazadas", label: "No recibidas", filtro: { estado: "devuelta" } },
 ];
 
 export function Notas({ busqueda, onBuscar, onVerNota }: { busqueda: Busqueda; onBuscar: (busqueda: Busqueda) => void; onVerNota: (id: number) => void }) {
   const pagina = Number(busqueda.pagina) || 1;
   const elegido = VER.find(v => v.id === busqueda.ver) ?? VER[0];
-  const q = useMovimientos({
-    tipo: "nepa", ...elegido.filtro,
+  const q = useNotas({
+    ...elegido.filtro,
     ...(busqueda.q?.trim() && { busqueda: busqueda.q.trim() }), ...(busqueda.desde && { desde: busqueda.desde }), ...(busqueda.hasta && { hasta: busqueda.hasta }),
     ...(pagina > 1 && { pagina }),
   });
@@ -37,21 +37,17 @@ export function Notas({ busqueda, onBuscar, onVerNota }: { busqueda: Busqueda; o
         </div>
       </Filtros>
       {q.isLoading && <LoadingState message="Cargando notas…" />}
-      {d && !d.movimientos.length && <p className="pid-card pid-empty">Ninguna nota coincide.</p>}
+      {d && !d.notas.length && <p className="pid-card pid-empty">Ninguna nota coincide.</p>}
       <section className="wip-dos" aria-label="Notas NEPA">
-        {d?.movimientos.map(e => {
-          const estado = estadoNota(e);
-          const bultos = textoBultos(e);
+        {d?.notas.map(n => {
+          const estado = estadoNota(n);
           return (
-            <article key={e.id} className="pid-card mat-tarjeta dia-maquina">
-              <div className="reg-linea"><b className="mat-nombre">{e.numero}</b><span className={`pid-badge ${estado.tono}`}>{estado.texto}</span></div>
-              <div><b>{e.orden_produccion.numero}</b> · {e.producto || "Producto"}<small className="mat-nota">{clienteYPedido(e)}</small></div>
+            <article key={n.id} className="pid-card mat-tarjeta dia-maquina" aria-label={n.numero}>
+              <div className="reg-linea"><b className="mat-nombre">{n.numero}</b><span className={`pid-badge ${estado.tono}`}>{estado.texto}</span></div>
+              <TablaNota nota={n} />
               <div className="wip-mueve">
-                <span>
-                  <b className="wip-kg">{e.kg_diferencia ? `${kilos(e.kg_recibidos!)} de ${conKg(e.kg)}` : conKg(e.kg)}</b>{bultos && ` en ${bultos}`}
-                  <small className="mat-nota">{e.es_apertura ? "Saldo de apertura" : `Salió de ${e.origen}, ${cuando(e.entregada_en)}`}</small>
-                </span>
-                <button type="button" className="reg-enlace" aria-label={`Ver nota ${e.numero}`} onClick={() => onVerNota(e.id)}>Ver nota</button>
+                <small className="mat-nota">{n.es_apertura ? "Saldo de apertura" : `Salió de ${n.origen} con ${conKg(n.kg)}, ${cuando(n.entregada_en)}`}</small>
+                <button type="button" className="reg-enlace" aria-label={`Ver nota ${n.numero}`} onClick={() => onVerNota(n.id)}>Ver nota</button>
               </div>
             </article>
           );

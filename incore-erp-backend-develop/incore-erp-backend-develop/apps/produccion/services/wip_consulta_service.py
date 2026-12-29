@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.produccion.models import (
     EntregaProduccion,
     MermaProduccion,
+    NotaNepa,
     OrdenProduccion,
     OrdenRuta,
     PasoRuta,
@@ -18,6 +19,7 @@ from apps.produccion.models import (
 from apps.produccion.permisos import puede_ejecutar
 from apps.produccion.services import bobinas_service as piezas
 from apps.produccion.services import ejecucion_consulta_service as ejecucion
+from apps.produccion.services import nota_nepa_service as nepas
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
 from apps.produccion.services.formato import nombre_cliente, nombre_desperdicio
@@ -58,6 +60,8 @@ def entrega_json(e: EntregaProduccion, indice: dict) -> dict:
         "motivo_desvio": e.motivo_desvio,
         "kg": prog._q(e.kg),
         "bultos": e.bultos,
+        "nota": e.nota_id,
+        "unidades": e.unidades,
         "bobinas": piezas.de_entrega(e),
         "kg_recibidos": prog._q(e.kg_recibidos),
         "kg_diferencia": prog._q(diferencia) if diferencia else None,
@@ -93,21 +97,46 @@ def comprobante(entrega_id: int) -> dict | None:
     entrega = _entregas().filter(id=entrega_id).first()
     if entrega is None:
         return None
-    data = {**_entregas_json([entrega])[0], "sigue": wip.sigue_despues(entrega)}
-    if entrega.es_nepa:
-        orden_id = data["orden_produccion"]["id"]
-        ctx = prog.indice_cartera().get(orden_id)
-        data["almacenes"] = {
-            "aceptado": prog._q(_notas_por_id(orden_id).get(orden_id, {}).get("aceptado") or Decimal(0)),
-            "objetivo": prog._q(ctx.kg_objetivo) if ctx else None,
-        }
-    return data
+    return {**_entregas_json([entrega])[0], "sigue": wip.sigue_despues(entrega)}
 
 
-def _notas_por_id(orden_id: int | None = None) -> dict[int, dict]:
+def _notas_json(notas) -> list[dict]:
+    """Cada nota con sus ID. Lo que comparten todas sus entregas va una sola vez, en la nota."""
+    notas = list(notas.prefetch_related(Prefetch("entregas", queryset=_entregas().order_by("id"))))
+    indice = prog.indice_cartera() if notas else {}
+    salida = []
+    for nota in notas:
+        lineas = [entrega_json(e, indice) for e in nota.entregas.all()]
+        comun = {campo: lineas[0][campo] for campo in (
+            "origen", "estado", "es_apertura", "observaciones", "motivo", "entregada_por", "entregada_en", "cerrada_por", "cerrada_en",
+        )}
+        bultos = [l["bultos"] for l in lineas]
+        salida.append({
+            "id": nota.id, "numero": nota.numero, "turno": nota.get_turno_display(), "recibio": nota.recibio, **comun,
+            # Un ID con su calidad final aprobada lleva a quien la aprobó.
+            "calidad_por": ", ".join(dict.fromkeys(l["calidad_por"] for l in lineas if l["calidad_por"])),
+            "kg": prog._q(sum((Decimal(l["kg"]) for l in lineas), Decimal(0))),
+            "bultos": None if None in bultos else sum(bultos),
+            "lineas": lineas,
+        })
+    return salida
+
+
+def nota_nepa(nota_id: int) -> dict | None:
+    return next(iter(_notas_json(NotaNepa.objects.filter(id=nota_id))), None)
+
+
+def notas_nepa(pagina=1, **filtros) -> dict:
+    """Notas con algún ID que cumple los filtros, las últimas primero."""
+    qs = NotaNepa.objects.filter(id__in=_filtrar(**filtros).filter(nota__isnull=False).order_by().values("nota")).order_by("-id")
+    inicio = (pagina - 1) * POR_PAGINA
+    return {"total": qs.count(), "por_pagina": POR_PAGINA, "notas": _notas_json(qs[inicio:inicio + POR_PAGINA])}
+
+
+def _notas_por_id() -> dict[int, dict]:
     """Por ID: cuántas NEPA tiene, los kg que Almacenes aceptó y los que van en camino."""
     orden = "operacion_origen__orden_ruta__orden_produccion"
-    qs = EntregaProduccion.objects.filter(ES_NEPA, **({orden: orden_id} if orden_id else {}))
+    qs = EntregaProduccion.objects.filter(ES_NEPA)
     return {
         fila[orden]: fila for fila in qs.order_by().values(orden).annotate(
             notas=Count("id"),
@@ -194,17 +223,19 @@ def _con_bobinas(filas: list[dict]) -> list[dict]:
     return filas
 
 
-def _con_paquetes(filas: list[dict]) -> list[dict]:
-    """Cambia las bobinas por cuántas son. None: no están anotadas o alguna salió por kilos."""
-    for f in _con_bobinas(filas):
-        bobinas = f.pop("bobinas")
-        pesan_todo = bobinas and sum(Decimal(b["kg"]) for b in bobinas) == Decimal(f["kg"])
-        f["paquetes"] = len(bobinas) if pesan_todo else None
+def _con_unidades(filas: list[dict]) -> list[dict]:
+    """Agrega lo que falta entregar en unidades y bultos, y si el ID terminó: entonces sale completo."""
+    operaciones = ProduccionOperacion.objects.select_related("ruta_operacion__ruta_paso").in_bulk([f["operacion"] for f in filas])
+    for f in filas:
+        operacion = operaciones[f["operacion"]]
+        # Lo que pasó por otra área solo se conoce por kilos.
+        f["unidades"], f["bultos"] = (None, None) if f["area_origen"] else nepas.por_entregar(operacion)
+        f["terminado"] = nepas.terminado(operacion)
     return filas
 
 
-def _en_transito(es_nepa: bool) -> list[dict]:
-    qs = _entregas().filter(ES_NEPA if es_nepa else ~ES_NEPA, estado=Estado.EN_TRANSITO)
+def _en_transito() -> list[dict]:
+    qs = _entregas().filter(~ES_NEPA, estado=Estado.EN_TRANSITO)
     return _entregas_json(qs.order_by("entregada_en", "id"))
 
 
@@ -241,7 +272,7 @@ def entregas(usuario) -> dict:
         "listos": listos,
         "de_paso": de_paso,
         "otros": otros,
-        "en_transito": _en_transito(es_nepa=False),
+        "en_transito": _en_transito(),
     }
 
 
@@ -306,8 +337,8 @@ def nepa(usuario) -> dict:
     diferencias = _entregas().filter(diferencia_estado=Diferencia.PENDIENTE).order_by("cerrada_en", "id")
     return {
         "puede_ejecutar": puede_ejecutar(usuario),
-        "listos": _con_paquetes(_por_fecha(listos)),
-        "en_transito": _en_transito(es_nepa=True),
+        "listos": _con_unidades(_por_fecha(listos)),
+        "en_transito": _notas_json(NotaNepa.objects.filter(entregas__estado=Estado.EN_TRANSITO).distinct().order_by("id")),
         "diferencias": _entregas_json(diferencias),
         "avance": _por_fecha(avance),
     }
@@ -342,8 +373,7 @@ def _coinciden(busqueda: str) -> Q:
     )
 
 
-def movimientos(estado="", desde: date | None = None, hasta: date | None = None, busqueda="", pagina=1, tipo="",
-                con_diferencia=False) -> dict:
+def _filtrar(estado="", desde: date | None = None, hasta: date | None = None, busqueda="", tipo="", con_diferencia=False):
     qs = _entregas()
     if tipo:
         qs = qs.filter(ES_NEPA if tipo == "nepa" else ~ES_NEPA)
@@ -357,6 +387,11 @@ def movimientos(estado="", desde: date | None = None, hasta: date | None = None,
         qs = qs.filter(kg_recibidos__lt=F("kg"))
     if busqueda:
         qs = qs.filter(_coinciden(busqueda))
+    return qs
+
+
+def movimientos(pagina=1, **filtros) -> dict:
+    qs = _filtrar(**filtros)
     inicio = (pagina - 1) * POR_PAGINA
     return {
         "total": qs.count(),

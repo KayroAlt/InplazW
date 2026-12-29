@@ -17,7 +17,7 @@ from apps.comercial.models import (
 )
 from apps.inventario.models import MaterialGeneral, Mezcla, MezclaDeOrden, MovimientoMezcla, RecepcionMezcla
 from apps.produccion.models import (
-    OrdenProduccion, OrdenRuta, PlanDetalle, PlanProduccion, ProduccionOperacion,
+    EntregaProduccion, OrdenProduccion, OrdenRuta, PlanDetalle, PlanProduccion, ProduccionOperacion,
     ResultadoProduccion, RutaOperacion, RutaProduccion,
 )
 from apps.produccion.services.pedidos_ids_service import obtener_cartera_pedidos_ids
@@ -172,6 +172,28 @@ class EjecucionBase(TestCase):
     def wip(self, ruta, datos, cliente=None):
         return (cliente or self.op).post(f"{API}wip/{ruta}/", datos, format="json")
 
+    def emitir(self, *lineas, cliente=None, **datos):
+        """Nota NEPA. Cada línea: (etapa, kg, unidades, bultos) y, si sale de otra área, su id."""
+        campos = ("operacion", "kg", "unidades", "bultos", "area_origen")
+        return self.wip("notas", {
+            "lineas": [dict(zip(campos, (l[0].id, str(l[1]), *l[2:]))) for l in lineas], "calidad_por": "Ana", **datos,
+        }, cliente)
+
+    def recibir_nota(self, nota, recibio="Nora", cliente=None):
+        return self.wip(f"notas/{nota}/recibir", {"recibio": recibio}, cliente)
+
+    def a_almacenes(self, operacion, kg, unidades, bultos=1):
+        r = self.emitir((operacion, kg, unidades, bultos))
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.recibir_nota(r.data["nota"]).status_code, 200)
+
+    def diferencia_anterior(self, nota, kg, motivo):
+        """Deja una nota como las que se recibían con menos kg."""
+        EntregaProduccion.objects.filter(nota=nota).update(
+            estado="recibida", kg_recibidos=kg, motivo=motivo, diferencia_estado="pendiente", cerrada_por=self.operador, cerrada_en=timezone.now(),
+        )
+        return EntregaProduccion.objects.get(nota=nota).id
+
     def pasar(self, operacion, kg, recibidos=None):
         """Entrega kg a la etapa siguiente y los recibe."""
         r = self.wip("entregar", {"operacion": operacion.id, "kg": str(kg), "calidad_por": "Ana"})
@@ -274,7 +296,7 @@ class EjecucionTests(EjecucionBase):
         self.assertEqual(self.orden.estado, "completada")
         # Producción terminó, pero el ID se completa cuando Almacenes acepta el producto.
         self.assertEqual((self.fases()[0]["avance"], self.ver()["paso"]), (66.67, "entregar"))
-        self.pasar(confeccion, 196)
+        self.a_almacenes(confeccion, 196, 10000)
         id_data, producto = self.fases()
         self.assertEqual((id_data["avance"], id_data["unidades_terminadas"], producto["estado"]), (100.0, "10000", "finalizado"))
         self.assertEqual(self.ver()["paso"], "completada")

@@ -1,119 +1,50 @@
-/** Lo que se hace con una NEPA, dentro de su tarjeta: entregar, recibir, rechazar o aclarar lo que faltó. */
+/** Lo que hace Almacenes con una nota, dentro de su tarjeta: recibirla o no. Y aclarar lo que faltó en una de antes. */
 import { useState } from "react";
 
-import { alEnviar, errorKg } from "../materiales/envio";
-import { kilos, leerKilos } from "../materiales/materiales.model";
-import { Botones, CampoKg, Falla, Nota, PedirPorQue } from "../materiales/piezas";
-import { num } from "../programacion/programacion.model";
+import { alEnviar } from "../materiales/envio";
+import { kilos } from "../materiales/materiales.model";
+import { Botones, Falla, PedirPorQue } from "../materiales/piezas";
 import { useTraspaso, type Hecho } from "../wip/traspaso";
 import { wipApi } from "../wip/wip.api";
-import { leerBultos, textoBultos, unidadBultos } from "../wip/wip.model";
-import type { Entrega, ListoNepa } from "../wip/wip.types";
+import { conKg } from "../wip/wip.model";
+import type { Entrega, NotaNepa } from "../wip/wip.types";
 
 interface DeFormulario {
   onHecho: (hecho: Hecho) => void;
   onCerrar: () => void;
 }
-interface DeNota extends DeFormulario {
-  entrega: Entrega;
-}
 
-export function FormEntregar({ listo, onHecho, onCerrar }: { listo: ListoNepa } & DeFormulario) {
+export function FormRecibir({ nota: n, onHecho, onCerrar }: { nota: NotaNepa } & DeFormulario) {
   const envio = useTraspaso(onHecho);
-  const maximo = listo.kg === null ? null : num(listo.kg);
-  const [cantidad, setCantidad] = useState(maximo === null ? "" : kilos(maximo));
-  const [escritos, setEscritos] = useState<string | null>(null);
-  const [calidad, setCalidad] = useState("");
-  const [nota, setNota] = useState("");
-  const unidad = unidadBultos(listo.origen);
-  const kg = leerKilos(cantidad);
-  // Si va todo, son los que ya anotó el área. Con una parte no se sabe cuáles van.
-  const anotados = kg !== null && kg === maximo ? listo.paquetes : null;
-  const bultos = escritos ?? (anotados ? String(anotados) : "");
-  const queda = kg !== null && maximo !== null ? Math.round((maximo - kg) * 100) / 100 : 0;
-
-  const entregar = () => {
-    const cuantos = bultos.trim() ? leerBultos(bultos) : undefined;
-    const falla = errorKg(kg, maximo ?? Infinity)
-      ?? (cuantos === null ? `Escribe cuántos ${unidad} son con un número entero, o deja el campo vacío.`
-        : listo.requiere_visto_bueno && !calidad.trim() ? "Escribe quién de Calidad dio el visto bueno." : null);
-    if (falla) return envio.setError(falla);
-    envio.enviar(() => wipApi.entregar({
-      operacion: listo.operacion, kg: kg!.toFixed(2), calidad_por: listo.requiere_visto_bueno ? calidad.trim() : "", observaciones: nota.trim(),
-      ...(cuantos && { bultos: cuantos }),
-      ...(listo.area_origen != null && { area_origen: listo.area_origen }),
-    }), `${kilos(kg!)} kg de ${listo.orden_produccion.numero} van en camino. Falta que Almacenes los reciba.`);
+  const [recibio, setRecibio] = useState("");
+  const recibir = () => {
+    if (!recibio.trim()) return envio.setError("Escribe quién recibió el producto.");
+    envio.enviar(() => wipApi.recibirNota(n.id, recibio.trim()), `Almacenes recibió ${conKg(n.kg)}. Entrega cerrada.`);
   };
-
   return (
-    <form className="mat-formulario" onSubmit={alEnviar(entregar)}>
-      <h3>¿Cuánto entregas a Almacenes?</h3>
-      <CampoKg label={maximo === null ? "Kg que marca la balanza" : "Kg que entregas"} foco={maximo === null} valor={cantidad} onChange={setCantidad} />
-      {queda > 0 && <p className="reg-nota">Quedan {kilos(queda)} kg para otra entrega.</p>}
-      <CampoKg label={`Cuántos ${unidad} (opcional)`} unidad={unidad} valor={bultos} onChange={setEscritos} />
-      {anotados && escritos === null && <p className="reg-nota">Es lo que anotó {listo.origen}. Cámbialo si no coincide.</p>}
-      {listo.requiere_visto_bueno
-        ? <label className="eje-campo"><span>¿Quién de Calidad dio el visto bueno?</span><input className="pid-input" maxLength={150} value={calidad} onChange={e => setCalidad(e.target.value)} /></label>
-        : <p className="reg-nota">Calidad ya aprobó este producto.</p>}
-      <Nota valor={nota} onChange={setNota} />
+    <form className="mat-formulario" onSubmit={alEnviar(recibir)}>
+      <h3>Recibir la nota completa</h3>
+      <p className="reg-nota">Cuenta los bultos y mira el peso. Si algo no coincide, cancela y toca «No recibir». Queda autorizada con tu usuario.</p>
+      <label className="eje-campo"><span>¿Quién recibió el producto?</span><input className="pid-input" maxLength={150} autoFocus value={recibio} onChange={e => setRecibio(e.target.value)} /></label>
       <Falla texto={envio.error} />
-      <Botones texto="Entregar" ocupado={envio.ocupado} onCerrar={onCerrar} cerrar="Cancelar" />
+      <Botones texto="Autorizar y recibir" ocupado={envio.ocupado} onCerrar={onCerrar} cerrar="Cancelar" />
     </form>
   );
 }
 
-export function FormRecibir({ entrega: e, onHecho, onCerrar }: DeNota) {
+export function FormNoRecibir({ nota: n, onHecho, onCerrar }: { nota: NotaNepa } & DeFormulario) {
   const envio = useTraspaso(onHecho);
-  const bultos = textoBultos(e);
-  const kg = num(e.kg);
-  return (
-    <div className="mat-formulario">
-      <h3>¿Llegaron los {kilos(kg)} kg?</h3>
-      <p className="reg-nota">{bultos ? `Cuenta ${bultos} y mira el peso.` : "Mira el peso antes de confirmar."}</p>
-      <Falla texto={envio.error} />
-      <div className="dia-botones">
-        <button type="button" className="reg-boton verde" disabled={envio.ocupado} onClick={() => envio.enviar(() => wipApi.recibir(e.id, kg.toFixed(2), ""), `Almacenes recibió ${kilos(kg)} kg de ${e.orden_produccion.numero}.`)}>
-          {envio.ocupado ? "Guardando…" : "Sí, llegó todo"}
-        </button>
-        <button type="button" className="reg-boton" disabled={envio.ocupado} onClick={onCerrar}>Cancelar</button>
-      </div>
-    </div>
-  );
-}
-
-export function FormLlegoMenos({ entrega: e, onHecho, onCerrar }: DeNota) {
-  const envio = useTraspaso(onHecho);
-  const [cantidad, setCantidad] = useState("");
-  const enviado = num(e.kg);
-  const kg = leerKilos(cantidad);
-  const faltan = kg !== null && kg > 0 && kg < enviado ? kilos(enviado - kg) : null;
-  const recibir = (motivo: string) => {
-    if (kg === null || kg <= 0) return envio.setError("Escribe cuántos kg llegaron. Si no llegó nada, cierra esto y toca «Rechazar».");
-    if (kg >= enviado) return envio.setError(`Debe ser menos de ${kilos(enviado)} kg. Si llegó todo, cierra esto y toca «Recibir».`);
-    envio.enviar(() => wipApi.recibir(e.id, kg.toFixed(2), motivo), `Almacenes recibió ${kilos(kg)} kg. Faltan ${faltan} kg por aclarar.`);
-  };
-  return (
-    <PedirPorQue titulo="¿Cuánto llegó?" opciones={["Falta un bulto", "La balanza marca distinto", "Bulto dañado"]} boton="Confirmar" envio={envio} onEnviar={recibir} onCerrar={onCerrar}>
-      <CampoKg label="Kg que llegaron" foco valor={cantidad} onChange={setCantidad} />
-      <p className="reg-nota">{faltan ? `Faltan ${faltan} kg. Quedan por aclarar con ${e.origen}.` : `Te entregaron ${kilos(enviado)} kg.`}</p>
-    </PedirPorQue>
-  );
-}
-
-export function FormRechazar({ entrega: e, onHecho, onCerrar }: DeNota) {
-  const envio = useTraspaso(onHecho);
-  const kg = kilos(e.kg);
   return (
     <PedirPorQue
-      titulo={`Rechazar los ${kg} kg`} nota={`Vuelven a ${e.origen} y quedan otra vez listos para entregar.`} opciones={["Sin etiqueta", "Producto equivocado", "Bultos dañados"]}
-      boton="Rechazar" envio={envio} onCerrar={onCerrar}
-      onEnviar={motivo => envio.enviar(() => wipApi.devolver(e.id, motivo), `Almacenes rechazó ${e.numero}. Los ${kg} kg volvieron a ${e.origen}.`)}
+      titulo={`No recibir ${n.numero}`} nota={`No entra nada a Almacenes. Todo sigue en ${n.origen}, listo para otra nota.`}
+      opciones={["No coincide con la nota", "Sin etiqueta", "Producto equivocado", "Bultos dañados"]} boton="Confirmar que no se recibe" envio={envio} onCerrar={onCerrar}
+      onEnviar={motivo => envio.enviar(() => wipApi.noRecibirNota(n.id, motivo), `${n.numero} no se recibió. El producto sigue en ${n.origen}.`)}
     />
   );
 }
 
 /** Qué pasó con los kg que Almacenes no recibió. */
-export function FormAclarar({ entrega: e, onHecho, onCerrar }: DeNota) {
+export function FormAclarar({ entrega: e, onHecho, onCerrar }: { entrega: Entrega } & DeFormulario) {
   const envio = useTraspaso(onHecho);
   const [resultado, setResultado] = useState<"retornada" | "baja" | null>(null);
   const [nota, setNota] = useState("");

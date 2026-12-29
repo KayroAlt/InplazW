@@ -141,6 +141,8 @@ def _wip_json(orden, operacion, control, destino, saldo):
         "por_entregar": prog._q(saldo.por_entregar),
         "puede_entregar": abierta and hay_kg and (control is None or aprobada),
         "requiere_visto_bueno": wip.EXIGE_VISTO_BUENO and not aprobada,
+        # Terminado y sin entregar todo: si lo que hay no coincide con lo anotado, se puede volver a producir.
+        "puede_corregir": destino is None and wip.puede_corregir(orden, saldo),
         # Material de la etapa que está en otra área, fuera de la ruta.
         "de_paso": [
             {

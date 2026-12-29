@@ -7,6 +7,7 @@ import { mensajeError } from "../programacion/programacion.model";
 
 export interface Hecho {
   texto: string;
+  /** El comprobante o la nota NEPA que se abre desde el aviso. */
   entrega?: number;
   numero?: string;
 }
@@ -18,7 +19,7 @@ export function useTraspaso(onHecho: (hecho: Hecho) => void) {
   const enviar = (accion: () => Promise<Respuesta>, texto: string) => {
     setError("");
     // Al refrescar, la tarjeta puede desaparecer: el aviso no depende de que siga en pantalla.
-    mutateAsync(accion).then(r => onHecho({ texto, entrega: r.entrega, numero: r.numero }), e => setError(mensajeError(e)));
+    mutateAsync(accion).then(r => onHecho({ texto, entrega: r.nota ?? r.entrega, numero: r.numero }), e => setError(mensajeError(e)));
   };
   return { enviar, error, setError, ocupado: isPending };
 }

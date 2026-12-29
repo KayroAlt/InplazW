@@ -870,8 +870,9 @@ def reabrir_operacion(produccion_operacion_id, usuario, motivo):
 
     completada → en_proceso
 
-    También la última etapa de un ID terminado si Almacenes rechazó su NEPA: el ID vuelve a estar en
-    proceso y ese rechazo queda anotado como la calidad final que originó la reapertura.
+    También la última etapa de un ID terminado mientras le quede producto por entregar: porque
+    Almacenes rechazó su NEPA o porque lo que hay no coincide con lo anotado. El ID vuelve a estar en
+    proceso y ese motivo queda anotado como la calidad final que originó la reapertura.
 
     Conserva lo ya registrado. Al finalizarla de nuevo necesita otra calidad final.
     """
@@ -889,21 +890,22 @@ def reabrir_operacion(produccion_operacion_id, usuario, motivo):
     )
     equipo = Equipo.objects.select_for_update().get(pk=operacion.equipo_id)
 
-    devuelta = None
+    devuelta, corregir = None, False
     if orden.estado == OrdenProduccion.Estado.COMPLETADA and wip.destino_de(operacion) is None:
         ctx = prog.indice_cartera().get(orden.id)
         saldo = wip.saldo_etapa(operacion, wip._anterior(operacion) is None, ctx.ratio_kg if ctx else None)
         devuelta = wip.rechazo_de_almacenes(
             orden, operacion.entregas_emitidas.all(), wip.control_final(operacion), saldo,
         )
-    if orden.estado != OrdenProduccion.Estado.EN_PROCESO and devuelta is None:
+        corregir = devuelta is not None or wip.puede_corregir(orden, saldo)
+    if orden.estado != OrdenProduccion.Estado.EN_PROCESO and not corregir:
         return rechazo("La orden de trabajo no está en proceso.")
     if operacion.estado != ProduccionOperacion.Estado.COMPLETADA:
         return rechazo("Solo se puede reabrir una etapa terminada.")
 
     finales = operacion.controles_calidad.filter(momento_control=ControlCalidad.MomentoControl.FINAL)
     ultimo = finales.order_by("-fecha_control", "-id").first()
-    if devuelta is None:
+    if not corregir:
         if ultimo and ReaperturaOperacion.objects.filter(control_calidad=ultimo).exists():
             return rechazo("La etapa ya se reabrió por ese rechazo: registre la nueva calidad final.")
         if wip.calidad_aprobada(operacion):
@@ -925,11 +927,14 @@ def reabrir_operacion(produccion_operacion_id, usuario, motivo):
             "Finalice esa etapa antes de reabrir."
         )
 
-    if devuelta:
+    if corregir:
         ultimo = ControlCalidad.objects.create(
-            produccion_operacion=operacion, usuario=devuelta.cerrada_por or usuario, fecha_control=timezone.now(),
+            produccion_operacion=operacion, usuario=(devuelta and devuelta.cerrada_por) or usuario, fecha_control=timezone.now(),
             momento_control=ControlCalidad.MomentoControl.FINAL, resultado=ControlCalidad.Resultado.RECHAZADO,
-            observaciones=f"Almacenes rechazó {devuelta.numero}: {devuelta.motivo}",
+            observaciones=(
+                f"Almacenes rechazó {devuelta.numero}: {devuelta.motivo}" if devuelta
+                else "Lo que hay para entregar no coincide con lo anotado"
+            ),
         )
         orden.estado = OrdenProduccion.Estado.EN_PROCESO
         orden.save(update_fields=["estado", "updated_at"])

@@ -110,7 +110,7 @@ class EvaluacionSemanalTests(EjecucionBase):
         self.confeccionar(29000, 580)
         # Producir no saca el material del área: sale con la NEPA.
         self.assertEqual(self.evaluar("Confección")[1]["avance_id_area"], 0.0)
-        self.pasar(self.confeccion, 580)
+        self.a_almacenes(self.confeccion, 580, 29000)
         _, fila = self.evaluar("Confección")
         self.assertEqual((fila["kg_entrado"], fila["kg_salido"], fila["avance_id_area"]), ("600.00", "580.00", 96.67))
 

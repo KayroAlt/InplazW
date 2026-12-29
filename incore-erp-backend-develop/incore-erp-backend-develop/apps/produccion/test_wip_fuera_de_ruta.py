@@ -197,24 +197,27 @@ class NepaDesdeOtraAreaTests(FueraDeRutaBase):
         return obtener_cartera_pedidos_ids({})["results"][0]["indicadores"]["finalizado"]
 
     def test_el_id_no_termina_hasta_que_almacenes_recibe_lo_que_esta_de_paso(self):
-        self.recibir(self.mover(150, self.confeccion), 150)
+        # Lo que sale para otra área se mueve antes: un ID terminado se entrega completo.
         otros = self.lista()["otros"]
-        self.assertEqual([(o["origen"], o["kg"], o["destino"]) for o in otros], [("Confección", "50.00", "")])
+        self.assertEqual([(o["origen"], o["kg"], o["destino"]) for o in otros], [("Confección", "200.00", "")])
         self.a_refilado(50, self.confeccion)
+        self.recibir_nota(self.emitir((self.confeccion, 150, 7500, 6)).data["nota"])
         self.assertEqual((self.finalizado(), self.ver()["paso"]), (False, "entregar"))
         fila = self.op.get(f"{API}wip/nepa/").data["listos"]
         self.assertEqual([(f["origen"], f["destino"], f["kg"]) for f in fila], [("Refilado", "Almacenes", "50.00")])
-        entrega = self.desde_refilado(50, self.confeccion)
+        desde_refilado = lambda kg: self.emitir((self.confeccion, kg, kg * 50, 1, self.refilado.id))
+        self.assertIn("50,00 kg sin entregar. Se entrega completo", desde_refilado(45).data["mensaje"])
+        nota = desde_refilado(50).data["nota"]
         self.assertEqual((self.finalizado(), self.ver()["paso"]), (False, "recibir"))
         fila = self.op.get(f"{API}wip/nepa/").data["en_transito"][0]
-        self.assertEqual((fila["numero"], fila["origen"], fila["destino"]), ("NEPA-00002", "Refilado", "Almacenes"))
+        self.assertEqual((fila["numero"], fila["origen"], fila["lineas"][0]["destino"]), ("NEPA-00002", "Refilado", "Almacenes"))
         self.assertEqual(self.lista()["en_transito"], [])
-        # Si llega menos, lo que se aclara vuelve al área de donde salió.
-        self.recibir(entrega, 45, "Faltó un paquete")
+        # Lo que faltó en una nota anterior vuelve al área de donde salió.
+        entrega = self.diferencia_anterior(nota, 45, "Faltó un paquete")
         r = self.wip(f"{entrega}/aclarar", {"resultado": "retornada", "nota": "Quedó en la mesa"})
         self.assertIn("vuelven a Refilado", r.data["mensaje"])
         self.assertFalse(self.finalizado())
-        self.recibir(self.desde_refilado(5, self.confeccion), 5)
+        self.recibir_nota(desde_refilado(5).data["nota"])
         self.assertEqual((self.finalizado(), self.ver()["paso"], self.avances()), (True, "completada", [100.0, 100.0, 100.0]))
 
 

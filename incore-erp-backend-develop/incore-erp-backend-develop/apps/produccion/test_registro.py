@@ -344,14 +344,14 @@ class FlexografiaTests(RegistroBase):
 
 
 class PaquetesParaNepaTests(RegistroBase):
-    def test_nepa_dice_cuantos_paquetes_se_anotaron(self):
+    def test_nepa_dice_cuantas_unidades_y_paquetes_se_anotaron(self):
         self.pieza(self.extrusion, 60)
         self.abrir_confeccion(60)
-        paquetes = lambda: [(f["kg"], f["paquetes"]) for f in self.op.get(f"{API}wip/nepa/").data["listos"]]
+        paquetes = lambda: [(f["kg"], f["unidades"], f["bultos"], f["terminado"]) for f in self.op.get(f"{API}wip/nepa/").data["listos"]]
         self.pieza(self.confeccion, 20, unidades=1000)
         self.pieza(self.confeccion, 15, unidades=750)
-        self.assertEqual(paquetes(), [("35.00", 2)])
-        # Una parte salió por kilos: no se sabe qué paquetes quedan.
-        r = self.wip("entregar", {"operacion": self.confeccion.id, "kg": "10", "calidad_por": "Ana"})
-        self.assertEqual(r.status_code, 201, r.data)
-        self.assertEqual(paquetes(), [("25.00", None)])
+        self.pieza(self.confeccion, 5, unidades=250, conforme=False, defecto="Sello abierto")
+        self.assertEqual(paquetes(), [("35.00", 1750, 2, False)])
+        self.assertIn("solo hay 1.750 unidades y 35,00 kg", self.emitir((self.confeccion, 15, 1751, 1)).data["mensaje"])
+        self.assertEqual(self.emitir((self.confeccion, 15, 750, 1)).status_code, 201)
+        self.assertEqual(paquetes(), [("20.00", 1000, 1, False)])

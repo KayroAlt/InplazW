@@ -144,9 +144,9 @@ class CuadreTests(ReporteMixin, FueraDeRutaBase):
         self.pasar(self.extrusion, 100)
         self.accion(self.confeccion, "iniciar")
         self.confeccionar(90)
-        nepa = self.entregar(50, self.confeccion).data["entrega"]
+        nota = self.emitir((self.confeccion, 50, 5, 2)).data["nota"]
         self.assertEqual(self.partes(self.reporte()), {"En camino a Almacenes": "50.00", "En Confección": "50.00"})
-        self.recibir(nepa, 46, "Paquete roto")
+        nepa = self.diferencia_anterior(nota, 46, "Paquete roto")
         datos = self.reporte()
         self.assertEqual(datos["kg_almacenes"], "46.00")
         self.assertEqual(self.partes(datos), {"En Almacenes": "46.00", "Por aclarar en NEPA": "4.00", "En Confección": "50.00"})
@@ -159,8 +159,8 @@ class CuadreTests(ReporteMixin, FueraDeRutaBase):
         self.pasar(self.extrusion, 100)
         self.accion(self.confeccion, "iniciar")
         self.confeccionar(100)
-        nepa = self.entregar(50, self.confeccion).data["entrega"]
-        self.recibir(nepa, 46, "Paquete roto")
+        r = self.emitir((self.confeccion, 50, 5, 2))
+        nepa = self.diferencia_anterior(r.data["nota"], 46, "Paquete roto")
         self.assertEqual(self.wip(f"{nepa}/aclarar", {"resultado": "retornada", "nota": "Se arregla"}).status_code, 200)
         self.assertEqual(self.partes(self.reporte()), {"En Almacenes": "46.00", "En Confección": "54.00"})
 
