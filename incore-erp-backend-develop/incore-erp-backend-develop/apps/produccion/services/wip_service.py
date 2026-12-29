@@ -14,6 +14,7 @@ Reglas aún por confirmar con la planta, reunidas aquí para cambiarlas en un so
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 from django.db import transaction
@@ -244,13 +245,14 @@ def _anterior(operacion) -> ProduccionOperacion | None:
     return _ruta(operacion).filter(numero_operacion__lt=operacion.numero_operacion).order_by("-numero_operacion").first()
 
 
-def control_final(operacion) -> ControlCalidad | None:
-    """Última calidad final vigente: un rechazo ya reabierto no cuenta."""
-    control = (
-        operacion.controles_calidad.filter(momento_control=ControlCalidad.MomentoControl.FINAL)
-        .order_by("-fecha_control", "-id").first()
-    )
-    return None if control and operacion.reaperturas.filter(control_calidad=control).exists() else control
+def control_final(operacion, hasta: datetime | None = None) -> ControlCalidad | None:
+    """Última calidad final vigente, ahora o en `hasta`: un rechazo ya reabierto no cuenta."""
+    controles = operacion.controles_calidad.filter(momento_control=ControlCalidad.MomentoControl.FINAL)
+    reaperturas = operacion.reaperturas.all()
+    if hasta:
+        controles, reaperturas = controles.filter(fecha_control__lt=hasta), reaperturas.filter(created_at__lt=hasta)
+    control = controles.order_by("-fecha_control", "-id").first()
+    return None if control and reaperturas.filter(control_calidad=control).exists() else control
 
 
 def calidad_aprobada(operacion) -> bool:

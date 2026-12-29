@@ -35,7 +35,7 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.db.models import F, Min, Q
+from django.db.models import F, Min, Prefetch, Q
 from django.utils import timezone
 
 from apps.produccion.models import (
@@ -576,31 +576,43 @@ def kg_procesados(
 
 def _retenido_por_calidad(orden_ids: list[int], area: str, fin: datetime,
                           ratios: dict[int, Decimal | None]) -> dict[int, Decimal | None]:
-    """Kg sin entregar de las etapas que Calidad rechazó antes de `fin` y siguen sin reabrirse.
+    """Kg sin entregar de las etapas que Calidad rechazó antes de `fin` y seguían sin reabrirse.
 
+    Todo se mira como estaba en `fin`: una semana da lo mismo sin importar cuándo se consulte.
     Lo que ya se entregó tuvo su propio visto bueno. None: no se conoce el peso, así que se
     retiene todo.
     """
     from apps.produccion.services import wip_service as wip  # wip_service importa este módulo
 
+    hasta = {"created_at__lt": fin}
     operaciones = (
         ProduccionOperacion.objects.filter(
             orden_ruta__orden_produccion_id__in=orden_ids,
-            estado=ProduccionOperacion.Estado.COMPLETADA,
             controles_calidad__momento_control=ControlCalidad.MomentoControl.FINAL,
             controles_calidad__resultado=ControlCalidad.Resultado.RECHAZADO,
+            controles_calidad__fecha_control__lt=fin,
         )
+        .exclude(estado=ProduccionOperacion.Estado.CANCELADA)
         .exclude(orden_ruta__estado="cancelada")
         .select_related("orden_ruta", "ruta_operacion__ruta_paso")
-        .prefetch_related("resultados_produccion", "mermas", "entregas_emitidas", "entregas_recibidas")
+        .prefetch_related(
+            Prefetch("resultados_produccion", ResultadoProduccion.objects.filter(**hasta)),
+            Prefetch("mermas", MermaProduccion.objects.filter(**hasta)),
+            Prefetch("entregas_emitidas", EntregaProduccion.objects.filter(entregada_en__lt=fin)),
+            "entregas_recibidas",
+        )
         .distinct()
     )
     retenido: dict[int, Decimal | None] = {}
     for operacion in operaciones:
         if not coincide_area(area, operacion.ruta_operacion.ruta_paso.nombre):
             continue
-        control = wip.control_final(operacion)
-        if control and control.resultado == ControlCalidad.Resultado.RECHAZADO and control.fecha_control < fin:
+        control = wip.control_final(operacion, fin)
+        if control and control.resultado == ControlCalidad.Resultado.RECHAZADO:
+            for entrega in operacion.entregas_emitidas.all():
+                # Volvió después de `fin`: entonces todavía estaba fuera de la etapa.
+                if entrega.estado == EntregaProduccion.Estado.DEVUELTA and entrega.cerrada_en >= fin:
+                    entrega.estado = EntregaProduccion.Estado.EN_TRANSITO
             orden_id = operacion.orden_ruta.orden_produccion_id
             retenido[orden_id] = wip.saldo_etapa(operacion, False, ratios.get(orden_id)).por_entregar
     return retenido
@@ -980,6 +992,12 @@ def _area(area_id) -> AreaProduccion:
         raise ProgramacionError("Selecciona un área de producción válida.", "area_produccion")
 
 
+def _bloquear_area(area_id) -> None:
+    """Un cambio de plan por área a la vez: dos semanas no reparten el mismo saldo de un ID."""
+    # Sin bloquear a quien solo la nombra: ID, máquinas y entregas siguen guardándose.
+    list(AreaProduccion.objects.select_for_update(no_key=True).filter(pk=area_id))
+
+
 def _fecha(valor, campo="fecha_inicio") -> date:
     if isinstance(valor, date):
         return valor
@@ -1021,6 +1039,7 @@ def crear_borrador(usuario, area_id, fecha, lineas: list[dict] | None = None, ob
                    origen: PlanProduccion | None = None, motivo: str = "") -> PlanProduccion:
     area = _area(area_id)
     lunes, domingo = semana_de(_fecha(fecha))
+    _bloquear_area(area.pk)
     existente = _cronograma_activo(area, lunes)
     if existente:
         raise ProgramacionError(
@@ -1047,16 +1066,25 @@ def crear_borrador(usuario, area_id, fecha, lineas: list[dict] | None = None, ob
 
 @transaction.atomic
 def actualizar_borrador(plan: PlanProduccion, usuario, lineas: list[dict] | None = None,
-                        observaciones: str | None = None) -> PlanProduccion:
+                        observaciones: str | None = None, visto: datetime | None = None) -> PlanProduccion:
+    """`visto`: el `actualizado_en` que se estaba cambiando. Las líneas reemplazan a todas."""
+    _bloquear_area(plan.area_produccion_id)
     plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
     if plan.estado != PlanProduccion.Estado.BORRADOR:
         raise ProgramacionError("Solo se edita directamente un borrador. Para cambiar un cronograma publicado usa Reprogramar.")
+    if visto is not None and visto != plan.updated_at:
+        raise ProgramacionError(
+            "Otra persona cambió este borrador mientras lo editabas. Tu cambio no se guardó, para no borrar el suyo: "
+            "pulsa «Descartar cambios» y vuelve a hacerlo sobre lo nuevo.",
+            "visto",
+        )
     if lineas is not None:
         validadas = validar_lineas(plan.area_produccion, plan.fecha_inicio, lineas, excluir_plan_id=plan.pk)
         _guardar_lineas(plan, validadas)
     if observaciones is not None:
         plan.observaciones = observaciones
-        plan.save(update_fields=["observaciones", "updated_at"])
+    # También al cambiar solo líneas: `updated_at` dice si alguien lo tocó después.
+    plan.save(update_fields=["observaciones", "updated_at"])
     return plan
 
 
@@ -1071,6 +1099,7 @@ def eliminar_borrador(plan: PlanProduccion) -> None:
 
 @transaction.atomic
 def publicar(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> PlanProduccion:
+    _bloquear_area(plan.area_produccion_id)
     plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
     if plan.estado != PlanProduccion.Estado.BORRADOR:
         raise ProgramacionError("Solo se publica un borrador.")
@@ -1104,6 +1133,7 @@ def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
                 observaciones: str | None = None, ahora: datetime | None = None,
                 version: int | None = None) -> PlanProduccion:
     """`version`: la que se estaba cambiando. Las líneas reemplazan a todas, así que debe ser la vigente."""
+    _bloquear_area(plan.area_produccion_id)
     plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
     if plan.estado != PlanProduccion.Estado.PUBLICADO:
         raise ProgramacionError("Solo se reprograma un cronograma publicado y abierto.")
@@ -1267,19 +1297,22 @@ def saldos_por_arrastrar(
 
     por_plan: dict[int, tuple[PlanProduccion, list[dict]]] = {}
     for plan, l in ultimo.values():
-        if (_dec(l.get("kg_saldo")) or CERO) > TOLERANCIA:
-            por_plan.setdefault(plan.id, (plan, []))[1].append(l)
+        por_plan.setdefault(plan.id, (plan, []))[1].append(l)
     saldos: dict[int, dict] = {}
     for plan, lineas in por_plan.values():
-        _, corte = ventana_semana(plan.fecha_inicio)
+        inicio, corte = ventana_semana(plan.fecha_inicio)
         ordenes = [l["orden_produccion"] for l in lineas]
         ratios = {i: indice[i].ratio_kg if i in indice else None for i in ordenes}
         ahora = timezone.now()
-        despues = kg_conformes(kg_procesados(ordenes, area.nombre, corte, ahora, ratios), area.nombre, corte, ahora, ratios)
+        # Se vuelve a contar: tras el cierre pudo anularse una pieza de esa semana o rechazarla Calidad.
+        semana = kg_procesados(ordenes, area.nombre, inicio, corte, ratios)
+        en_semana = kg_conformes(semana, area.nombre, inicio, corte, ratios)
+        despues = kg_procesados(ordenes, area.nombre, corte, ahora, ratios)
+        hasta_hoy = kg_conformes({i: semana[i] + despues[i] for i in semana}, area.nombre, inicio, ahora, ratios)
         for l in lineas:
             orden_id = l["orden_produccion"]
             comprometido = reservado.get(orden_id, CERO)
-            kg = _dec(l["kg_saldo"]) - despues.get(orden_id, CERO) - comprometido
+            kg = (_dec(l.get("kg_plan")) or CERO) - hasta_hoy.get(orden_id, CERO) - comprometido
             saldo = indice[orden_id].saldo_area(area.nombre) if orden_id in indice else None
             if saldo is not None:
                 kg = min(kg, saldo - comprometido)
@@ -1289,8 +1322,8 @@ def saldos_por_arrastrar(
                     "semana_iso": plan.fecha_inicio.isocalendar()[1],
                     "equipo": l.get("equipo"),
                     "kg_plan": l.get("kg_plan"),
-                    "kg_procesados": l.get("kg_procesados"),
-                    "kg_no_conformes": _q(_no_conforme(l)),
+                    "kg_procesados": _q(semana.get(orden_id, CERO)),
+                    "kg_no_conformes": _q(semana.get(orden_id, CERO) - en_semana.get(orden_id, CERO)),
                     "kg_saldo": _q(kg),
                 }
     return saldos
@@ -1368,6 +1401,7 @@ def cronograma_json(plan: PlanProduccion, ahora: datetime | None = None) -> dict
         "origen": {"id": plan.origen_id, "numero": plan.origen.numero} if plan.origen_id else None,
         "creado_por": usuario(plan.creado_por),
         "publicado_por": usuario(plan.publicado_por),
+        "actualizado_en": plan.updated_at.isoformat(),
         "publicado_en": plan.publicado_en.isoformat() if plan.publicado_en else None,
         "cerrado_por": usuario(plan.cerrado_por),
         "cerrado_en": plan.cerrado_en.isoformat() if plan.cerrado_en else None,

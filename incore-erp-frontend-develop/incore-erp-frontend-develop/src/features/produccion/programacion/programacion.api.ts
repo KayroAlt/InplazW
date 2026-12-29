@@ -36,7 +36,7 @@ export const programacionApi = {
   crear: (data: { area_produccion: number; fecha_inicio: string; lineas: LineaInput[]; observaciones?: string }) =>
     api.post<Tablero>(BASE, data),
 
-  actualizar: (id: number, data: { lineas?: LineaInput[]; observaciones?: string }) =>
+  actualizar: (id: number, data: { lineas?: LineaInput[]; observaciones?: string; visto?: string }) =>
     api.patch<Tablero>(`${BASE}${id}/`, data),
 
   eliminar: (id: number) => api.delete<void>(`${BASE}${id}/`),

@@ -44,6 +44,8 @@ export interface Cronograma {
   motivo_ultimo_cambio: string;
   origen: { id: number; numero: number | null } | null;
   creado_por: string | null;
+  /** Último cambio; al guardar un borrador se devuelve para no borrar el de otra persona. */
+  actualizado_en?: string;
   publicado_por: string | null;
   publicado_en: string | null;
   cerrado_por: string | null;

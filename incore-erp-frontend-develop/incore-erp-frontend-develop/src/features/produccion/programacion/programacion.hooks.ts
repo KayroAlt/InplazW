@@ -136,15 +136,16 @@ export function useAccionesProgramacion() {
       ...opciones,
     }),
     guardar: useMutation({
-      mutationFn: ({ id, lineas }: { id: number; lineas: LineaInput[] }) => programacionApi.actualizar(id, { lineas }),
-      ...opciones,
+      mutationFn: ({ id, ...datos }: { id: number; lineas: LineaInput[]; visto?: string }) => programacionApi.actualizar(id, datos),
+      // También al fallar: puede ser que otra persona ya lo haya cambiado.
+      onSettled: refrescar,
     }),
     publicar: useMutation({
-      mutationFn: async ({ id, lineas }: { id: number; lineas?: LineaInput[] }) => {
-        if (lineas) await programacionApi.actualizar(id, { lineas });
+      mutationFn: async ({ id, lineas, visto }: { id: number; lineas?: LineaInput[]; visto?: string }) => {
+        if (lineas) await programacionApi.actualizar(id, { lineas, visto });
         return programacionApi.publicar(id);
       },
-      ...opciones,
+      onSettled: refrescar,
     }),
     reprogramar: useMutation({
       mutationFn: ({ id, ...datos }: { id: number; motivo: string; version: number; lineas: LineaInput[] }) =>
