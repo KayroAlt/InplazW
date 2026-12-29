@@ -1,0 +1,234 @@
+/* NEPA. Usa las tarjetas de ../materiales y ../wip. */
+
+.nepa {
+  --nepa-almacenes: #15803d;
+  --nepa-camino: #f0b232;
+  --nepa-aclarar: #b3261e;
+  --nepa-listo: #7fb2ea;
+  --nepa-proceso: #a78bda;
+  --nepa-sin: #dbe3ed;
+}
+
+.dark .nepa {
+  --nepa-almacenes: #22a355;
+  --nepa-aclarar: #e5534b;
+  --nepa-sin: #3b4657;
+}
+
+.nepa .pid-empty {
+  padding: 20px;
+  text-align: center;
+}
+
+.nepa small.mat-nota {
+  font-size: 15px;
+}
+
+.nepa-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.nepa-filtros .pid-input {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.nepa-filtros > .pid-input {
+  flex: 1 1 320px;
+}
+
+.nepa-fechas {
+  display: flex;
+  gap: 10px;
+}
+
+.nepa-fechas .eje-campo {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.nepa-una > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+/* ------------------------------------------------------------------- Cómo va */
+
+.nepa-avance {
+  display: grid;
+  gap: 8px;
+}
+
+.nepa-barra {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--nepa-sin);
+}
+
+.nepa-barra i {
+  flex-basis: 0;
+}
+
+.nepa :is(.nepa-barra, .nepa-leyenda) .almacenes { background: var(--nepa-almacenes); }
+.nepa :is(.nepa-barra, .nepa-leyenda) .camino { background: var(--nepa-camino); }
+.nepa :is(.nepa-barra, .nepa-leyenda) .aclarar { background: var(--nepa-aclarar); }
+.nepa :is(.nepa-barra, .nepa-leyenda) .listo { background: var(--nepa-listo); }
+.nepa :is(.nepa-barra, .nepa-leyenda) .proceso { background: var(--nepa-proceso); }
+.nepa :is(.nepa-barra, .nepa-leyenda) .sin { background: var(--nepa-sin); }
+
+.nepa-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  list-style: none;
+}
+
+.nepa-leyenda li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nepa-leyenda i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.nepa-diferencia {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 24px;
+}
+
+.nepa-diferencia .mat-enlaces {
+  margin: 0;
+}
+
+/* --------------------------------------------------- Cuánto falta de cada pedido */
+
+.nepa-pedidos {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.nepa-pedidos :is(th, td) {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--pid-divider);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.nepa-pedidos th {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pid-muted-2);
+}
+
+.nepa-pedidos th:nth-child(1) { width: 17%; }
+.nepa-pedidos th:nth-child(2) { width: 21%; }
+.nepa-pedidos th:nth-child(3) { width: 16%; }
+.nepa-pedidos th:nth-child(5) { width: 15%; }
+
+.nepa.reg .nepa-pedidos .pid-badge {
+  white-space: normal;
+}
+
+.nepa-pedidos .n {
+  text-align: right;
+}
+
+.nepa-pedidos tr:last-child td {
+  border-bottom: 0;
+}
+
+.nepa-pedidos .reg-enlace {
+  min-height: 32px;
+  padding: 0;
+}
+
+:is(.nepa-falta, .nepa-completo) {
+  font-size: 20px;
+  white-space: nowrap;
+}
+
+.nepa-completo {
+  color: var(--pid-badge-done);
+}
+
+/* En el celular cada pedido es una tarjeta. */
+@media (max-width: 760px) {
+  .pid-card.nepa-pedidos {
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .nepa-pedidos,
+  .nepa-pedidos :is(tbody, tr, td) {
+    display: block;
+    width: 100%;
+  }
+
+  .nepa-pedidos thead {
+    display: none;
+  }
+
+  .nepa-pedidos tr {
+    margin-bottom: 12px;
+    padding: 12px 16px;
+    border: 1px solid var(--pid-border);
+    border-radius: 14px;
+    background: var(--pid-card);
+  }
+
+  .nepa-pedidos td {
+    padding: 5px 0;
+    border: 0;
+  }
+
+  .nepa-pedidos td.n {
+    text-align: left;
+  }
+
+  .nepa-pedidos td.n::before {
+    content: "Falta en Almacenes";
+    display: block;
+    font-size: 14px;
+    color: var(--pid-muted-2);
+  }
+
+  .nepa-diferencia {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nepa-fechas {
+    width: 100%;
+  }
+
+  .nepa-fechas .eje-campo {
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .nepa-fechas .pid-input {
+    width: 100%;
+  }
+}

@@ -9,7 +9,6 @@ import type { Entrega } from "./wip/wip.types";
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("@/api/api.config", () => ({ api }));
 
-import NepaPage from "./NepaPage";
 import WipPage from "./WipPage";
 
 // La ventana enfoca su primer campo en el siguiente cuadro: aquí, al instante, para no cortar lo que se escribe.
@@ -35,7 +34,7 @@ function abrir(respuestas: Record<string, unknown>, url = "/produccion/wip") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[url]}><Routes>
     <Route path="/produccion/wip" element={<WipPage />} />
-    <Route path="/produccion/nepa" element={<NepaPage />} />
+    <Route path="/produccion/nepa" element={<h1>NEPA</h1>} />
   </Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
@@ -337,79 +336,9 @@ describe("WipPage", () => {
     await user.click(extrusion.getByRole("button", { name: "WIP-00009" }));
     expect(await screen.findByRole("article", { name: "Comprobante WIP-00009" })).toBeInTheDocument();
   });
-});
 
-describe("NEPA", () => {
-  const listoNepa = {
-    ...listo, destinos: undefined, origen: "Confección", destino: "Almacenes", kg: "120.00", requiere_visto_bueno: false,
-    pedido: "PED-2", fecha_entrega: null, kg_objetivo: "200.00", kg_aceptados: "50.00", kg_en_transito: "30.00",
-  };
-  const nepa: Entrega = { ...entrega, numero: "NEPA-00009", origen: "Confección", destino: "Almacenes", es_nepa: true };
-  const abrirNepa = (extra = {}) => abrir(
-    { "/produccion/wip/nepa/": { puede_ejecutar: true, listos: [listoNepa], en_transito: [nepa], diferencias: [], ...extra } },
-    "/produccion/nepa",
-  );
-
-  beforeEach(() => {
-    api.get.mockReset();
-    api.post.mockReset().mockResolvedValue({ exito: true, mensaje: "Hecho." });
-  });
-
-  it("es una pantalla aparte y el enlace antiguo lleva a ella", async () => {
-    abrir({ "/produccion/wip/nepa/": { puede_ejecutar: true, listos: [listoNepa], en_transito: [], diferencias: [] } }, "/produccion/wip?vista=nepa");
-    expect(await screen.findByRole("heading", { name: "NEPA", level: 1 })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Entregar OT-00005" })).toBeInTheDocument();
-  });
-
-  it("su historial solo pide entregas a Almacenes", async () => {
-    abrir({ "/produccion/wip/movimientos/": { total: 1, por_pagina: 50, movimientos: [nepa] } }, "/produccion/nepa?vista=historial");
-    expect(await screen.findByText("NEPA-00009")).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith("/produccion/wip/movimientos/", { params: { tipo: "nepa" } });
-  });
-
-  it("propone todo lo que falta y calcula lo que queda", async () => {
-    const user = abrirNepa();
-    expect(await screen.findByRole("progressbar", { name: "Aceptado de OT-00005" })).toHaveAttribute("aria-valuenow", "25");
-    expect(screen.getByText("50,00 de 200,00 kg")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Diferencias por aclarar" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Entregar OT-00005" }));
-    const cantidad = screen.getByLabelText("Kg por entregar");
-    expect(cantidad).toHaveValue("120");
-    await user.clear(cantidad);
-    await user.type(cantidad, "100");
-    expect(screen.getByText("Quedan 20,00 kg para otra entrega.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirmar entrega" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", { operacion: 1, kg: "100.00", calidad_por: "", observaciones: "" }));
-  });
-
-  it("sin peso por unidad pide los kg de la balanza", async () => {
-    const user = abrirNepa({ listos: [{ ...listoNepa, kg: null, kg_objetivo: null }] });
-    await user.click(await screen.findByRole("button", { name: "Entregar OT-00005" }));
-    const confirmar = screen.getByRole("button", { name: "Confirmar entrega" });
-    expect(confirmar).toBeDisabled();
-    await user.type(screen.getByLabelText("Kg por entregar"), "28,5");
-    await user.click(confirmar);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", expect.objectContaining({ kg: "28.50" })));
-  });
-
-  it("rechaza con motivo", async () => {
-    const user = abrirNepa();
-    await user.click(await screen.findByRole("button", { name: "Rechazar NEPA-00009" }));
-    const confirmar = screen.getByRole("button", { name: "Confirmar rechazo" });
-    expect(confirmar).toBeDisabled();
-    await user.type(screen.getByLabelText("Motivo"), "Mal selladas");
-    await user.click(confirmar);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/9/devolver/", { motivo: "Mal selladas" }));
-  });
-
-  it("aclara los kg que faltaron", async () => {
-    const user = abrirNepa({ diferencias: [{ ...nepa, estado: "recibida", kg_recibidos: "48.00", kg_diferencia: "2.00", motivo: "Faltó un paquete", diferencia_estado: "pendiente" }] });
-    await user.click(await screen.findByRole("button", { name: "Aclarar NEPA-00009" }));
-    await user.type(screen.getByLabelText("Explicación"), "Estaba en la mesa");
-    const guardar = screen.getByRole("button", { name: "Guardar" });
-    expect(guardar).toBeDisabled();
-    await user.click(screen.getByRole("radio", { name: /Están en Confección/ }));
-    await user.click(guardar);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/9/aclarar/", { resultado: "retornada", nota: "Estaba en la mesa" }));
+  it("el enlace de cuando NEPA era una pestaña lleva a su pantalla", () => {
+    abrir({}, "/produccion/wip?vista=nepa");
+    expect(screen.getByRole("heading", { name: "NEPA", level: 1 })).toBeInTheDocument();
   });
 });

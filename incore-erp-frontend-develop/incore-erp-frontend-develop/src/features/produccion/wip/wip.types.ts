@@ -48,6 +48,7 @@ export interface Entrega {
   numero: string;
   orden_produccion: { id: number; numero: string };
   cliente: string;
+  pedido?: string;
   origen: string;
   destino: string;
   /** Entrega de producto terminado a Almacenes. */
@@ -83,6 +84,8 @@ export interface Entrega {
 export interface Comprobante extends Entrega {
   /** A dónde va después de su destino. Vacío si el destino es Almacenes o es una merma. */
   sigue: string;
+  /** Solo en una NEPA: lo que Almacenes lleva aceptado del ID. */
+  almacenes?: { aceptado: string; objetivo: string | null };
 }
 
 export interface ListoArea extends Listo {
@@ -104,6 +107,8 @@ export interface Entregas {
 }
 
 export interface ListoNepa extends Listo {
+  /** Por qué está fuera de la ruta; vacío si sale de la última área. */
+  motivo: string;
   cliente: string;
   producto: string;
   pedido: string;
@@ -111,6 +116,31 @@ export interface ListoNepa extends Listo {
   kg_objetivo: string | null;
   kg_aceptados: string;
   kg_en_transito: string;
+  /** Cuántos paquetes o rollos suman esos kg; null si no están anotados. */
+  paquetes: number | null;
+}
+
+/** Dónde están los kg de un ID. */
+export interface AvanceNepa {
+  orden_produccion: { id: number; numero: string; estado: string };
+  pedido: string;
+  cliente: string;
+  producto: string;
+  fecha_entrega: string | null;
+  /** null si el producto no tiene peso por unidad. */
+  kg_objetivo: string | null;
+  kg_aceptados: string;
+  kg_en_camino: string;
+  kg_por_aclarar: string;
+  /** Terminados y sin entregar; null si hay registros en unidades sin peso. */
+  kg_listos: string | null;
+  /** Ya salieron de la primera área y siguen en planta sin terminar. */
+  kg_en_proceso: string;
+  /** La primera área terminó: lo que no llegó al objetivo no se va a producir. */
+  sin_mas_material: boolean;
+  /** Producción terminó y Almacenes aceptó todo. */
+  completo: boolean;
+  notas: number;
 }
 
 export interface NepaPendientes {
@@ -118,6 +148,7 @@ export interface NepaPendientes {
   listos: ListoNepa[];
   en_transito: Entrega[];
   diferencias: Entrega[];
+  avance: AvanceNepa[];
 }
 
 export interface FiltroMovimientos {

@@ -1,15 +1,5 @@
 /* WIP y NEPA. Usa las variables de ../pedidos-ids. */
 
-.wip-aceptado {
-  display: grid;
-  gap: 4px;
-  min-width: 180px;
-}
-
-.wip-aceptado small {
-  color: var(--pid-muted-2);
-}
-
 .wip-opciones {
   display: grid;
   gap: 8px;
@@ -511,47 +501,4 @@
 .wip-bobinas .wip-bobinas-total {
   margin: 10px 0 0;
   font-size: 18px;
-}
-
-/* En el celular cada entrega es un bloque: así sus botones quedan a la vista. */
-@media (max-width: 760px) {
-  .pid-table.nepa-tabla,
-  .nepa-tabla :is(tbody, tr, td) {
-    display: block;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .nepa-tabla thead {
-    display: none;
-  }
-
-  .nepa-tabla tr.pid-row {
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--pid-border);
-  }
-
-  .nepa-tabla .pid-row td {
-    padding: 3px 0;
-    border: 0;
-    text-align: left;
-    white-space: normal;
-  }
-
-  .nepa-tabla td[data-t]::before {
-    content: attr(data-t);
-    display: block;
-    font-size: 12px;
-    color: var(--pid-muted-2);
-  }
-
-  .nepa-tabla .prg-actions {
-    justify-content: stretch;
-    margin-top: 6px;
-  }
-
-  .nepa-tabla .prg-actions .pid-btn {
-    flex: 1;
-    min-height: 42px;
-  }
 }

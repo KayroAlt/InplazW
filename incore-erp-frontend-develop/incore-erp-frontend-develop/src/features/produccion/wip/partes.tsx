@@ -4,12 +4,12 @@ import { useState } from "react";
 import { OTRO } from "../registro/registro.model";
 import type { Hecho } from "./traspaso";
 
-export function AvisoHecho({ hecho, onVer }: { hecho: Hecho | null; onVer: (entrega: number) => void }) {
+export function AvisoHecho({ hecho, onVer, texto = "Ver comprobante" }: { hecho: Hecho | null; onVer: (entrega: number) => void; texto?: string }) {
   if (!hecho) return null;
   return (
     <div className="pid-banner ok reg-aviso aviso-fijo wip-aviso" role="status">
       <span>{hecho.texto}</span>
-      {hecho.entrega && <button type="button" className="reg-enlace" onClick={() => onVer(hecho.entrega!)}>Ver comprobante {hecho.numero}</button>}
+      {hecho.entrega && <button type="button" className="reg-enlace" onClick={() => onVer(hecho.entrega!)}>{texto} {hecho.numero}</button>}
     </div>
   );
 }
