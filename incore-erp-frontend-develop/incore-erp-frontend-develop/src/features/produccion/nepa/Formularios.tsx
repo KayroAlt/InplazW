@@ -22,11 +22,14 @@ export function FormEntregar({ listo, onHecho, onCerrar }: { listo: ListoNepa } 
   const envio = useTraspaso(onHecho);
   const maximo = listo.kg === null ? null : num(listo.kg);
   const [cantidad, setCantidad] = useState(maximo === null ? "" : kilos(maximo));
-  const [bultos, setBultos] = useState("");
+  const [escritos, setEscritos] = useState<string | null>(null);
   const [calidad, setCalidad] = useState("");
   const [nota, setNota] = useState("");
   const unidad = unidadBultos(listo.origen);
   const kg = leerKilos(cantidad);
+  // Si va todo, son los que ya anotó el área. Con una parte no se sabe cuáles van.
+  const anotados = kg !== null && kg === maximo ? listo.paquetes : null;
+  const bultos = escritos ?? (anotados ? String(anotados) : "");
   const queda = kg !== null && maximo !== null ? Math.round((maximo - kg) * 100) / 100 : 0;
 
   const entregar = () => {
@@ -47,7 +50,8 @@ export function FormEntregar({ listo, onHecho, onCerrar }: { listo: ListoNepa } 
       <h3>¿Cuánto entregas a Almacenes?</h3>
       <CampoKg label={maximo === null ? "Kg que marca la balanza" : "Kg que entregas"} foco={maximo === null} valor={cantidad} onChange={setCantidad} />
       {queda > 0 && <p className="reg-nota">Quedan {kilos(queda)} kg para otra entrega.</p>}
-      <CampoKg label={`Cuántos ${unidad} (opcional)`} unidad={unidad} valor={bultos} onChange={setBultos} />
+      <CampoKg label={`Cuántos ${unidad} (opcional)`} unidad={unidad} valor={bultos} onChange={setEscritos} />
+      {anotados && escritos === null && <p className="reg-nota">Es lo que anotó {listo.origen}. Cámbialo si no coincide.</p>}
       {listo.requiere_visto_bueno
         ? <label className="eje-campo"><span>¿Quién de Calidad dio el visto bueno?</span><input className="pid-input" maxLength={150} value={calidad} onChange={e => setCalidad(e.target.value)} /></label>
         : <p className="reg-nota">Calidad ya aprobó este producto.</p>}

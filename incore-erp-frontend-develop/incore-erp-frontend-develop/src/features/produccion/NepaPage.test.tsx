@@ -15,7 +15,7 @@ const orden = { id: 5, numero: "OT-00005", estado: "en_proceso" };
 const deQuien = { orden_produccion: orden, cliente: "Cliente Andino", pedido: "PED-2", producto: "Bolsa 25×40" };
 const listo: ListoNepa = {
   ...deQuien, operacion: 1, origen: "Confección", destino: "Almacenes", area_origen: null, motivo: "", kg: "120.00", requiere_visto_bueno: false,
-  fecha_entrega: null, kg_objetivo: "200.00", kg_aceptados: "50.00", kg_en_transito: "30.00",
+  fecha_entrega: null, kg_objetivo: "200.00", kg_aceptados: "50.00", kg_en_transito: "30.00", paquetes: null,
 };
 const nota: Entrega = {
   ...deQuien, id: 9, numero: "NEPA-00009", origen: "Confección", destino: "Almacenes", es_nepa: true, bultos: 2, sin_procesar: false, motivo_desvio: "",
@@ -24,8 +24,8 @@ const nota: Entrega = {
   diferencia_estado: "", diferencia_label: "", diferencia_nota: "", diferencia_por: "",
 };
 const conDiferencia: Entrega = { ...nota, id: 8, numero: "NEPA-00008", estado: "recibida", kg_recibidos: "28.00", kg_diferencia: "2.00", motivo: "Falta un bulto", cerrada_por: "Nora", diferencia_estado: "pendiente" };
-const avance: AvanceNepa = { ...deQuien, fecha_entrega: null, kg_objetivo: "200.00", kg_aceptados: "50.00", kg_en_camino: "30.00", kg_por_aclarar: "0.00", kg_listos: "120.00", completo: false, notas: 2 };
-const completo: AvanceNepa = { ...avance, orden_produccion: { id: 6, numero: "OT-00006", estado: "completada" }, kg_aceptados: "196.00", kg_en_camino: "0.00", kg_listos: "0.00", completo: true, notas: 1 };
+const avance: AvanceNepa = { ...deQuien, fecha_entrega: null, kg_objetivo: "200.00", kg_aceptados: "50.00", kg_en_camino: "30.00", kg_por_aclarar: "0.00", kg_listos: "120.00", kg_en_proceso: "0.00", sin_mas_material: false, completo: false, notas: 2 };
+const completo: AvanceNepa = { ...avance, orden_produccion: { id: 6, numero: "OT-00006", estado: "completada" }, kg_aceptados: "196.00", kg_en_camino: "0.00", kg_listos: "0.00", sin_mas_material: true, completo: true, notas: 1 };
 
 function abrir(extra = {}, url = "/produccion/nepa", rutas: Record<string, unknown> = {}) {
   const respuestas: Record<string, unknown> = {
@@ -53,7 +53,7 @@ describe("NepaPage", () => {
   it("resume cada pestaña y dice dónde están los kg", async () => {
     abrir();
     expect(await screen.findByText("1 por entregar, 1 por recibir, 0 por aclarar")).toBeInTheDocument();
-    expect(screen.getByText("1 de 2 sin completar")).toBeInTheDocument();
+    expect(screen.getByText("1 de 2 sin terminar")).toBeInTheDocument();
     expect(await screen.findByText("2 guardadas")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "OT-00005: en almacenes 50 kg, en camino 30 kg, listo 120 kg" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Diferencias por aclarar" })).not.toBeInTheDocument();
@@ -90,6 +90,28 @@ describe("NepaPage", () => {
     await user.type(screen.getByLabelText(/Calidad/), "Ana");
     await user.click(confirmarEntrega());
     await enviado("entregar", { operacion: 1, kg: "120.00", calidad_por: "Ana", observaciones: "", bultos: 4 });
+  });
+
+  it("propone los paquetes que ya anotó el área, solo si se entrega todo", async () => {
+    const user = abrir({ listos: [{ ...listo, paquetes: 3 }] });
+    await user.click(await boton("Entregar OT-00005"));
+    const paquetes = screen.getByLabelText(/Cuántos paquetes/);
+    expect(paquetes).toHaveValue("3");
+    await user.clear(screen.getByLabelText(/Kg que entregas/));
+    await user.type(screen.getByLabelText(/Kg que entregas/), "100");
+    expect(paquetes).toHaveValue("");
+    await user.clear(screen.getByLabelText(/Kg que entregas/));
+    await user.type(screen.getByLabelText(/Kg que entregas/), "120");
+    await user.click(confirmarEntrega());
+    await enviado("entregar", { operacion: 1, kg: "120.00", calidad_por: "", observaciones: "", bultos: 3 });
+  });
+
+  it("deja borrar los paquetes propuestos", async () => {
+    const user = abrir({ listos: [{ ...listo, paquetes: 3 }] });
+    await user.click(await boton("Entregar OT-00005"));
+    await user.clear(screen.getByLabelText(/Cuántos paquetes/));
+    await user.click(confirmarEntrega());
+    await enviado("entregar", { operacion: 1, kg: "120.00", calidad_por: "", observaciones: "" });
   });
 
   it("sin peso por unidad pide los kg de la balanza", async () => {
@@ -180,9 +202,10 @@ describe("NepaPage", () => {
     const tabla = await screen.findByRole("table");
     expect(within(tabla).getByText("150 kg")).toBeInTheDocument();
     expect(within(tabla).queryByText("OT-00006")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Completos" }));
+    await user.click(screen.getByRole("button", { name: "Terminados" }));
     expect(screen.getByText("OT-00006")).toBeInTheDocument();
-    expect(screen.getByText("Completo")).toBeInTheDocument();
+    expect(screen.getByText("Terminado")).toBeInTheDocument();
+    expect(screen.getByText("4 kg menos que lo pedido")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Todos" }));
     await user.click(screen.getByRole("button", { name: "Ver las notas de OT-00005" }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/produccion/wip/movimientos/", { params: { tipo: "nepa", busqueda: "OT-00005" } }));

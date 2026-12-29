@@ -1,4 +1,4 @@
-/** Dónde están los kg de un pedido: en Almacenes, en camino, por aclarar, listos o sin producir. */
+/** Dónde están los kg de un pedido: en Almacenes, en camino, por aclarar, listos, en proceso o sin producir. */
 import { kilos } from "../materiales/materiales.model";
 import { conKg } from "../wip/wip.model";
 import type { AvanceNepa } from "../wip/wip.types";

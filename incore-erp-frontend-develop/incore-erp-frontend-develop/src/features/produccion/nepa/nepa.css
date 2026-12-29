@@ -5,6 +5,7 @@
   --nepa-camino: #f0b232;
   --nepa-aclarar: #b3261e;
   --nepa-listo: #7fb2ea;
+  --nepa-proceso: #a78bda;
   --nepa-sin: #dbe3ed;
 }
 
@@ -80,6 +81,7 @@
 .nepa :is(.nepa-barra, .nepa-leyenda) .camino { background: var(--nepa-camino); }
 .nepa :is(.nepa-barra, .nepa-leyenda) .aclarar { background: var(--nepa-aclarar); }
 .nepa :is(.nepa-barra, .nepa-leyenda) .listo { background: var(--nepa-listo); }
+.nepa :is(.nepa-barra, .nepa-leyenda) .proceso { background: var(--nepa-proceso); }
 .nepa :is(.nepa-barra, .nepa-leyenda) .sin { background: var(--nepa-sin); }
 
 .nepa-leyenda {

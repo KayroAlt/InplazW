@@ -12,7 +12,7 @@ export const leerVista = (valor: string | null): Vista => (valor === "historial"
 export type Busqueda = Partial<Record<"q" | "ver" | "desde" | "hasta" | "pagina", string>>;
 
 export interface Parte {
-  clave: "almacenes" | "camino" | "aclarar" | "listo" | "sin";
+  clave: "almacenes" | "camino" | "aclarar" | "listo" | "proceso" | "sin";
   nombre: string;
   kg: number;
 }
@@ -26,11 +26,10 @@ export function partesDe(a: AvanceNepa): Parte[] {
     { clave: "camino", nombre: "En camino", kg: num(a.kg_en_camino) },
     { clave: "aclarar", nombre: "Por aclarar", kg: num(a.kg_por_aclarar) },
     { clave: "listo", nombre: "Listo", kg: num(a.kg_listos) },
+    { clave: "proceso", nombre: "En proceso", kg: num(a.kg_en_proceso) },
   ];
-  // Si producción ya terminó, lo que no llegó al objetivo no se va a producir.
-  const termino = a.completo || a.orden_produccion.estado === "completada";
   const hay = partes.reduce((s, p) => s + p.kg, 0);
-  partes.push({ clave: "sin", nombre: "Sin producir", kg: termino ? 0 : Math.max(redondear(num(a.kg_objetivo) - hay), 0) });
+  partes.push({ clave: "sin", nombre: "Sin producir", kg: a.sin_mas_material ? 0 : Math.max(redondear(num(a.kg_objetivo) - hay), 0) });
   return partes.filter(p => p.clave === "almacenes" || p.kg > 0);
 }
 
@@ -38,6 +37,12 @@ export function partesDe(a: AvanceNepa): Parte[] {
 export function faltaEnAlmacenes(a: AvanceNepa): number | null {
   if (a.completo) return 0;
   return a.kg_objetivo === null ? null : redondear(partesDe(a).reduce((s, p) => (p.clave === "almacenes" ? s : s + p.kg), 0));
+}
+
+/** Kg del objetivo que ya no se van a producir, por desperdicio o porque pesó menos. */
+export function menosQueLoPedido(a: AvanceNepa): number {
+  if (a.kg_objetivo === null || !a.sin_mas_material) return 0;
+  return Math.max(redondear(num(a.kg_objetivo) - partesDe(a).reduce((s, p) => s + p.kg, 0)), 0);
 }
 
 /** «Para el mar. 29/12», con el color según lo cerca que está. */

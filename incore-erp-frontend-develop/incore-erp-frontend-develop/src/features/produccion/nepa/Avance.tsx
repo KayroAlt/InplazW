@@ -6,9 +6,9 @@ import { diaDe } from "../wip/wip.model";
 import type { AvanceNepa } from "../wip/wip.types";
 import { BarraNepa } from "./BarraNepa";
 import { Filtros } from "./Filtros";
-import { faltaEnAlmacenes, plazo, type Busqueda } from "./nepa.model";
+import { faltaEnAlmacenes, menosQueLoPedido, plazo, type Busqueda } from "./nepa.model";
 
-const VER = [{ id: "", label: "Les falta" }, { id: "completos", label: "Completos" }, { id: "todos", label: "Todos" }];
+const VER = [{ id: "", label: "Les falta" }, { id: "completos", label: "Terminados" }, { id: "todos", label: "Todos" }];
 const TANDA = 40;
 
 export function Avance({ avance, busqueda, onBuscar, onVerNotas }: {
@@ -25,7 +25,7 @@ export function Avance({ avance, busqueda, onBuscar, onVerNotas }: {
   return (
     <>
       <Filtros busqueda={busqueda} onBuscar={b => { setCuantos(TANDA); onBuscar(b); }} opciones={VER} placeholder="Buscar ID, pedido, cliente o producto" />
-      {!filas.length && <p className="pid-card pid-empty">{busqueda.q?.trim() ? "Nada coincide con lo que buscas." : busqueda.ver === "completos" ? "Ningún pedido está completo todavía." : "No falta entregar nada."}</p>}
+      {!filas.length && <p className="pid-card pid-empty">{busqueda.q?.trim() ? "Nada coincide con lo que buscas." : busqueda.ver === "completos" ? "Ningún pedido está terminado todavía." : "No falta entregar nada."}</p>}
       {filas.length > 0 && (
         <table className="pid-card nepa-pedidos">
           <thead><tr><th>Para el</th><th>ID y producto</th><th>Cliente y pedido</th><th>Cómo va, en kg</th><th className="n">Falta en Almacenes</th></tr></thead>
@@ -34,6 +34,7 @@ export function Avance({ avance, busqueda, onBuscar, onVerNotas }: {
               const { numero } = a.orden_produccion;
               const fecha = plazo(a.fecha_entrega, hoy, a.completo);
               const falta = faltaEnAlmacenes(a);
+              const menos = menosQueLoPedido(a);
               return (
                 <tr key={a.orden_produccion.id}>
                   <td><span className={`pid-badge ${fecha.tono}`}>{fecha.texto}</span></td>
@@ -44,8 +45,9 @@ export function Avance({ avance, busqueda, onBuscar, onVerNotas }: {
                   <td>{a.cliente}<small className="mat-nota">{a.pedido}</small></td>
                   <td><BarraNepa avance={a} /></td>
                   <td className="n">
-                    {a.completo ? <b className="nepa-completo">Completo</b> : <b className="nepa-falta">{falta === null ? "Se pesa al entregar" : `${kilos(falta)} kg`}</b>}
+                    {a.completo ? <b className="nepa-completo">{menos > 0 ? "Terminado" : "Completo"}</b> : <b className="nepa-falta">{falta === null ? "Se pesa al entregar" : `${kilos(falta)} kg`}</b>}
                     {a.kg_objetivo !== null && <small className="mat-nota">de {kilos(a.kg_objetivo)} kg</small>}
+                    {menos > 0 && <small className="mat-nota">{kilos(menos)} kg menos que lo pedido</small>}
                   </td>
                 </tr>
               );

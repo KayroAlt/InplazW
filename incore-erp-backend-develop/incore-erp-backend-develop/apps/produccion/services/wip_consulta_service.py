@@ -117,6 +117,26 @@ def _notas_por_id(orden_id: int | None = None) -> dict[int, dict]:
     }
 
 
+def _entre_areas_por_id() -> dict[int, Decimal]:
+    """Por ID: los kg que van de un área a otra y todavía nadie recibió."""
+    orden = "operacion_origen__orden_ruta__orden_produccion"
+    qs = EntregaProduccion.objects.filter(~ES_NEPA, estado=Estado.EN_TRANSITO)
+    return dict(qs.order_by().values_list(orden).annotate(Sum("kg")))
+
+
+def _en_proceso(operaciones: list[dict]) -> Decimal:
+    """Kg que ya salieron de la primera etapa y todavía no son producto terminado, sin los que van en camino."""
+    kg = Decimal(0)
+    for i, operacion in enumerate(operaciones):
+        datos, es_ultima = operacion["wip"], i == len(operaciones) - 1
+        # Recibido y sin trabajar. Negativo: se anotó más de lo recibido.
+        kg += max(Decimal(datos["por_procesar"] or 0), Decimal(0))
+        kg += sum((Decimal(p["kg"]) for p in datos["de_paso"] if p["sin_procesar"] or not es_ultima), Decimal(0))
+        if not es_ultima:
+            kg += Decimal(datos["por_entregar"] or 0)
+    return kg
+
+
 def _listo_json(fila: dict, operacion: dict) -> dict:
     return {
         "operacion": operacion["id"],
@@ -174,6 +194,15 @@ def _con_bobinas(filas: list[dict]) -> list[dict]:
     return filas
 
 
+def _con_paquetes(filas: list[dict]) -> list[dict]:
+    """Cambia las bobinas por cuántas son. None: no están anotadas o alguna salió por kilos."""
+    for f in _con_bobinas(filas):
+        bobinas = f.pop("bobinas")
+        pesan_todo = bobinas and sum(Decimal(b["kg"]) for b in bobinas) == Decimal(f["kg"])
+        f["paquetes"] = len(bobinas) if pesan_todo else None
+    return filas
+
+
 def _en_transito(es_nepa: bool) -> list[dict]:
     qs = _entregas().filter(ES_NEPA if es_nepa else ~ES_NEPA, estado=Estado.EN_TRANSITO)
     return _entregas_json(qs.order_by("entregada_en", "id"))
@@ -216,9 +245,11 @@ def entregas(usuario) -> dict:
     }
 
 
-def _avance_nepa(fila: dict, ultima: dict | None, notas: dict) -> dict:
+def _avance_nepa(fila: dict, ultima: dict | None, notas: dict, entre_areas: Decimal) -> dict:
     """Cuánto de un ID está en Almacenes y dónde está lo demás."""
     datos = ultima["wip"] if ultima else {}
+    completo = fila["paso"] == "completada" and not Decimal(datos.get("por_aclarar") or 0)
+    termino = fila["orden_produccion"]["estado"] == OrdenProduccion.Estado.COMPLETADA
     # Lo terminado que está de paso en otra área también está listo para entregar.
     por_entregar = None if ultima and datos["por_entregar"] is None else sum(
         (Decimal(p["kg"]) for p in datos.get("de_paso", []) if not p["sin_procesar"]), Decimal(datos.get("por_entregar") or 0),
@@ -234,8 +265,13 @@ def _avance_nepa(fila: dict, ultima: dict | None, notas: dict) -> dict:
         "kg_en_camino": prog._q(notas.get("en_camino") or Decimal(0)),
         "kg_por_aclarar": prog._q(Decimal(datos.get("por_aclarar") or 0)),
         "kg_listos": prog._q(por_entregar),
+        "kg_en_proceso": prog._q(Decimal(0) if termino else _en_proceso(fila["operaciones"]) + entre_areas),
+        # Si la primera etapa terminó, ya no entra material: lo que no llegó al objetivo no se va a producir.
+        "sin_mas_material": termino or bool(
+            fila["operaciones"] and fila["operaciones"][0]["estado"] == ProduccionOperacion.Estado.COMPLETADA
+        ),
         # Producción terminó, Almacenes aceptó todo y no falta aclarar nada, aunque pesara menos del objetivo.
-        "completo": fila["paso"] == "completada" and not Decimal(datos.get("por_aclarar") or 0),
+        "completo": completo,
         "notas": notas.get("notas", 0),
     }
 
@@ -248,10 +284,11 @@ def _por_fecha(filas: list[dict]) -> list[dict]:
 def nepa(usuario) -> dict:
     """Producto terminado de cada ID: por entregar, por recibir en Almacenes, por aclarar y cuánto falta."""
     listos, avance = [], []
-    notas = _notas_por_id()
+    notas, entre_areas = _notas_por_id(), _entre_areas_por_id()
     for fila in ejecucion.listar(usuario)["ids"]:
         ultima = fila["operaciones"][-1] if fila["operaciones"] else None
-        avance.append(_avance_nepa(fila, ultima, notas.get(fila["orden_produccion"]["id"], {})))
+        orden_id = fila["orden_produccion"]["id"]
+        avance.append(_avance_nepa(fila, ultima, notas.get(orden_id, {}), entre_areas.get(orden_id, Decimal(0))))
         if ultima is None:
             continue
         por_entregar = [_paso_json(fila, ultima, p) for p in ultima["wip"]["de_paso"] if not p["sin_procesar"]]
@@ -269,7 +306,7 @@ def nepa(usuario) -> dict:
     diferencias = _entregas().filter(diferencia_estado=Diferencia.PENDIENTE).order_by("cerrada_en", "id")
     return {
         "puede_ejecutar": puede_ejecutar(usuario),
-        "listos": _por_fecha(listos),
+        "listos": _con_paquetes(_por_fecha(listos)),
         "en_transito": _en_transito(es_nepa=True),
         "diferencias": _entregas_json(diferencias),
         "avance": _por_fecha(avance),

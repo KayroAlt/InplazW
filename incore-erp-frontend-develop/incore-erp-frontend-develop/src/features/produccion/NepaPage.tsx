@@ -29,7 +29,7 @@ function Pestanas({ datos: d, vista, onElegir }: { datos?: NepaPendientes; vista
   const faltan = d?.avance.filter(a => !a.completo).length;
   const pestanas: Array<{ id: Vista; label: string; detalle: string }> = [
     { id: "entregas", label: "Entregar y recibir", detalle: d ? `${d.listos.length} por entregar, ${d.en_transito.length} por recibir, ${d.diferencias.length} por aclarar` : "…" },
-    { id: "avance", label: "Cuánto falta de cada pedido", detalle: d ? `${faltan} de ${d.avance.length} sin completar` : "…" },
+    { id: "avance", label: "Cuánto falta de cada pedido", detalle: d ? `${faltan} de ${d.avance.length} sin terminar` : "…" },
     { id: "notas", label: "Notas NEPA", detalle: total === undefined ? "…" : `${total} ${total === 1 ? "guardada" : "guardadas"}` },
   ];
   return (

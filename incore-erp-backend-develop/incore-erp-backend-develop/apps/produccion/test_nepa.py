@@ -232,6 +232,15 @@ class AvanceTests(NepaBase):
         self.nepa(10)
         self.assertEqual(self.kg(), ("58.00", "10.00", "2.00", "30.00", False, 2))
 
+    def test_lo_que_hizo_otra_area_esta_en_proceso(self):
+        en_proceso = lambda: (self.avance()["kg_en_proceso"], self.avance()["sin_mas_material"])
+        self.assertEqual(en_proceso(), ("200.00", True))
+        self.confeccionar(5000)
+        self.assertEqual(en_proceso(), ("100.00", True))
+        self.confeccionar(5000, 96)
+        self.terminar()
+        self.assertEqual((en_proceso(), self.avance()["kg_listos"]), (("0.00", True), "196.00"))
+
     def test_lo_rechazado_vuelve_a_estar_listo_y_la_nota_se_conserva(self):
         self.confeccionar(5000)
         self.wip(f"{self.nepa(40)}/devolver", {"motivo": "Sin etiqueta"})
