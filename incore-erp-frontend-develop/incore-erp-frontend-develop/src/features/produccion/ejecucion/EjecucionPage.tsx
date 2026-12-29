@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { LoadingState } from "@/components/ui/States";
 import { useListaDetalle } from "@/hooks/usePosicion";
 import { fmt, fmtPct, mensajeError } from "../programacion/programacion.model";
@@ -37,7 +38,7 @@ export default function EjecucionPage() {
   if (q.isLoading) return <LoadingState message="Cargando ejecución…" />;
 
   return (
-    <main className={`pid prg reg eje pagina-larga mx-auto w-full max-w-[1600px]${pedido ? " eje-elegida" : ""}`}>
+    <main className={`${CATEGORIA.produccion} pid prg reg eje pagina-larga mx-auto w-full max-w-[1600px]${pedido ? " eje-elegida" : ""}`}>
       <header className="pid-top"><h1 className="pid-title">Ejecución</h1></header>
       {q.error && <div className="pid-banner error" role="alert">{mensajeError(q.error)}</div>}
 

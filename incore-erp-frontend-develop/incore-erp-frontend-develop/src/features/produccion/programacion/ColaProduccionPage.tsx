@@ -5,6 +5,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { LoadingState } from "@/components/ui/States";
 import { useAbiertoALaVista, usePosicion } from "@/hooks/usePosicion";
 import { Hecho } from "../materiales/piezas";
@@ -62,7 +63,7 @@ export default function ColaProduccionPage() {
   const actual = area && resumen.get(area.id);
 
   return (
-    <main className="pid prg reg dia pagina-larga mx-auto w-full max-w-[1600px]">
+    <main className={`${CATEGORIA.produccion} pid prg reg dia pagina-larga mx-auto w-full max-w-[1600px]`}>
       <header className="pid-top">
         <h1 className="pid-title">Trabajos del día</h1>
         <div className="pid-top-actions">

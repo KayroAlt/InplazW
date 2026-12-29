@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { LoadingState } from "@/components/ui/States";
 import { aLaVista, usePosicion } from "@/hooks/usePosicion";
 import { CalendarioSemanas } from "./components/CalendarioSemanas";
@@ -395,7 +396,7 @@ export default function ProgramacionPage() {
   const cerrarVentana = () => setVentana(null);
 
   return (
-    <main className="pid prg pse pagina-larga mx-auto w-full max-w-[1600px]">
+    <main className={`${CATEGORIA.produccion} pid prg pse pagina-larga mx-auto w-full max-w-[1600px]`}>
       <header className="pid-top">
         <h1 className="pid-title">Plan semanal</h1>
         <span className="pse-jornada">Jornada {fechaCorta(hoy)} {hoy.slice(0, 4)}</span>

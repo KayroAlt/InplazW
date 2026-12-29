@@ -4,16 +4,12 @@
  */
 
 .reg {
-  --reg-verde: #15803d;
-  --reg-verde-hover: #166534;
-  --reg-sel: #1f3b82;
+  --reg-verde: var(--cat-fondo);
+  --reg-verde-hover: var(--cat-fondo-hover);
+  --reg-sel: var(--cat-fondo);
 
   font-size: 16px;
   line-height: 1.4;
-}
-
-.dark .reg {
-  --reg-sel: #3466aa;
 }
 
 .reg h2 {

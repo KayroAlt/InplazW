@@ -1,0 +1,55 @@
+/*
+ * Color de cada categoría del menú. Qué categoría usa cuál se decide en app/config/categorias.ts.
+ *
+ * El fondo (botón principal, pestaña, filtro y selección) es el mismo en claro y en oscuro.
+ * El texto (enlaces y bordes) se aclara en oscuro para que se lea.
+ * Los estados (listo, en curso, pendiente, error) no salen de aquí: significan lo mismo en todas las categorías.
+ */
+
+.cat-verde {
+  --cat-fondo: #15803d;
+  --cat-fondo-hover: #166534;
+  --cat-texto: #15803d;
+}
+
+.dark .cat-verde {
+  --cat-texto: #4ade80;
+}
+
+.cat-azul {
+  --cat-fondo: #2563eb;
+  --cat-fondo-hover: #1d4ed8;
+  --cat-texto: #1d4ed8;
+}
+
+.dark .cat-azul {
+  --cat-texto: #7fb0f9;
+}
+
+.cat-neutro {
+  --cat-fondo: #64748b;
+  --cat-fondo-hover: #475569;
+  --cat-texto: #475569;
+}
+
+.dark .cat-neutro {
+  --cat-texto: #cbd5e1;
+}
+
+.cat-verde,
+.cat-azul,
+.cat-neutro {
+  --cat-suave: color-mix(in srgb, var(--cat-fondo) 11%, var(--card));
+  /* Lo que usa el color principal de la aplicación (bg-primary, foco) toma el de la categoría. */
+  --primary: var(--cat-fondo);
+  --primary-foreground: #ffffff;
+}
+
+.dark :is(.cat-verde, .cat-azul, .cat-neutro) {
+  --cat-suave: color-mix(in srgb, var(--cat-fondo) 26%, var(--card));
+}
+
+/* Enlaces y textos que usan el color principal: el fondo del botón no se lee sobre el tema oscuro. */
+:is(.cat-verde, .cat-azul, .cat-neutro) .text-primary {
+  color: var(--cat-texto);
+}

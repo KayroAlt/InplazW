@@ -15,7 +15,7 @@
   --prg-total-bg: #eef2f7;
   --prg-week-now-bg: #dcf1e4;
   --prg-week-now-border: #2f9e5f;
-  --prg-week-sel-bg: #dbe8f7;
+  --prg-week-sel-bg: var(--cat-suave, #dbe8f7);
   --prg-week-sel-border: #2f6db5;
   --prg-chip-pub: #e4f4ea;
   --prg-chip-pub-text: #1d6b3c;
@@ -39,7 +39,7 @@
   --prg-total-bg: color-mix(in srgb, var(--card) 88%, white 12%);
   --prg-week-now-bg: rgba(74, 222, 128, 0.12);
   --prg-week-now-border: #4ade80;
-  --prg-week-sel-bg: rgba(94, 162, 239, 0.16);
+  --prg-week-sel-bg: var(--cat-suave, rgba(94, 162, 239, 0.16));
   --prg-week-sel-border: #5ea2ef;
   --prg-chip-pub: rgba(74, 222, 128, 0.14);
   --prg-chip-pub-text: #86efac;
@@ -542,7 +542,7 @@
 }
 
 .dark .prg-hoy {
-  color: #8fb8ee !important;
+  color: var(--cat-texto, #8fb8ee) !important;
 }
 
 .prg-cola-bottom {

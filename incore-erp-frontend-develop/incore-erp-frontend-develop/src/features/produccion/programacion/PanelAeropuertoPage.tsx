@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Factory, Maximize, RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { CATEGORIA } from "@/app/config/categorias";
 import { LoadingState } from "@/components/ui/States";
 import PanelTablero from "./PanelTablero";
 import { useAreasProgramacion, usePanel } from "./programacion.hooks";
@@ -51,7 +52,7 @@ export default function PanelAeropuertoPage() {
     : q.data ? `Sin conexión con el sistema. Datos de las ${hora(q.dataUpdatedAt)}.` : mensajeError(q.error);
 
   return (
-    <main className="pid prg mx-auto w-full max-w-[1920px]">
+    <main className={`${CATEGORIA.produccion} pid prg mx-auto w-full max-w-[1920px]`}>
       <header className="pid-top">
         <div>
           <div className="pid-eyebrow">INCORE / Trazabilidad y control</div>
