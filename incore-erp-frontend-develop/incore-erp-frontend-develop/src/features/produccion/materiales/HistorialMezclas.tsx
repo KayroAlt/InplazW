@@ -6,8 +6,8 @@ import { Ventana } from "../programacion/components/Reportes";
 import { num } from "../programacion/programacion.model";
 import { errorKg, useEnvio } from "./envio";
 import { materialesApi, useAccion } from "./materiales.api";
-import { ESTADO_ORDEN, fechaCorta, fechaHora, kilos, leerKilos } from "./materiales.model";
-import type { ConsumoId, Devolucion, Distribucion, Entrega, OrdenPreparada } from "./materiales.types";
+import { CAPACIDAD_KG, ESTADO_ORDEN, fechaCorta, fechaHora, kilos, leerKilos } from "./materiales.model";
+import type { ConsumoId, Devolucion, Distribucion, Entrega, OrdenPreparada, Preparada } from "./materiales.types";
 import { PedirMotivo } from "./partes";
 import { CampoKg, PedirPorQue } from "./piezas";
 import { TablaReparto } from "./Reparto";
@@ -19,7 +19,24 @@ function Diferencia({ kg: valor, motivo }: { kg: string; motivo: string }) {
   return num(valor) === 0 ? <>0</> : <><span className="mat-falta">{kilos(valor)}</span><small className="mat-nota">{motivo}</small></>;
 }
 
-function Cargas({ orden, veCostos }: { orden: OrdenPreparada; veCostos: boolean }) {
+function CorregirPeso({ carga, onCerrar }: { carga: Preparada; onCerrar: () => void }) {
+  const envio = useEnvio(onCerrar);
+  const [texto, setTexto] = useState("");
+  const guardar = (motivo: string) => {
+    const valor = leerKilos(texto);
+    const error = errorKg(valor, CAPACIDAD_KG, "Escribe cuánto pesó de verdad.");
+    if (error) return envio.setError(error);
+    envio.enviar(() => materialesApi.corregirPeso(carga.id, String(valor), motivo), "");
+  };
+  return (
+    <PedirPorQue titulo={`Corregir el peso de ${carga.codigo}: ${kg(carga.kg_reales)} kg`} nota="Cambia también la mezcla lista." opciones={["Se escribió mal", "La balanza marcó distinto"]} boton="Corregir peso" envio={envio} onEnviar={guardar} onCerrar={onCerrar}>
+      <CampoKg label="Peso correcto" foco valor={texto} onChange={v => { setTexto(v); envio.setError(""); }} />
+    </PedirPorQue>
+  );
+}
+
+function Cargas({ orden, gestiona, veCostos }: { orden: OrdenPreparada; gestiona: boolean; veCostos: boolean }) {
+  const [corregir, setCorregir] = useState<number | null>(null);
   return (
     <div className="mat-bloque mat-cargas-abiertas">
       <TablaReparto filas={orden.materiales} cargas={orden.preparadas.map(p => ({ titulo: p.codigo, kg: num(p.kg_previstos) }))} veCostos={veCostos} />
@@ -29,6 +46,8 @@ function Cargas({ orden, veCostos }: { orden: OrdenPreparada; veCostos: boolean 
             <b>{p.codigo}</b>{" "}
             {p.estado === "finalizada" ? `pesó ${kg(p.kg_reales)} kg (previsto ${kg(p.kg_previstos)}).` : p.estado === "anulada" ? "no se preparó." : `por preparar: ${kg(p.kg_previstos)} kg.`}{" "}
             <span className="reg-nota">{[persona(p.finalizada_por, p.finalizada_en), p.observaciones].filter(Boolean).join(" · ")}</span>
+            {gestiona && p.estado === "finalizada" && corregir !== p.id && <>{" "}<button type="button" className="reg-enlace" aria-label={`Corregir el peso de ${p.codigo}`} onClick={() => setCorregir(p.id)}>Corregir peso</button></>}
+            {corregir === p.id && <CorregirPeso key={p.id} carga={p} onCerrar={() => setCorregir(null)} />}
           </li>
         ))}
       </ul>
@@ -63,7 +82,7 @@ export function CargasHechas({ ordenes, gestiona, veCostos }: { ordenes: OrdenPr
           </tbody>
         </table>
       </div>
-      {orden && <Cargas orden={orden} veCostos={veCostos} />}
+      {orden && <Cargas key={orden.id} orden={orden} gestiona={gestiona} veCostos={veCostos} />}
       {anular && (
         <PedirMotivo
           titulo={`Anular ${anular.numero}`}

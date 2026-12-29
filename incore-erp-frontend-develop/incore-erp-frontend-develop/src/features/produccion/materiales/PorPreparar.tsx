@@ -11,6 +11,9 @@ import { abrirReceta, botonReceta, paraTexto, type Abierto, type CargaReceta, ty
 import { Botones, CampoKg, Falla, Nota, PedirPorQue } from "./piezas";
 import { TablaReparto } from "./Reparto";
 
+/** Una carga que se aleja más de esto de lo previsto casi siempre es un peso mal escrito. */
+const DIFERENCIA_RARA = 0.2;
+
 function Cuantos({ receta: r, mezcla, fecha, veCostos, onHecho, onCerrar }: {
   receta: RecetaPorPreparar;
   mezcla: Mezcla | undefined;
@@ -86,6 +89,7 @@ function Pesar({ actual, total, faltan, onHecho, onCerrar, onAnular }: {
     );
   };
   const diferencia = kg && kg <= CAPACIDAD_KG ? kg - previsto : 0;
+  const rara = Math.abs(diferencia) > previsto * DIFERENCIA_RARA;
   return (
     <form className="mat-formulario" onSubmit={alEnviar(guardar)}>
       <h3>Carga {posicion} de {total}: {kilos(previsto)} kg</h3>
@@ -100,8 +104,10 @@ function Pesar({ actual, total, faltan, onHecho, onCerrar, onAnular }: {
         ))}
       </div>
       <CampoKg label="¿Cuánto pesó en total?" valor={texto} onChange={v => { setTexto(v); envio.setError(""); }} />
-      <p className="reg-nota">
-        {Math.abs(diferencia) >= 0.001
+      <p className={rara ? "mat-corto" : "reg-nota"} role={rara ? "note" : undefined}>
+        {rara
+          ? `Lo previsto era ${kilos(previsto)} kg y escribiste ${kilos(kg ?? 0)}. Revisa el peso antes de guardar.`
+          : Math.abs(diferencia) >= 0.001
           ? `Son ${kilos(Math.abs(diferencia))} kg ${diferencia > 0 ? "más" : "menos"} de lo previsto. Se guarda así.`
           : `Lo previsto es ${kilos(previsto)} kg. Lo máximo por carga es ${CAPACIDAD_KG} kg.`}
       </p>

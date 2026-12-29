@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from apps.inventario.mezclado_serializers import (
     AlistarSerializer,
     ConteoMateriaSerializer,
+    CorregirPesoSerializer,
     CostoSerializer,
     CrearOrdenesSerializer,
     DevolucionEntradaSerializer,
@@ -299,6 +300,11 @@ class PreparadaViewSet(MezcladoBase):
     def finalizar(self, request, pk=None):
         datos = self.entrada(FinalizarSerializer)
         return self._orden(svc.finalizar(request.user, self.get_object().pk, datos["kg_reales"], datos["observaciones"]))
+
+    @action(detail=True, methods=["post"], url_path="corregir-peso")
+    def corregir_peso(self, request, pk=None):
+        datos = self.entrada(CorregirPesoSerializer)
+        return self._orden(svc.corregir_peso(request.user, self.get_object().pk, datos["kg_reales"], datos["motivo"]))
 
 
 class KardexMezclaViewSet(MezcladoBase):

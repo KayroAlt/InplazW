@@ -732,6 +732,45 @@ def finalizar(usuario, preparada_id: int, kg_reales: Decimal, observaciones: str
     return preparada
 
 
+@transaction.atomic
+def corregir_peso(usuario, preparada_id: int, kg: Decimal, motivo: str) -> Preparada:
+    """
+    Corrige el peso de una carga terminada: cambia su ingreso en el kardex y, con él, la mezcla lista.
+
+    El peso anterior, quién lo cambió y por qué quedan en las observaciones. Las materias primas no
+    cambian: salieron según lo previsto. No se baja de lo que ya se entregó de esa mezcla.
+    """
+    preparada = Preparada.objects.select_for_update(of=("self",)).select_related("orden__mezcla").get(pk=preparada_id)
+    if preparada.estado != Preparada.Estado.FINALIZADA:
+        raise MezcladoError(f"La preparada {preparada.codigo} no está terminada.")
+    if kg > Preparada.CAPACIDAD_KG:
+        raise MezcladoError("El peso real no puede superar 250 kg por preparada.")
+    if kg == preparada.kg_reales:
+        raise MezcladoError("El peso ya es ese.")
+    # Mismo candado que las entregas: el saldo no cambia mientras se comprueba.
+    mezcla = Mezcla.objects.select_for_update().get(pk=preparada.orden.mezcla_id)
+    entrada = preparada.movimiento
+    saldo = libre = CERO
+    for m in MovimientoMezcla.objects.filter(mezcla=mezcla).order_by("id"):
+        saldo += -m.kg if m.tipo == Tipo.SALIDA else m.kg
+        if m.id == entrada.id:
+            libre = saldo
+        elif m.id > entrada.id:
+            libre = min(libre, saldo)
+    if preparada.kg_reales - kg > libre:
+        raise MezcladoError(
+            f"De esa carga ya se entregó mezcla: no puede pesar menos de {texto_mensaje(preparada.kg_reales - libre)} kg."
+        )
+    nombre = (usuario.get_full_name() or usuario.username) if usuario else ""
+    nota = f"Pesaba {texto_mensaje(preparada.kg_reales)} kg. Lo corrigió {nombre}: {motivo}"
+    preparada.kg_reales = entrada.kg = kg
+    preparada.observaciones = f"{nota} · {preparada.observaciones}"[:255] if preparada.observaciones else nota[:255]
+    entrada.observaciones = preparada.observaciones
+    preparada.save(update_fields=["kg_reales", "observaciones"])
+    entrada.save(update_fields=["kg", "observaciones"])
+    return preparada
+
+
 # ---------------------------------------------------------------------------
 # Entregas a Extrusión, devoluciones y consumo
 # ---------------------------------------------------------------------------
