@@ -9,7 +9,7 @@ import { nombreProducto } from "../ejecucion.model";
 import { Area } from "./Area";
 import { imprimirReporte } from "./reporte-pdf";
 import { useReporte } from "./reporte.api";
-import { avance, descuadre, kg, sinCuadre, sobranteDe, textoTipos, TITULO_DESPERDICIO, tituloCuadre } from "./reporte.model";
+import { avance, descuadre, kg, mezclaFaltante, sinCuadre, sobranteDe, textoTipos, TITULO_DESPERDICIO, tituloCuadre } from "./reporte.model";
 import type { Cuadre as DatosCuadre, ReporteId } from "./reporte.types";
 import "./reporte.css";
 
@@ -36,6 +36,7 @@ function Cuadre({ reporte: r }: { reporte: ReporteId }) {
         </>
       ) : <p className="reg-nota">{sinCuadre(r)}</p>}
       {r.desperdicio_tipos.length > 0 && <p className="reg-nota"><b>{TITULO_DESPERDICIO} por tipo.</b> {textoTipos(r.desperdicio_tipos)}</p>}
+      {mezclaFaltante(r).map(texto => <p key={texto} className="reg-nota">{texto} No está en esta cuenta.</p>)}
       {aviso && <p className="eje-atencion">{aviso}</p>}
     </section>
   );

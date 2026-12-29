@@ -97,6 +97,11 @@ describe("textos del reporte", () => {
     expect(descuadre(reporte({ cuadre: { ...reporte().cuadre!, sin_cuadrar: "-10.00" } }))).toContain("10,00 kg más de los que entraron");
   });
 
+  it("dice cuánta mezcla faltó en el camino", () => {
+    const r = reporte({ mezcla_faltante: [{ kg: "5.00", referencia: "SAL-00012", destino: "Extrusión", motivo: "Bolsa rota" }] });
+    expect(observaciones(r)[0]).toBe("SAL-00012: faltaron 5,00 kg de mezcla al llegar a Extrusión, bolsa rota.");
+  });
+
   it("al terminar dice cuánto se hizo, y sin peso no inventa kg", () => {
     expect(avance(reporte({ paso: "completada", kg_terminado: "602.40", porcentaje: 100.4, kg_almacenes: "602.40" })))
       .toEqual({ titulo: "Terminado", valor: "602,40 kg", detalle: "Se hicieron 602,40 de 600,00 kg pedidos, el 100\u00a0%.", almacenes: "Almacenes recibió 602,40 kg." });

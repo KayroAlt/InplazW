@@ -49,18 +49,19 @@ def _es_extrusion(operacion):
 def _exceso_de_mezcla(operacion, kg):
     """Mensaje si Extrusión registraría más kg que la mezcla recibida; None si alcanza.
 
-    Una etapa reabierta por Calidad no tiene límite: su cola ya se cumplió y Materiales no
-    puede entregarle más mezcla para reponer lo rechazado.
+    Una etapa reabierta por Calidad puede rehacer hasta lo que recibió: su cola ya se cumplió y
+    Materiales no puede entregarle más mezcla para reponer lo rechazado.
     """
-    if not _es_extrusion(operacion) or operacion.reaperturas.exists():
+    if not _es_extrusion(operacion):
         return None
-    disponible = mezclado.mezcla_disponible(operacion.orden_ruta.orden_produccion_id)
+    reaperturas = operacion.reaperturas.count()
+    disponible = mezclado.mezcla_disponible(operacion.orden_ruta.orden_produccion_id, reaperturas)
     if disponible is None or kg <= disponible:
         return None
-    return (
-        f"Solo quedan {cantidad_texto(max(disponible, Decimal('0')), redondeo=ROUND_DOWN)} kg de mezcla recibida "
-        "sin usar. Recibe otra entrega de mezcla para registrar más."
-    )
+    quedan = cantidad_texto(max(disponible, Decimal("0")), redondeo=ROUND_DOWN)
+    if reaperturas:
+        return f"La etapa se reabrió para rehacer hasta los kg de mezcla que recibió: solo quedan {quedan} kg por anotar. Revisa el peso."
+    return f"Solo quedan {quedan} kg de mezcla recibida sin usar. Recibe otra entrega de mezcla para registrar más."
 
 
 @transaction.atomic

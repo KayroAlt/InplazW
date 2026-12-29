@@ -31,7 +31,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.utils import timezone
 
 from apps.inventario.models import (
@@ -51,6 +51,7 @@ from apps.inventario.models import (
 from apps.produccion.models import (
     HabilitacionJornada,
     MermaProduccion,
+    OrdenProduccion,
     PlanProduccion,
     SecuenciaOrdenProduccion,
 )
@@ -517,8 +518,15 @@ def mezcla_para_iniciar(flujo: FlujoId | None) -> str | None:
     return "El ID no tiene mezcla recibida: Extrusión no puede iniciar."
 
 
-def mezcla_disponible(orden_id: int) -> Decimal | None:
+def _bloquear_orden(orden_id: int) -> None:
+    """La OT primero, como en Ejecución, Anotar producción y WIP: en otro orden dos personas se traban."""
+    OrdenProduccion.objects.select_for_update().get(pk=orden_id)
+
+
+def mezcla_disponible(orden_id: int, reaperturas: int = 0) -> Decimal | None:
     """Kg recibidos sin usar de un ID; negativo si ya se registró de más.
+
+    `reaperturas`: veces que Calidad la devolvió a producción. Cada una permite rehacer hasta lo recibido.
 
     None si el ID nunca recibió mezcla: solo ocurre con los que ya estaban en marcha cuando
     empezó a exigirse la recepción, y esos siguen sin límite. Bloquea la mezcla del ID para
@@ -527,7 +535,21 @@ def mezcla_disponible(orden_id: int) -> Decimal | None:
     MezclaDeOrden.objects.select_for_update().filter(orden_produccion_id=orden_id).first()
     # Extrusión registra en kg: no hace falta el peso por unidad de la cartera.
     flujo = flujo_por_id({orden_id}, {}).get(orden_id)
-    return flujo.consumo_real - flujo.registrado if flujo and flujo.recibido > 0 else None
+    return flujo.consumo_real * (1 + reaperturas) - flujo.registrado if flujo and flujo.recibido > 0 else None
+
+
+def faltantes_de_mezcla(orden_id: int) -> list[dict]:
+    """Mezcla de un ID que se perdió por el camino: salió de un lado y no llegó entera al otro."""
+    entregas = RecepcionMezcla.objects.filter(salida__orden_produccion=orden_id, kg_recibidos__lt=F("salida__kg"))
+    devoluciones = DevolucionMezcla.objects.filter(
+        orden_produccion=orden_id, estado=DevolucionMezcla.Estado.RECIBIDA, kg_recibidos__lt=F("kg"),
+    )
+    return [
+        *({"kg": r.salida.kg - r.kg_recibidos, "referencia": r.salida.referencia, "destino": AREA_MEZCLA,
+           "motivo": r.motivo_diferencia} for r in entregas.select_related("salida").order_by("id")),
+        *({"kg": d.kg - d.kg_recibidos, "referencia": d.numero, "destino": "Almacenes", "motivo": d.nota_cierre}
+          for d in devoluciones.order_by("id")),
+    ]
 
 
 def _registrado(desde: dict[int, datetime], indice) -> dict[int, Decimal]:
@@ -623,6 +645,7 @@ def necesidades(fecha: date) -> dict:
 def asignar_mezcla(usuario, orden_produccion, mezcla: Mezcla) -> MezclaDeOrden:
     if not mezcla.activo:
         raise MezcladoError("La mezcla está inactiva.")
+    _bloquear_orden(orden_produccion.id)
     actual = MezclaDeOrden.objects.select_for_update().filter(orden_produccion=orden_produccion).first()
     if actual and actual.mezcla_id != mezcla.id:
         entregas = MovimientoMezcla.objects.filter(orden_produccion=orden_produccion, tipo=Tipo.SALIDA, anulacion__isnull=True)
@@ -778,6 +801,7 @@ def corregir_peso(usuario, preparada_id: int, kg: Decimal, motivo: str) -> Prepa
 @transaction.atomic
 def registrar_salida(usuario, orden_produccion, kg: Decimal, observaciones: str = "") -> MovimientoMezcla:
     """Entrega mezcla del saldo a un ID, hasta lo que le falta para sus trabajos habilitados."""
+    _bloquear_orden(orden_produccion.id)
     asignada = MezclaDeOrden.objects.filter(orden_produccion=orden_produccion).first()
     if asignada is None:
         raise MezcladoError(f"Elige primero la mezcla del ID {orden_produccion.numero}.")
@@ -802,6 +826,7 @@ def registrar_salida(usuario, orden_produccion, kg: Decimal, observaciones: str 
 @transaction.atomic
 def anular_salida(usuario, movimiento_id: int, motivo: str) -> MovimientoMezcla:
     """Devuelve al saldo una salida mal registrada, si Extrusión aún no consumió esa mezcla."""
+    _bloquear_orden(MovimientoMezcla.objects.values_list("orden_produccion_id", flat=True).get(pk=movimiento_id))
     salida = MovimientoMezcla.objects.select_for_update(of=("self",)).select_related("orden_produccion").get(pk=movimiento_id)
     if salida.tipo != Tipo.SALIDA:
         raise MezcladoError("Solo se anulan salidas.")
@@ -844,7 +869,7 @@ def recibir_salida(usuario, movimiento_id: int, kg: Decimal, motivo: str = "") -
 @transaction.atomic
 def emitir_devolucion(usuario, orden_produccion, kg: Decimal, motivo: str) -> DevolucionMezcla:
     """Extrusión devuelve mezcla recibida y no consumida."""
-    # El bloqueo serializa dos devoluciones simultáneas del mismo ID.
+    _bloquear_orden(orden_produccion.id)
     MezclaDeOrden.objects.select_for_update().filter(orden_produccion=orden_produccion).first()
     flujo = flujo_por_id({orden_produccion.id}, prog_svc.indice_cartera()).get(orden_produccion.id)
     disponible = flujo.en_area if flujo else CERO
