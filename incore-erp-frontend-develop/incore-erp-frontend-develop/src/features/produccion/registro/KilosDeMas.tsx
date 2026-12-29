@@ -1,8 +1,8 @@
-/** Aviso de que el área anota más kilos de los que recibió. Solo avisa: se puede guardar igual. */
+/** Avisos de cantidades que no cierran: más kilos de los recibidos, o bolsas que no van con el peso. Solo avisan: se puede guardar igual. */
 import { Link } from "react-router-dom";
 
 import { fmt, num } from "../programacion/programacion.model";
-import { DESPERDICIO, kilosDeMas } from "./registro.model";
+import { bolsasEsperadas, DESPERDICIO, kilosDeMas } from "./registro.model";
 import type { Hoja } from "./registro.types";
 
 const kg = (valor: number) => `${fmt(valor, 2)} kg`;
@@ -35,6 +35,18 @@ export function SePasaria({ hoja, sumar }: { hoja: Hoja; sumar: number }) {
     <div className="reg-demas" role="status" aria-label="Se pasa de lo recibido">
       <b>Con esto quedan {kg(x.demas)} de más</b>
       <p>{recibio(hoja, x.material)} y quedarían anotados {kg(x.anotado)}, contando el {DESPERDICIO}. Revisa el peso; si está bien, guarda igual.</p>
+    </div>
+  );
+}
+
+/** Confección: el avance se cuenta en bolsas, así que un cero de más da el trabajo por terminado. */
+export function BolsasRaras({ hoja, neto, bolsas }: { hoja: Hoja; neto: number; bolsas: number }) {
+  const esperadas = bolsasEsperadas(hoja, neto, bolsas);
+  if (!esperadas) return null;
+  return (
+    <div className="reg-demas" role="status" aria-label="Las bolsas no van con el peso">
+      <b>¿Son {fmt(bolsas, 0)} bolsas?</b>
+      <p>En {kg(neto)} entran unas {fmt(esperadas, 0)}. Revisa las bolsas y el peso; si están bien, guarda igual.</p>
     </div>
   );
 }

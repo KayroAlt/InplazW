@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 
 import { fmt } from "../programacion/programacion.model";
-import { DESPERDICIO, fecha, hora, mayuscula, nombrePieza, textoDesperdicio } from "./registro.model";
+import { bolsasEsperadas, DESPERDICIO, fecha, hora, mayuscula, nombrePieza, textoDesperdicio } from "./registro.model";
 import type { AreaRegistro, BobinaConfeccionada, Corte, Hoja, Pieza } from "./registro.types";
 
 type Fila = Pieza | BobinaConfeccionada | Corte;
@@ -22,13 +22,20 @@ const detallePieza = (area: AreaRegistro, p: Pieza) => [
   area !== "confeccion" && (p.etiquetado ? "con etiqueta" : "sin etiqueta"),
 ];
 
-function Lista<T extends Fila>({ titulo, vacio, filas, nombre, valor, detalle, onAnular }: {
+function revisarBolsas(hoja: Hoja, p: Pieza) {
+  const esperadas = bolsasEsperadas(hoja, Number(p.peso_neto), p.unidades ?? 0);
+  return esperadas === null ? null : `Revisa las bolsas: en ${kg(p.peso_neto)} entran unas ${fmt(esperadas, 0)}. Si están mal, anúlalo y anótalo otra vez.`;
+}
+
+function Lista<T extends Fila>({ titulo, vacio, filas, nombre, valor, detalle, aviso, onAnular }: {
   titulo: string;
   vacio: string;
   filas: T[];
   nombre: (f: T) => string;
   valor: (f: T) => ReactNode;
   detalle: (f: T) => Array<string | false>;
+  /** Algo por revisar en ese renglón. */
+  aviso?: (f: T) => string | null;
   onAnular: ((f: T) => void) | null;
 }) {
   const [todas, setTodas] = useState(false);
@@ -52,6 +59,7 @@ function Lista<T extends Fila>({ titulo, vacio, filas, nombre, valor, detalle, o
               ].filter(Boolean).join(" · ")}
             </small>
             {"conforme" in f && !f.conforme && <p className="reg-mal">Con defecto: {f.defecto}</p>}
+            {!f.anulada && aviso?.(f) && <p className="reg-mal">{aviso(f)}</p>}
             {f.anulada && <p className="reg-mal">Anulada: {f.motivo_anulacion}</p>}
           </li>
         ))}
@@ -65,7 +73,7 @@ export function PiezasAnotadas({ area, hoja, onAnular }: { area: AreaRegistro; h
   const paquete = area === "confeccion";
   return (
     <Lista titulo={paquete ? "Paquetes anotados" : "Bobinas anotadas"} vacio={paquete ? "Todavía no hay paquetes." : "Todavía no hay bobinas."} filas={hoja.piezas}
-      nombre={p => nombrePieza(area, p)} valor={p => kg(p.peso_neto)} detalle={p => detallePieza(area, p)} onAnular={onAnular} />
+      nombre={p => nombrePieza(area, p)} valor={p => kg(p.peso_neto)} detalle={p => detallePieza(area, p)} aviso={p => revisarBolsas(hoja, p)} onAnular={onAnular} />
   );
 }
 
