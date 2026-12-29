@@ -316,6 +316,7 @@ export function TintasAlmacen() {
                   <div>
                     <b className="mat-nombre">{a.nombre}</b>
                     <small className={falta(a) ? "mat-mal" : undefined}>Hay {con(a.saldo, a.unidad)}{falta(a) && `, piden ${con(pedida, a.unidad)}`}</small>
+                    {num(a.en_otro_almacen) > 0 && <small>Hay además {con(a.en_otro_almacen!, a.unidad)} en otro almacén: no se entregan desde aquí.</small>}
                     <small>{[a.codigo, a.clase_label, !a.activo && "Ya no se usa"].filter(Boolean).join(" · ")}</small>
                   </div>
                   {almacen && !tipo && a.activo && <button type="button" className="reg-boton mat-boton" aria-label={`Entró más ${a.nombre}`} onClick={() => abrir("entro", a.clave)}>Entró más</button>}

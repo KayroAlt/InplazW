@@ -701,6 +701,21 @@ def _exceso_de_merma(operacion, cantidad, unidad_medida, no_conforme):
     )
 
 
+def _exceso_de_sobrante(operacion, cantidad, unidad_medida):
+    """Al terminar, el desperdicio solo puede ser del material que sobró en el área. None si alcanza."""
+    if wip._anterior(operacion) is None:
+        return "La etapa ya terminó. La mezcla que sobró se devuelve desde Materiales y mezclas."
+    ctx = prog.indice_cartera().get(operacion.orden_ruta.orden_produccion_id)
+    ratio = ctx.ratio_kg if ctx else None
+    kg = wip.kg_de(MermaProduccion(cantidad=cantidad, unidad_medida=unidad_medida), ratio)
+    sobra = wip.saldo_etapa(operacion, False, ratio).por_procesar
+    if sobra is None or kg is None:
+        return "La etapa ya terminó y tiene registros sin peso: no se sabe cuánto sobró."
+    if kg <= sobra:
+        return None
+    return f"La etapa ya terminó y en {wip.nombre_etapa(operacion)} sobran {cantidad_texto(max(sobra, Decimal('0')))} kg: no se puede anotar más."
+
+
 @transaction.atomic
 def registrar_merma(
     produccion_operacion_id,
@@ -720,7 +735,9 @@ def registrar_merma(
         id=produccion_operacion_id
     )
 
-    if operacion.estado != ProduccionOperacion.Estado.EN_PROCESO:
+    no_conforme = clasificacion == MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
+    terminada = operacion.estado == ProduccionOperacion.Estado.COMPLETADA
+    if operacion.estado != ProduccionOperacion.Estado.EN_PROCESO and not (terminada and not no_conforme):
         return {
             "exito": False,
             "mensaje": "La operación debe estar en proceso para registrar una merma.",
@@ -739,8 +756,10 @@ def registrar_merma(
         }
 
     # El producto no conforme ya se contó como producido.
-    no_conforme = clasificacion == MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
-    exceso = _exceso_de_merma(operacion, cantidad, unidad_medida, no_conforme)
+    exceso = (
+        _exceso_de_sobrante(operacion, cantidad, unidad_medida) if terminada
+        else _exceso_de_merma(operacion, cantidad, unidad_medida, no_conforme)
+    )
     if exceso:
         return {"exito": False, "mensaje": exceso}
 

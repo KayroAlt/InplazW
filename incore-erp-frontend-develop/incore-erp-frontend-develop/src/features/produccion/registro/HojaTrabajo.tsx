@@ -19,13 +19,15 @@ import { DESPERDICIO, fecha, hora, mayuscula, MOTIVOS_ANULAR, MOTIVOS_PARADA, MO
 import type { AreaRegistro, Hoja } from "./registro.types";
 import { SeccionTintas } from "./SeccionTintas";
 
-type Panel = "scrap" | "detener" | "finalizar";
+type Panel = "scrap" | "detener" | "finalizar" | "sobrante";
 interface Mensaje {
   tipo: "ok" | "error";
   texto: string;
   /** Renglón recién guardado: con la hoja al día se nombra con su número real. */
   guardado?: { tipo: TipoRenglon; id: number };
 }
+
+const ultimo = (filas: Array<{ id: number }>) => Math.max(0, ...filas.map(f => f.id));
 
 /** Al abrirse más abajo de lo que se ve, lleva la pantalla hasta ahí. */
 const mostrar = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
@@ -165,8 +167,8 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
               {area === "refilado"
                 ? <FormCorte key={version} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("cortes", () => registroApi.corte(etapa, d))} />
                 : confeccion && usada
-                  ? <FormBobina key={version} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("bobinas", () => registroApi.bobina(etapa, d))} />
-                  : <FormPieza key={version} area={area} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("piezas", () => registroApi.pieza(etapa, d))} />}
+                  ? <FormBobina key={version} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("bobinas", () => registroApi.bobina(etapa, { ...d, visto: ultimo(h.bobinas) }))} />
+                  : <FormPieza key={version} area={area} hoja={h} ocupado={ocupado} onEnviar={d => void guardar("piezas", () => registroApi.pieza(etapa, { ...d, visto: ultimo(h.piezas) }))} />}
             </section>
           </>
         )}
@@ -175,6 +177,17 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
           <section className="pid-card reg-tarjeta" aria-label="Trabajo terminado">
             <h2>Trabajo terminado</h2>
             <p>Lo que sigue es la revisión de Calidad y la entrega.</p>
+            {h.puede_ejecutar && num(o.wip.por_procesar) > 0 && (panel === "sobrante" ? (
+              <>
+                <FormMerma area={area} hoja={h} sobrante={o.wip.por_procesar!} ocupado={ocupado} onEnviar={d => void enPanel(() => ejecucionApi.registrarMerma(etapa, d))} />
+                <button type="button" className="reg-enlace" onClick={() => setPanel(null)}>Cancelar</button>
+              </>
+            ) : (
+              <>
+                <p><b>Sobraron {fmt(o.wip.por_procesar, 2)} kg</b> que recibió {o.etapa} y nadie usó. Si ya no sirven, anótalos; si sirven, pásalos a otra área en <Link className="pid-link" to="/produccion/wip">WIP</Link>.</p>
+                <button type="button" className="reg-boton" onClick={() => setPanel("sobrante")}>Anotar lo que sobró como {DESPERDICIO}</button>
+              </>
+            ))}
             <button type="button" className="reg-boton azul" onClick={onVolver}>Ver mis otros trabajos</button>
             <Link className="reg-boton" to={`/produccion/ejecucion?id=${h.orden_produccion.id}`}>Ir a Calidad y entregas</Link>
           </section>
@@ -188,7 +201,7 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
           {area === "refilado" && <CortesAnotados hoja={h} onAnular={anulable("cortes", c => `Corte de la bobina ${c.bobina} · ${fmt(c.peso, 2)} kg`)} />}
           {area !== "refilado" && !(confeccion && usada) && <PiezasAnotadas area={area} hoja={h} onAnular={anulable("piezas", p => `${nombrePieza(area, p)} · ${fmt(p.peso_neto, 2)} kg`)} />}
           {confeccion && usada && <BobinasUsadas hoja={h} onAnular={anulable("bobinas", b => `Bobina ${b.bobina}`)} />}
-          <DesperdiciosAparte filas={h.desperdicios} onAnular={anulable("desperdicios", d => `${d.clasificacion} · ${fmt(d.cantidad, 2)} ${d.unidad}`)} />
+          <DesperdiciosAparte filas={h.desperdicios} onAnular={h.puede_ejecutar ? d => setAnular({ tipo: "desperdicios", id: d.id, nombre: `${d.clasificacion} · ${fmt(d.cantidad, 2)} ${d.unidad}` }) : null} />
           <Totales area={area} totales={h.totales} />
           {desdeEjecucion > 0 && (
             <p className="reg-nota">Además hay {fmt(desdeEjecucion, 2)} kg registrados desde <Link className="pid-link" to={`/produccion/ejecucion?id=${h.orden_produccion.id}`}>Ejecución</Link>.</p>

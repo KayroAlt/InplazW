@@ -3,6 +3,8 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.utils import timezone
+
 from apps.produccion.models import EntregaProduccion, ResultadoProduccion
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_consulta_service as consulta
@@ -293,7 +295,8 @@ class KardexPorAreaTests(FueraDeRutaBase):
         self.extruir(extrusion, 30)
         self.pasar(extrusion, 30)
         self.accion(confeccion, "iniciar")
-        self.accion(confeccion, "registrar-merma", {"cantidad": "5", "unidad_medida": "unidad", "clasificacion": "merma_normal"})
+        # Antes se podía anotar en unidades; lo que quedó así se sigue avisando.
+        confeccion.mermas.create(cantidad=5, unidad_medida="unidad", clasificacion="merma_normal", fecha_merma=timezone.now(), usuario=self.operador)
         datos = self.area("Confección")
         self.assertEqual((datos["entradas"], datos["salidas"], datos["sin_peso"], [l["sin_peso"] for l in datos["lineas"]]),
                          ("30.00", "0.00", True, [False, True]))

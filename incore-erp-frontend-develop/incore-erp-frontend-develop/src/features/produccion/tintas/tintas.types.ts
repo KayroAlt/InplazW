@@ -25,6 +25,8 @@ export interface Articulo extends ArticuloRef {
   proveedor: string;
   activo: boolean;
   saldo: string;
+  /** Está en otro almacén: no se entrega desde aquí. */
+  en_otro_almacen?: string;
 }
 
 export interface FichaArticulo {
@@ -90,6 +92,13 @@ export interface EnArea {
   por_devolver: string;
   /** Peso final anotado en sus cámaras, menos lo ya devuelto. */
   sugerida: string;
+}
+
+/** Lo que tiene anotado una cámara en la hoja de Flexografía. */
+export interface CamaraAnotada {
+  camara: number;
+  tinta_inicial: string | null;
+  solvente_inicial: string | null;
 }
 
 export interface MovimientoTintas {

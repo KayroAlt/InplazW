@@ -176,7 +176,14 @@ def _aparte(operacion):
     return operacion.mermas.filter(control_calidad__isnull=True).exclude(id__in=de_renglon)
 
 
-def _desperdicio_json(m: MermaProduccion) -> dict:
+def _se_anula_desperdicio(operacion, merma: MermaProduccion) -> bool:
+    """En una etapa terminada, solo lo que sobró y se anotó después: lo demás ya lo revisó Calidad."""
+    if operacion.estado == ProduccionOperacion.Estado.COMPLETADA:
+        return operacion.fecha_fin_real is not None and merma.created_at >= operacion.fecha_fin_real
+    return operacion.estado == ProduccionOperacion.Estado.EN_PROCESO
+
+
+def _desperdicio_json(operacion, m: MermaProduccion) -> dict:
     return {
         "id": m.id,
         "clasificacion": m.get_clasificacion_display() or "Desperdicio",
@@ -187,6 +194,7 @@ def _desperdicio_json(m: MermaProduccion) -> dict:
         "observaciones": m.observaciones,
         # Uno anulado queda en cero, con lo que decía en sus observaciones.
         "anulado": not m.cantidad,
+        "se_anula": bool(m.cantidad) and _se_anula_desperdicio(operacion, m),
     }
 
 
@@ -337,7 +345,7 @@ def hoja(operacion_id: int, usuario) -> dict | None:
         "piezas": [_pieza_json(p) for p in piezas],
         "bobinas": [_bobina_json(b) for b in bobinas],
         "cortes": [_corte_json(c) for c in cortes],
-        "desperdicios": [_desperdicio_json(m) for m in _aparte(operacion).select_related("usuario").order_by("-id")],
+        "desperdicios": [_desperdicio_json(operacion, m) for m in _aparte(operacion).select_related("usuario").order_by("-id")],
         "paradas": [_parada_json(p) for p in operacion.paradas.select_related("usuario")],
     }
 
@@ -346,8 +354,8 @@ def hoja(operacion_id: int, usuario) -> dict | None:
 # Transacciones
 # ---------------------------------------------------------------------------
 
-def _bloquear_etapa(operacion_id: int) -> ProduccionOperacion:
-    """Mismo orden de bloqueo que Ejecución y WIP: primero la OT, después la etapa."""
+def _bloquear_etapa(operacion_id: int, terminada: bool = False) -> ProduccionOperacion:
+    """Mismo orden de bloqueo que Ejecución y WIP: primero la OT, después la etapa. `terminada`: también sirve si ya terminó."""
     if not ProduccionOperacion.objects.filter(id=operacion_id).exists():
         raise RegistroError("La etapa no existe.")
     wip._bloquear_orden(rutas__operaciones=operacion_id)
@@ -357,9 +365,21 @@ def _bloquear_etapa(operacion_id: int) -> ProduccionOperacion:
     )
     if _clave(operacion) not in AREAS:
         raise RegistroError("Esta etapa no usa el registro por área.")
-    if operacion.estado != ProduccionOperacion.Estado.EN_PROCESO:
+    Estado = ProduccionOperacion.Estado
+    if operacion.estado != Estado.EN_PROCESO and not (terminada and operacion.estado == Estado.COMPLETADA):
         raise RegistroError("La etapa no está en proceso.")
     return operacion
+
+
+def _exigir_no_repetido(filas, visto: int | None, que: str, **iguales) -> None:
+    """Dos personas (o dos toques) que anotan lo mismo a la vez: el segundo se entera antes de duplicarlo."""
+    if visto is None:
+        return
+    otro = filas.filter(id__gt=visto, anulada_en__isnull=True, **iguales).select_related("usuario").first()
+    if otro:
+        raise RegistroError(
+            f"{wip.nombre_usuario(otro.usuario)} acaba de anotar {que} igual. Míralo en la lista: si este es otro, guárdalo de nuevo."
+        )
 
 
 def _siguiente_numero(operacion) -> tuple[int, str]:
@@ -450,6 +470,10 @@ def registrar_pieza(operacion_id: int, usuario, datos: dict) -> RegistroPieza:
     por_unidades = _exige_unidades(clave, operacion.orden_ruta.orden_produccion.pedido_detalle)
     if por_unidades and not unidades:
         raise RegistroError("Indique las bolsas del paquete.")
+    _exigir_no_repetido(
+        operacion.piezas, datos.get("visto"), "un paquete" if clave == "confeccion" else "una bobina", peso_neto=neto, unidades=unidades,
+        **({"bobina_entrada": datos["bobina_entrada"]} if clave == "flexografia" else {}),
+    )
 
     if clave == "flexografia":
         _exigir_bobina_libre(operacion, datos["bobina_entrada"], datos["peso_entrada"])
@@ -511,6 +535,9 @@ def registrar_bobina(operacion_id: int, usuario, datos: dict) -> BobinaConfeccio
     operacion = _bloquear_etapa(operacion_id)
     if _clave(operacion) != "confeccion":
         raise RegistroError("Las bobinas confeccionadas solo se anotan en Confección.")
+    _exigir_no_repetido(
+        operacion.bobinas_confeccionadas, datos.get("visto"), "una bobina usada", bobina=datos["bobina"], peso=datos["peso"], unidades=datos["unidades"],
+    )
     _exigir_bobina_libre(operacion, datos["bobina"], datos["peso"])
     return BobinaConfeccionada.objects.create(
         **_comun(operacion, usuario, datos), bobina=datos["bobina"], peso=datos["peso"], unidades=datos["unidades"],
@@ -523,6 +550,17 @@ def guardar_insumo(operacion_id: int, usuario, datos: dict) -> InsumoFlexografia
     if _clave(operacion) != "flexografia":
         raise RegistroError("Las cámaras de impresión solo existen en Flexografía.")
     datos = dict(datos)
+    actual = operacion.insumos_flexografia.filter(camara=datos["camara"]).first()
+    for insumo in ("tinta", "solvente"):
+        clave = f"{insumo}_vista"
+        if clave not in datos:
+            continue
+        visto, ahora = datos.pop(clave), getattr(actual, f"{insumo}_inicial", None)
+        if actual and visto != ahora:
+            raise RegistroError(
+                f"El peso inicial de {insumo} de la cámara {actual.camara} cambió mientras la llenabas: ahora es "
+                f"{cantidad_texto(ahora or CERO)} kg. Revísala y guarda otra vez."
+            )
     return InsumoFlexografia.objects.update_or_create(
         produccion_operacion=operacion, camara=datos.pop("camara"), defaults={**datos, "usuario": usuario},
     )[0]
@@ -561,9 +599,12 @@ def anular_bobina(operacion_id: int, bobina_id: int, usuario, motivo: str) -> Bo
 @transaction.atomic
 def anular_desperdicio(operacion_id: int, merma_id: int, usuario, motivo: str) -> MermaProduccion:
     """Deja en cero un desperdicio anotado aparte, para que no cuente y se siga viendo qué pasó."""
-    merma = _aparte(_bloquear_etapa(operacion_id)).select_for_update(of=("self",)).filter(id=merma_id).first()
+    operacion = _bloquear_etapa(operacion_id, terminada=True)
+    merma = _aparte(operacion).select_for_update(of=("self",)).filter(id=merma_id).first()
     if merma is None:
         raise RegistroError("El desperdicio no existe en esta etapa o es de una bobina: anule la bobina.")
+    if not _se_anula_desperdicio(operacion, merma):
+        raise RegistroError("La etapa ya terminó: solo se anula lo que se anotó después de terminar.")
     if not merma.cantidad:
         raise RegistroError("El desperdicio ya está anulado.")
     unidad = "kg" if es_unidad_kg(merma.unidad_medida) else "unidades"

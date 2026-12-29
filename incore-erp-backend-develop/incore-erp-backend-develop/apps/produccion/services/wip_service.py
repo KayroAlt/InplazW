@@ -45,6 +45,10 @@ Diferencia = EntregaProduccion.Diferencia
 EstadoEtapa = ProduccionOperacion.Estado
 
 
+# Lo que puede variar una balanza respecto de otra.
+MARGEN_RECEPCION = Decimal("0.02")
+
+
 class WipError(ValueError):
     """Regla de negocio incumplida; el mensaje se muestra al usuario."""
 
@@ -557,6 +561,20 @@ def _marcar_las_que_llegaron(entrega, llegaron: set[int], kg: Decimal) -> None:
     entrega.bobinas.exclude(pieza__in=llegaron).update(llego=False)
 
 
+def _exigir_que_cuadren(entrega, llegaron: set[int], kg: Decimal) -> None:
+    """Si faltan los kg de una bobina entera y ninguna figura como faltante, alguna no llegó y seguiría contándose."""
+    filas = [b.pieza for b in entrega.bobinas.select_related("pieza") if not llegaron or b.pieza_id in llegaron]
+    if len(filas) < 2:
+        return
+    esperado = min(piezas.suma(filas), entrega.kg)
+    falta = esperado - kg
+    if falta >= min(p.peso_neto for p in filas) and falta > esperado * MARGEN_RECEPCION:
+        raise WipError(
+            f"Lo que marcas como llegado pesa {cantidad_texto(esperado)} kg y escribes {cantidad_texto(kg)}: falta lo de una pieza entera. "
+            "Quita la marca a la que no llegó o corrige los kg."
+        )
+
+
 @transaction.atomic
 def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: list[int] | None = None) -> EntregaProduccion:
     """`bobinas`: las que llegaron, si faltó alguna. Vacío: llegaron todas."""
@@ -574,6 +592,8 @@ def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: li
             entrega.diferencia_estado = Diferencia.PENDIENTE
     if bobinas:
         _marcar_las_que_llegaron(entrega, set(bobinas), kg)
+    if falta:
+        _exigir_que_cuadren(entrega, set(bobinas or ()), kg)
     return _cerrar(entrega, usuario, Estado.RECIBIDA, motivo if falta else "", kg)
 
 

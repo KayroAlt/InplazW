@@ -104,7 +104,7 @@ export function DesperdiciosAparte({ filas, onAnular }: { filas: DesperdicioApar
               <b>{d.clasificacion}</b>
               <span>{fecha(d.fecha)} {hora(d.fecha)}</span>
               {!d.anulado && <strong>{fmt(d.cantidad, 2)} {d.unidad}</strong>}
-              {onAnular && !d.anulado && <button type="button" className="reg-enlace" aria-label={`Anular ${d.clasificacion} de ${fmt(d.cantidad, 2)} ${d.unidad}`} onClick={() => onAnular(d)}>Anular</button>}
+              {onAnular && d.se_anula && <button type="button" className="reg-enlace" aria-label={`Anular ${d.clasificacion} de ${fmt(d.cantidad, 2)} ${d.unidad}`} onClick={() => onAnular(d)}>Anular</button>}
             </div>
             {d.anulado ? <p className="reg-mal">Anulado. {d.observaciones}</p> : <small>{[d.usuario, d.observaciones].filter(Boolean).join(" · ")}</small>}
           </li>

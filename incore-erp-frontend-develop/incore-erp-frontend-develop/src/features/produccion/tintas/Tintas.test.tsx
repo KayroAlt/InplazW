@@ -87,6 +87,18 @@ describe("TintasEtapa", () => {
     await waitFor(() => expect(http.post).toHaveBeenCalledWith(`${BASE}pedidos/7/recibir/`, { lineas: [{ linea: 11, cantidad: "6.5" }, { linea: 12, cantidad: "8" }], motivo: "Derrame" }));
   });
 
+  it("no suma dos veces lo que ya se escribió a mano en la cámara", async () => {
+    const p = pedido({ estado: "entregado", estado_label: "En tránsito" });
+    p.lineas = p.lineas.map(l => ({ ...l, entregada: l.pedida }));
+    const antes = pedido({ id: 6, estado: "recibido", lineas: [{ id: 9, camara: 1, articulo: alcohol, pedida: "2.00", entregada: "2.00", recibida: "2.00" }] });
+    // La tinta la escribió a mano; el solvente viene de otro pedido ya recibido.
+    const user = abrir(etapa({ pedidos: [p, antes] }), <TintasEtapa etapa={3} camaras={[{ camara: 1, tinta_inicial: "7.000", solvente_inicial: "2.000" }]} />);
+    await user.click(await screen.findByRole("button", { name: "Recibir PT-00001" }));
+    await user.click(screen.getByRole("checkbox", { name: /La cámara 1 ya tiene 7,00 kg escritos a mano/ }));
+    await user.click(screen.getByRole("button", { name: "Confirmar recepción" }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith(`${BASE}pedidos/7/recibir/`, { lineas: [{ linea: 11, cantidad: "7" }, { linea: 12, cantidad: "8" }], motivo: "", incluidas: [11] }));
+  });
+
   it("devuelve el sobrante con el peso final propuesto", async () => {
     const user = abrir(etapa({ en_area: [{ articulo: azul, recibida: "7.00", devuelta: "0.00", por_devolver: "7.00", sugerida: "4.50" }] }), <TintasEtapa etapa={3} />);
     await user.click(await screen.findByRole("button", { name: "Devolver Azul proceso" }));

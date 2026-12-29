@@ -70,6 +70,9 @@ export interface DatosInsumo {
   raclas_metros: string | null;
   obturadores: number | null;
   otros: string;
+  /** Pesos iniciales que mostraba la pantalla al abrir la cámara. */
+  tinta_vista?: string | null;
+  solvente_vista?: string | null;
 }
 
 /** `guardada` false: propuesta con los colores de la OT. */
@@ -91,6 +94,8 @@ export interface DesperdicioAparte {
   usuario: string;
   observaciones: string;
   anulado: boolean;
+  /** En una etapa terminada, solo lo que sobró y se anotó después. */
+  se_anula: boolean;
 }
 
 export interface Hoja extends Pick<IdBasico, "orden_produccion" | "pedido" | "producto" | "kg_objetivo"> {
@@ -141,6 +146,8 @@ export interface DatosRenglon {
   scrap_tipo: TipoDesperdicio;
   scrap_motivo: string;
   observaciones: string;
+  /** Último renglón que mostraba la hoja, para notar si otra persona anotó lo mismo a la vez. */
+  visto?: number;
 }
 
 export interface DatosPieza extends DatosRenglon {
