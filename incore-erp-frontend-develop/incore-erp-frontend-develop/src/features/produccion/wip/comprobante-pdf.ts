@@ -1,4 +1,4 @@
-/** Comprobante en media hoja carta, con lugar para las dos firmas. */
+/** Comprobante de un traspaso en media hoja carta, con lugar para las dos firmas. La NEPA tiene su propia hoja. */
 import { jsPDF } from "jspdf";
 
 import { latin1 } from "../programacion/programacion-pdf";
@@ -51,14 +51,11 @@ export function pdfComprobante(e: Comprobante): jsPDF {
   texto(c.destino, x + 15, 37, 18, { negrita: true, ancho: 62 });
   texto(c.sigue, M, 44, 11);
 
-  // Una NEPA lleva dos filas de tres datos; un traspaso, una de cuatro.
-  const anchos = e.es_nepa ? [44, 92, UTIL - 136] : [28, 82, 30, UTIL - 140];
+  const anchos = [28, 82, 30, UTIL - 140];
   c.datos.forEach(([nombre, valor], i) => {
-    const lugar = i % anchos.length;
-    const columna = M + anchos.slice(0, lugar).reduce((s, a) => s + a, 0);
-    const y = e.es_nepa ? 45 + Math.floor(i / anchos.length) * 12 : 53;
-    texto(nombre, columna, y, 9);
-    texto(valor, columna, y + 5.5, 12, { negrita: true, ancho: anchos[lugar] - 4, lineas: e.es_nepa ? 1 : 2 });
+    const columna = M + anchos.slice(0, i).reduce((s, a) => s + a, 0);
+    texto(nombre, columna, 53, 9);
+    texto(valor, columna, 58.5, 12, { negrita: true, ancho: anchos[i] - 4, lineas: 2 });
   });
 
   doc.setLineWidth(0.25);
@@ -69,7 +66,7 @@ export function pdfComprobante(e: Comprobante): jsPDF {
     texto(nombre, M + parte * i + 4, 73.5, 9);
     texto(valor, M + parte * i + 4, 82, 17, { negrita: true, ancho: parte - 8 });
   });
-  const notas = [c.motivo, c.aclaracion, c.observaciones && `Nota: ${c.observaciones}`].filter(Boolean).join(". ");
+  const notas = [c.motivo, c.observaciones && `Nota: ${c.observaciones}`].filter(Boolean).join(". ");
   if (c.bobinas) texto(c.bobinas, M, 92, 11, { negrita: true, lineas: 2 });
   if (notas) texto(notas, M, c.bobinas ? 102 : 93, c.bobinas ? 10 : 11, { lineas: 2 });
 
@@ -83,10 +80,13 @@ export function pdfComprobante(e: Comprobante): jsPDF {
   return doc;
 }
 
-/** Se abre en otra pestaña, desde donde se imprime o se guarda. Si el navegador no deja, se descarga. */
 export function imprimirComprobante(e: Comprobante) {
-  const doc = pdfComprobante(e);
+  abrirPdf(pdfComprobante(e), e.numero);
+}
+
+/** Se abre en otra pestaña, desde donde se imprime o se guarda. Si el navegador no deja, se descarga. */
+export function abrirPdf(doc: jsPDF, nombre: string) {
   const url = URL.createObjectURL(doc.output("blob"));
-  if (!window.open(url, "_blank")) doc.save(`${e.numero}.pdf`);
+  if (!window.open(url, "_blank")) doc.save(`${nombre}.pdf`);
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

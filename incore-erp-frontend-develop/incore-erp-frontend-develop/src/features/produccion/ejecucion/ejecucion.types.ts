@@ -61,6 +61,8 @@ export interface Operacion {
     por_entregar: string | null;
     puede_entregar: boolean;
     requiere_visto_bueno: boolean;
+    /** Terminado y sin entregar todo a Almacenes: lo anotado todavía se puede corregir. */
+    puede_corregir?: boolean;
     /** Material de la etapa que está en otra área, fuera de la ruta. */
     de_paso: Array<{ area: { id: number; nombre: string }; sin_procesar: boolean; kg: string; motivo: string }>;
   };
@@ -135,5 +137,7 @@ export interface Respuesta {
   id?: number;
   /** Traspaso creado o cerrado: con esto se abre su comprobante. */
   entrega?: number;
+  /** Nota NEPA creada o cerrada. */
+  nota?: number;
   numero?: string;
 }

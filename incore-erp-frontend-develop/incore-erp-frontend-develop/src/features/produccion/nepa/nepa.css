@@ -117,6 +117,104 @@
   margin: 0;
 }
 
+/* ------------------------------------------------------------ Los ID de una nota */
+
+.nepa-id {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--pid-border);
+  border-radius: 12px;
+}
+
+.nepa-id.sel {
+  border-color: var(--reg-sel);
+  background: var(--prg-info-bg);
+}
+
+.nepa-marcar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  cursor: pointer;
+}
+
+.nepa-marcar > input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--reg-sel);
+}
+
+.nepa-marcar > span:only-child {
+  grid-column: 1 / -1;
+}
+
+.nepa-marcar > span {
+  display: grid;
+  gap: 2px;
+}
+
+.nepa-campos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.nepa-campos .pid-input {
+  width: 100%;
+  min-height: 48px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nepa .nepa-queda {
+  font-weight: 600;
+}
+
+.nepa-corregir {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--pid-badge-pend-bg);
+  color: var(--pid-badge-pend);
+}
+
+.nepa-renglones {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.nepa-renglones :is(th, td) {
+  padding: 8px 0 8px 12px;
+  border-bottom: 1px solid var(--pid-divider);
+  text-align: left;
+  vertical-align: top;
+}
+
+.nepa-renglones :is(th, td):first-child {
+  padding-left: 0;
+  overflow-wrap: anywhere;
+}
+
+.nepa-renglones thead th {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pid-muted-2);
+}
+
+.nepa-renglones .n {
+  text-align: right;
+}
+
+.nepa-renglones tfoot :is(th, td) {
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+.wip-firmas.nepa-firmas {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
 /* --------------------------------------------------- Cuánto falta de cada pedido */
 
 .nepa-pedidos {

@@ -7,10 +7,10 @@ import { usePosicion } from "@/hooks/usePosicion";
 import { Aviso } from "./materiales/partes";
 import { Avance } from "./nepa/Avance";
 import { EntregarRecibir } from "./nepa/EntregarRecibir";
+import { HojaNota } from "./nepa/HojaNota";
 import { Notas } from "./nepa/Notas";
 import { leerVista, type Busqueda, type Vista } from "./nepa/nepa.model";
-import { Comprobante } from "./wip/Comprobante";
-import { useMovimientos, useNepa } from "./wip/wip.api";
+import { useNepa, useNotas } from "./wip/wip.api";
 import type { NepaPendientes } from "./wip/wip.types";
 import "./pedidos-ids/pedidos-ids.css";
 import "./programacion/programacion.css";
@@ -25,10 +25,10 @@ import "./nepa/nepa.css";
 const CAMPOS_BUSQUEDA = ["q", "ver", "desde", "hasta", "pagina"] as const;
 
 function Pestanas({ datos: d, vista, onElegir }: { datos?: NepaPendientes; vista: Vista; onElegir: (vista: Vista) => void }) {
-  const total = useMovimientos({ tipo: "nepa" }).data?.total;
+  const total = useNotas({}).data?.total;
   const faltan = d?.avance.filter(a => !a.completo).length;
   const pestanas: Array<{ id: Vista; label: string; detalle: string }> = [
-    { id: "entregas", label: "Entregar y recibir", detalle: d ? `${d.listos.length} por entregar, ${d.en_transito.length} por recibir, ${d.diferencias.length} por aclarar` : "…" },
+    { id: "entregas", label: "Entregar y recibir", detalle: d ? `${d.listos.length} ID por entregar, ${d.en_transito.length} ${d.en_transito.length === 1 ? "nota" : "notas"} por recibir${d.diferencias.length ? `, ${d.diferencias.length} por aclarar` : ""}` : "…" },
     { id: "avance", label: "Cuánto falta de cada pedido", detalle: d ? `${faltan} de ${d.avance.length} sin terminar` : "…" },
     { id: "notas", label: "Notas NEPA", detalle: total === undefined ? "…" : `${total} ${total === 1 ? "guardada" : "guardadas"}` },
   ];
@@ -74,7 +74,7 @@ export default function NepaPage() {
         </div>
       </header>
       {vista === "nota"
-        ? <Comprobante id={Number(params.get("nota")) || null} onVolver={volver} onVerId={id => navigate(`/produccion/wip?vista=recorrido&id=${id}`)} />
+        ? <HojaNota id={Number(params.get("nota")) || null} onVolver={volver} onVerId={id => navigate(`/produccion/wip?vista=recorrido&id=${id}`)} />
         : (
           <>
             <Pestanas datos={d} vista={vista} onElegir={ir} />

@@ -289,6 +289,12 @@ describe("EjecucionPage", () => {
     expect(screen.queryByRole("button", { name: /Confirmar recepción|Rechazar/ })).not.toBeInTheDocument();
   });
 
+  it("lo que está listo para Almacenes se entrega en NEPA, y lo anotado se puede corregir", async () => {
+    abrir(id({ paso: "entregar", operacion_actual: 1, operaciones: [operacion({ paso: null, estado: "completada", wip: { ...operacion().wip, ...enAlmacenes, en_transito: "0.00", falta_entregar: true, por_entregar: "60.00", puede_entregar: true, puede_corregir: true } })] }));
+    expect(await screen.findByRole("link", { name: "Entregar en NEPA" })).toHaveAttribute("href", "/produccion/nepa?q=OT-00005");
+    expect(screen.getByRole("button", { name: /Volver a producir/ })).toBeInTheDocument();
+  });
+
   it("mientras produce, lo que ya va a Almacenes también lleva a NEPA", async () => {
     abrir(enProceso({ registros: 1, wip: { ...operacion().wip, ...enAlmacenes } }));
     expect(await screen.findByRole("link", { name: "Ir a NEPA: 50,00 kg por recibir" })).toHaveAttribute("href", "/produccion/nepa");
