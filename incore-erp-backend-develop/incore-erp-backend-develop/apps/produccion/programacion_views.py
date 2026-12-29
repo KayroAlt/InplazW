@@ -169,7 +169,7 @@ class CronogramaViewSet(viewsets.GenericViewSet):
         try:
             plan = svc.reprogramar(
                 self.get_object(), request.user, datos["motivo"], _lineas(datos["lineas"]),
-                datos.get("observaciones"),
+                datos.get("observaciones"), version=datos.get("version"),
             )
         except svc.ProgramacionError as exc:
             return _error(exc)

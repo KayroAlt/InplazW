@@ -153,6 +153,18 @@ def _wip_json(orden, operacion, control, destino, saldo):
     }
 
 
+def _rechazo_json(orden, operacion, control, destino, saldo):
+    """Lo que Almacenes devolvió con el ID terminado; None si no hay nada por corregir."""
+    entrega = None if destino else wip.rechazo_de_almacenes(orden, operacion.entregas_emitidas.all(), control, saldo)
+    return {
+        "numero": entrega.numero,
+        "kg": prog._q(entrega.kg),
+        "motivo": entrega.motivo,
+        "usuario": _nombre(entrega.cerrada_por),
+        "fecha": entrega.cerrada_en,
+    } if entrega else None
+
+
 def _mezcla_json(operacion, flujo):
     """Mezcla del ID en Extrusión. `disponible` es None si nunca recibió: ya estaba en marcha."""
     return {
@@ -219,6 +231,7 @@ def _operacion_json(orden, operacion, lineas, es_primera, destino, ratio, flujo,
             "usuario": _nombre(control.usuario),
             "fecha": control.fecha_control,
         } if control else None,
+        "rechazo_almacenes": _rechazo_json(orden, operacion, control, destino, saldo),
         "reaperturas": [
             {
                 "id": r.id,

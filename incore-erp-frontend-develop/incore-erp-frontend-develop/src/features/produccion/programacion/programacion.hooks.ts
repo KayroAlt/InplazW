@@ -145,9 +145,10 @@ export function useAccionesProgramacion() {
       ...opciones,
     }),
     reprogramar: useMutation({
-      mutationFn: ({ id, motivo, lineas }: { id: number; motivo: string; lineas: LineaInput[] }) =>
-        programacionApi.reprogramar(id, { motivo, lineas }),
-      ...opciones,
+      mutationFn: ({ id, ...datos }: { id: number; motivo: string; version: number; lineas: LineaInput[] }) =>
+        programacionApi.reprogramar(id, datos),
+      // También al fallar: puede ser que otra persona ya haya guardado una versión nueva.
+      onSettled: refrescar,
     }),
     eliminar: useMutation({ mutationFn: (id: number) => programacionApi.eliminar(id), ...opciones }),
     siguienteCiclo: useMutation({ mutationFn: (id: number) => programacionApi.siguienteCiclo(id), ...opciones }),

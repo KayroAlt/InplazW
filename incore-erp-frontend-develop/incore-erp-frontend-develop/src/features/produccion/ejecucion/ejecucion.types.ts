@@ -66,6 +66,8 @@ export interface Operacion {
   };
   /** Última inspección vigente; null si aún no hay o si ese rechazo ya se reabrió. */
   calidad_final: { resultado: ResultadoCalidad; observaciones: string; usuario: string; fecha: string } | null;
+  /** Lo que Almacenes devolvió con el ID terminado; mientras siga ahí se puede volver a producir. */
+  rechazo_almacenes?: { numero: string; kg: string; motivo: string; usuario: string; fecha: string } | null;
   /** De la más reciente a la más antigua. */
   reaperturas: Array<{ id: number; motivo: string; rechazo: string; usuario: string; fecha: string }>;
 }

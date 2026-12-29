@@ -43,6 +43,8 @@ NO_CONFORME = MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
 MAX_CAMARAS = 6
 # El reloj de la computadora de planta puede ir algo adelantado.
 TOLERANCIA_RELOJ = timedelta(minutes=5)
+# Dos pesajes de la misma bobina no dan exactamente lo mismo.
+MARGEN_BALANZA = Decimal("0.01")
 AREAS = ("extrusion", "flexografia", "refilado", "confeccion")
 # La jornada va de 07:00 a 07:00; se parte en dos turnos de 12 horas.
 FIN_TURNO_DIURNO = time(19, 0)
@@ -380,6 +382,37 @@ def _neto(datos: dict) -> Decimal:
     return neto
 
 
+def _exigir_bobina_libre(operacion, bobina: str, peso: Decimal | None) -> None:
+    """Una bobina se trabaja por partes si hace falta, pero sus partes no pesan más que ella."""
+    def misma(otra: str) -> bool:
+        return otra.strip().lstrip("0").casefold() == bobina.strip().lstrip("0").casefold()
+
+    anotados = [
+        *operacion.piezas.filter(anulada_en__isnull=True, corte__isnull=True).values_list("bobina_entrada", "peso_entrada"),
+        *operacion.bobinas_confeccionadas.filter(anulada_en__isnull=True).values_list("bobina", "peso"),
+        *operacion.cortes.filter(anulada_en__isnull=True).values_list("bobina", "peso"),
+    ]
+    pesos = [p for b, p in anotados if misma(b)]
+    if not bobina.strip() or not pesos:
+        return
+    # En Confección los renglones sin peso son el saldo de la bobina; en las demás áreas, la bobina entera.
+    es_saldo = _clave(operacion) == "confeccion"
+    if es_saldo and peso is None:
+        return
+    total = sum((Decimal(b["peso"]) for b in _bobinas_disponibles(operacion) if misma(b["bobina"])), CERO)
+    usado = sum((p or CERO for p in pesos), CERO)
+    entera = not total or (None in pesos and not es_saldo)
+    if not entera and peso is not None and usado + peso <= total * (1 + MARGEN_BALANZA):
+        return
+    detalle = f" con {cantidad_texto(usado)} kg" if usado else ""
+    if not entera and usado < total:
+        raise RegistroError(
+            f"La bobina {bobina} ya se anotó{detalle} de los {cantidad_texto(total)} kg que pesaba: "
+            f"escriba el peso de lo que falta, hasta {cantidad_texto(total - usado)} kg."
+        )
+    raise RegistroError(f"La bobina {bobina} ya se anotó{detalle}. Elija otra o, si fue un error, anule la anterior.")
+
+
 @transaction.atomic
 def registrar_pieza(operacion_id: int, usuario, datos: dict) -> RegistroPieza:
     operacion = _bloquear_etapa(operacion_id)
@@ -392,6 +425,8 @@ def registrar_pieza(operacion_id: int, usuario, datos: dict) -> RegistroPieza:
     if por_unidades and not unidades:
         raise RegistroError("Indique las bolsas del paquete.")
 
+    if clave == "flexografia":
+        _exigir_bobina_libre(operacion, datos["bobina_entrada"], datos["peso_entrada"])
     entrada = {k: datos[k] for k in ("bobina_entrada", "peso_entrada", "metros")} if clave == "flexografia" else {}
     return _crear_pieza(
         operacion, usuario, datos, neto, {**_comun(operacion, usuario, datos), **entrada, "unidades": unidades}, por_unidades,
@@ -437,6 +472,7 @@ def registrar_corte(operacion_id: int, usuario, datos: dict) -> CorteRefilado:
     scrap = datos["peso"].quantize(CENTESIMA, ROUND_HALF_UP) - sum(netos, CERO)
     if scrap < 0:
         raise RegistroError(f"Las bobinas que salen pesan {cantidad_texto(-scrap)} kg más que la que entró: revise los pesos.")
+    _exigir_bobina_libre(operacion, datos["bobina"], datos["peso"])
     comun = _comun(operacion, usuario, {**datos, "scrap_kg": scrap})
     corte = CorteRefilado.objects.create(**comun, bobina=datos["bobina"], peso=datos["peso"])
     for salida, neto in zip(datos["salidas"], netos):
@@ -449,6 +485,7 @@ def registrar_bobina(operacion_id: int, usuario, datos: dict) -> BobinaConfeccio
     operacion = _bloquear_etapa(operacion_id)
     if _clave(operacion) != "confeccion":
         raise RegistroError("Las bobinas confeccionadas solo se anotan en Confección.")
+    _exigir_bobina_libre(operacion, datos["bobina"], datos["peso"])
     return BobinaConfeccionada.objects.create(
         **_comun(operacion, usuario, datos), bobina=datos["bobina"], peso=datos["peso"], unidades=datos["unidades"],
     )

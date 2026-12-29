@@ -15,7 +15,7 @@ import { FormCalidad, FormReabrir } from "./Formularios";
 import { RecibirEnEtapa } from "./Recibir";
 import { SelectMaquina } from "./SelectMaquina";
 
-type Panel = "finalizar" | "entregar" | "recibir" | "revisar" | "maquina";
+type Panel = "finalizar" | "entregar" | "recibir" | "revisar" | "maquina" | "reabrir";
 
 interface Props {
   id: IdEjecucionDetalle;
@@ -56,6 +56,7 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
   const enAlmacenes = o.wip.a_almacenes && num(o.wip.en_transito) > 0;
   const rechazada = o.calidad_final?.resultado === "rechazado";
   const reabierta = o.reaperturas[0];
+  const rechazo = o.rechazo_almacenes;
   const cambia = gestiona && o.alternativas.length > 1;
   // Lo único que le falta es la máquina: cambiarla pasa a ser el botón principal.
   const soloMaquina = Boolean(o.ocupada_por) && !d.bloqueo && !o.mezcla?.impide_iniciar;
@@ -92,6 +93,7 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
     entregar: { titulo: `Entregar a ${o.wip.destino}`, contenido: entregar },
     recibir: { titulo: `Recibir en ${o.etapa}`, contenido: recibir },
     revisar: { titulo: `Revisar otra vez ${o.etapa}`, contenido: revisar },
+    reabrir: { titulo: `Volver a producir ${o.etapa}`, contenido: <FormReabrir etapa={o.etapa} ocupado={ocupado} onEnviar={motivo => void enviar(() => ejecucionApi.reabrir(o.id, motivo))} /> },
     maquina: { titulo: "Usar otra máquina", contenido: <SelectMaquina operacion={o} ocupado={ocupado} onCambiar={(op, equipo) => void enviar(() => ejecucionApi.cambiarMaquina(op, equipo))} /> },
   };
   const abierto = panel && PANELES[panel];
@@ -101,6 +103,7 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
   if (ejecuta && o.wip.puede_entregar && !entrega) {
     secundarios.push(["entregar", o.wip.por_entregar === null ? `Entregar a ${o.wip.destino}` : `Entregar ${fmt(o.wip.por_entregar, 2)} kg a ${o.wip.destino}`]);
   }
+  if (gestiona && rechazo) secundarios.push(["reabrir", `Volver a producir ${o.etapa}`]);
   if (ejecuta && porRecibir && o.paso !== "recibir") secundarios.push(["recibir", `Recibir ${fmt(o.wip.por_recibir, 2)} kg`]);
   // Se hace en otra pantalla: la producción solo se anota con su bobina o paquete, y el producto terminado solo se recibe en NEPA.
   const registro = `/produccion/registro?area=${o.clave}&etapa=${o.id}`;
@@ -117,8 +120,12 @@ export function Etapa({ id: d, operacion: o, ocupado, ejecutar, onHecho }: Props
 
       {reabierta && (o.paso === "producir" || o.paso === "calidad") && (
         <p className="eje-atencion">
-          Reabierta por {reabierta.usuario} el {fechaHora(reabierta.fecha)}: {reabierta.motivo}. Rechazo de Calidad: {reabierta.rechazo || "sin detalle"}
+          Reabierta por {reabierta.usuario} el {fechaHora(reabierta.fecha)}: {reabierta.motivo}. Motivo del rechazo: {reabierta.rechazo || "sin detalle"}
         </p>
+      )}
+
+      {rechazo && (
+        <div className="pid-banner error eje-motivo"><b>Almacenes rechazó {rechazo.numero}, {fmt(rechazo.kg, 2)} kg:</b> {rechazo.motivo}. Entrégalos otra vez si ya están bien; si hay que corregirlos, el Jefe de Producción puede volver a producir {o.etapa}.</div>
       )}
 
       {abierto && (

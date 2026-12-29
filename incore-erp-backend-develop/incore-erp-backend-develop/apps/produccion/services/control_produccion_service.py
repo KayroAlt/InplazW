@@ -124,6 +124,7 @@ def registrar_calidad_final(produccion_operacion_id, usuario, resultado, observa
 
     Aprobado habilita la etapa siguiente; si era la última, completa la orden.
     """
+    from apps.produccion.services import wip_service as wip
     from apps.produccion.services.orden_produccion_service import completar_orden_produccion
 
     operacion = ProduccionOperacion.objects.select_for_update().get(id=produccion_operacion_id)
@@ -133,10 +134,7 @@ def registrar_calidad_final(produccion_operacion_id, usuario, resultado, observa
             "mensaje": "Finalice la etapa antes de registrar la calidad final.",
             "operacion": operacion.id,
         }
-    if operacion.controles_calidad.filter(
-        momento_control=ControlCalidad.MomentoControl.FINAL,
-        resultado=ControlCalidad.Resultado.APROBADO,
-    ).exists():
+    if wip.calidad_aprobada(operacion):
         return {
             "exito": False,
             "mensaje": "La etapa ya tiene la calidad final aprobada.",

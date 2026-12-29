@@ -175,6 +175,33 @@ class ConfeccionTests(RegistroBase):
         self.assertEqual(self.hoja(self.confeccion)["totales"]["unidades"], 1000)
 
 
+class BobinaRepetidaTests(RegistroBase):
+    """Una bobina se puede usar por partes, pero no más de lo que pesa."""
+
+    def usar(self, peso, codigo, bobina="1"):
+        r = self.enviar(self.confeccion, "bobinas", {"bobina": bobina, "peso": peso, "unidades": 100, "operadores": "Ana"})
+        self.assertEqual(r.status_code, codigo, r.data)
+        return r.data
+
+    def test_por_partes_hasta_su_peso_y_libre_al_anular(self):
+        self.pieza(self.extrusion, 60)
+        self.abrir_confeccion(60)
+        primera = self.usar("40", 201)["id"]
+        self.assertIn("hasta 20,00 kg", self.usar("40", 400)["mensaje"])
+        self.usar("20", 201)
+        self.assertIn("ya se anotó con 60,00 kg", self.usar("20", 400)["mensaje"])
+        self.usar(None, 201)  # Saldo sin peso: no suma kg.
+        r = self.enviar(self.confeccion, f"bobinas/{primera}/anular", {"motivo": "Error"})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.usar("40", 201)
+
+    def test_una_bobina_que_no_vino_de_otra_area_se_anota_una_vez(self):
+        self.pieza(self.extrusion, 60)
+        self.abrir_confeccion(60)
+        self.usar("30", 201, "X9")
+        self.assertIn("ya se anotó", self.usar("30", 400, "x9")["mensaje"])
+
+
 class FlexografiaTests(RegistroBase):
     def setUp(self):
         super().setUp()
@@ -204,4 +231,9 @@ class FlexografiaTests(RegistroBase):
         t = hoja["totales"]
         self.assertEqual((t["kg_entrada"], t["kg_neto"], t["kg_diferencia"], t["metros"]), ("40.00", "37.50", "1.50", "1650.00"))
         self.assertTrue(hoja["bobinas_disponibles"][0]["usada"])
+        # Repetirla duplicaría los kg: ni con su número, ni sin peso, ni con ceros delante.
+        for datos in ({"peso_entrada": "40"}, {}, {"bobina_entrada": "01", "peso_entrada": "40"}):
+            r = self.pieza(self.flexo, "39.2", 400, **{"bobina_entrada": "1", **datos})
+            self.assertIn("ya se anotó con 40,00 kg", r["mensaje"])
+        self.assertEqual(self.hoja(self.flexo)["totales"]["kg_neto"], "37.50")
         self.assertEqual(self.enviar(self.flexo, "bobinas", {"bobina": "1", "unidades": 5, "operadores": "A"}).status_code, 400)

@@ -290,6 +290,24 @@ class CicloDeVidaTests(ProgramacionBase):
             self.assertEqual(otra_vez.status_code, 400)
         self.assertEqual(PlanVersion.objects.count(), 1)
 
+    def test_reprogramar_no_borra_el_cambio_de_otra_persona(self):
+        plan_id = self.crear([self.linea(self.o1, kg="150")]).data["cronograma"]["id"]
+
+        def reprogramar(version, *lineas):
+            datos = {"motivo": "Cambio", "version": version, "lineas": lineas}
+            return self.api.post(f"{URL}{plan_id}/reprogramar/", datos, format="json")
+
+        with reloj(momento(LUNES + timedelta(days=1))):
+            self.assertEqual(self.api.post(f"{URL}{plan_id}/publicar/").status_code, 200)
+            # Dos personas abren la V0; la segunda guarda después que la primera.
+            self.assertEqual(reprogramar(0, self.linea(self.o1, kg="150"), self.linea(self.o2, kg="100")).status_code, 200)
+            r = reprogramar(0, self.linea(self.o1, kg="90"))
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("guardó la V1 mientras cambiabas la V0", r.data["detail"])
+            detalles = PlanProduccion.objects.get(pk=plan_id).detalles
+            self.assertEqual(detalles.count(), 2)
+            self.assertEqual(reprogramar(1, self.linea(self.o1, kg="90"), self.linea(self.o2, kg="100")).status_code, 200)
+
     def test_reprogramar_conserva_los_id_terminados(self):
         plan_id = self.crear([self.linea(self.o1, kg="150"), self.linea(self.o2, self.ext2, kg="100")]).data["cronograma"]["id"]
         self.api.post(f"{URL}{plan_id}/publicar/")

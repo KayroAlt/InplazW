@@ -1101,10 +1101,20 @@ def publicar(plan: PlanProduccion, usuario, ahora: datetime | None = None) -> Pl
 
 @transaction.atomic
 def reprogramar(plan: PlanProduccion, usuario, motivo: str, lineas: list[dict],
-                observaciones: str | None = None, ahora: datetime | None = None) -> PlanProduccion:
+                observaciones: str | None = None, ahora: datetime | None = None,
+                version: int | None = None) -> PlanProduccion:
+    """`version`: la que se estaba cambiando. Las líneas reemplazan a todas, así que debe ser la vigente."""
     plan = PlanProduccion.objects.select_for_update().get(pk=plan.pk)
     if plan.estado != PlanProduccion.Estado.PUBLICADO:
         raise ProgramacionError("Solo se reprograma un cronograma publicado y abierto.")
+    if version is not None and version != plan.version:
+        ultima = plan.versiones.order_by("-version").first()
+        autor = (ultima.usuario.get_full_name() or ultima.usuario.username) if ultima and ultima.usuario else "Otra persona"
+        raise ProgramacionError(
+            f"{autor} guardó la V{plan.version} mientras cambiabas la V{version}. Tu cambio no se guardó, para no "
+            "borrar el suyo: cancela, pulsa Reprogramar y vuelve a hacerlo sobre la versión nueva.",
+            "version",
+        )
     if jornada_operativa(ahora) > plan.fecha_fin:
         raise ProgramacionError("La semana ya terminó. Programa sus saldos en la semana siguiente.")
     motivo = (motivo or "").strip()
