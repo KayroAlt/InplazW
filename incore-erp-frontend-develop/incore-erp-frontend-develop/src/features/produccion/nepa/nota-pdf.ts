@@ -12,7 +12,7 @@ const ALTO = 216;
 const M = 10;
 const DER = ANCHO - M;
 const UTIL = DER - M;
-const COLUMNAS: Array<[titulo: string, ancho: number]> = [["N°", 7], ["ID", 20], ["Detalle Material", 46], ["Unid.", 15], ["Kilos", 16], ["UFE", 11], ["Costo Unitario", 14], ["Costo Total", 16]];
+const COLUMNAS: Array<[titulo: string, ancho: number]> = [["N°", 7], ["ID", 17], ["Detalle Material", 50], ["Unid.", 14], ["Kilos", 16], ["UFE", 11], ["Costo Unitario", 14], ["Costo Total", 16]];
 const TABLA = 48;
 const CABEZA = 9;
 const FILA = 7.2;
@@ -23,8 +23,8 @@ export function pdfNota(n: NotaNepa): jsPDF {
   doc.setTextColor(17, 24, 39);
   doc.setDrawColor(17, 24, 39);
   doc.setLineWidth(0.25);
-  /** Escribe en un ancho; si no cabe, baja la letra y al final corta. */
-  const texto = (valor: string, x: number, y: number, size: number, o: { negrita?: boolean; ancho?: number; align?: "left" | "center" | "right"; lineas?: number } = {}) => {
+  /** Escribe en un ancho; si no cabe, baja la letra y al final corta. Con `centro`, `y` es la mitad de la altura. */
+  const texto = (valor: string, x: number, y: number, size: number, o: { negrita?: boolean; ancho?: number; align?: "left" | "center" | "right"; lineas?: number; centro?: boolean } = {}) => {
     const limpio = latin1(valor);
     const maximo = o.lineas ?? 1;
     let medida = size;
@@ -34,8 +34,11 @@ export function pdfNota(n: NotaNepa): jsPDF {
       doc.setFontSize(medida);
       lineas = doc.splitTextToSize(limpio, o.ancho ?? UTIL) as string[];
       medida -= 0.5;
-    } while (lineas.length > maximo && medida >= 6.5);
-    doc.text(lineas.slice(0, maximo), x, y, { align: o.align ?? "left" });
+    } while (lineas.length > maximo && medida >= (o.centro ? 5.5 : 6.5));
+    lineas = lineas.slice(0, maximo);
+    const alto = doc.getFontSize() / doc.internal.scaleFactor;
+    const arriba = o.centro ? alto * (0.35 - ((lineas.length - 1) * doc.getLineHeightFactor()) / 2) : 0;
+    doc.text(lineas, x, y + arriba, { align: o.align ?? "left" });
   };
   const punteada = (x1: number, x2: number, y: number) => {
     doc.setLineDashPattern([0.6, 0.8], 0);
@@ -97,7 +100,7 @@ export function pdfNota(n: NotaNepa): jsPDF {
     const l = n.lineas[i];
     if (!l) continue;
     texto(l.orden_produccion.numero, inicio(1) + 1.2, y, 9, { ancho: COLUMNAS[1][1] - 2 });
-    texto(l.producto || "Producto", inicio(2) + 1.2, y, 9, { ancho: COLUMNAS[2][1] - 2 });
+    texto(l.producto || "Producto", inicio(2) + 1.2, arriba + FILA / 2, 7.5, { ancho: COLUMNAS[2][1] - 2, lineas: 2, centro: true });
     numero(l.unidades, 3, y);
     numero(l.kg, 4, y);
     numero(l.bultos, 5, y);
