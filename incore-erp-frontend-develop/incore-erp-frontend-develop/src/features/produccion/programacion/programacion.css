@@ -195,6 +195,13 @@
   color: var(--pid-red);
 }
 
+/* El botón que confirma un rechazo, una devolución o una anulación. */
+.pid-btn.danger[type="submit"] {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #fff;
+}
+
 /* ------------------------------------------------------------ KPIs */
 
 .prg-kpis {

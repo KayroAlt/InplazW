@@ -106,6 +106,9 @@ export function fechaCorta(iso: string) {
   return `${DIAS_CORTOS[(d.getDay() + 6) % 7].toLowerCase()} ${d.getDate()} ${MESES_CORTOS[d.getMonth()]}`;
 }
 
+/** «2026-12-28» → «28/12/2026». */
+export const fechaDoc = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+
 export function tituloMes(anio: number, mes: number) {
   const nombre = MESES[mes];
   return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} de ${anio}`;

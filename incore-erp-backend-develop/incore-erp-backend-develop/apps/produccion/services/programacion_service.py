@@ -320,7 +320,8 @@ class ContextoId:
         ancho = s.get("ancho_desdoblado") or s.get("ancho") or s.get("ancho_doblado")
         largo = s.get("largo_desdoblado") or s.get("largo") or s.get("largo_doblado")
         partes = [p for p in (ancho, largo, s.get("micraje")) if p]
-        return "×".join(str(p) for p in partes)
+        # «25.00» → «25» y «35.50» → «35,5», como en la Pantalla de planta.
+        return "×".join(str(p) if _dec(p) is None else f"{_dec(p).normalize():f}".replace(".", ",") for p in partes)
 
     def fases_kg(self) -> list[dict]:
         """Avance por etapa de la ruta, en kg (para el reporte «Avance productivo»).

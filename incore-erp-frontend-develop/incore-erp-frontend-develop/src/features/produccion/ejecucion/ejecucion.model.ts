@@ -101,7 +101,7 @@ export function leerCantidad(texto: string): number | null {
 export function nombreProducto(producto: IdEjecucion["producto"]) {
   if (!producto?.nombre) return producto?.medida ?? "Producto";
   const medida = producto.medida?.replace(/\.0+(?=\D|$)/g, "") ?? "";
-  const comparable = (texto: string) => texto.toLowerCase().replace(/×/g, "x");
+  const comparable = (texto: string) => texto.toLowerCase().replace(/×/g, "x").replace(/,/g, ".");
   return comparable(producto.nombre).includes(comparable(medida)) ? producto.nombre : `${producto.nombre} · ${medida}`;
 }
 
