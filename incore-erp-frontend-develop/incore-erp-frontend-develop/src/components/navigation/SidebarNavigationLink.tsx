@@ -1,4 +1,5 @@
-import { NavLink } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 
 import type { SidebarItemRenderContext } from "./Sidebar";
 
@@ -15,8 +16,17 @@ export function SidebarNavigationLink({
   item,
   context,
 }: SidebarNavigationLinkProps) {
+  const enlace = useRef<HTMLAnchorElement>(null);
+  const { pathname } = useLocation();
+
+  // En pantallas bajas el menú se desplaza: la opción abierta tiene que quedar a la vista.
+  useEffect(() => {
+    if (enlace.current?.getAttribute("aria-current")) enlace.current.scrollIntoView?.({ block: "nearest" });
+  }, [pathname]);
+
   return (
     <NavLink
+      ref={enlace}
       to={item.href}
       title={context.collapsed ? item.tooltip : undefined}
       aria-disabled={item.disabled}
@@ -31,7 +41,7 @@ export function SidebarNavigationLink({
       className={({ isActive }) =>
         [
           "flex items-center gap-3",
-          "rounded-md px-3 py-2.5",
+          "rounded-md px-3 py-2.5 [@media(max-height:860px)]:py-1.5",
           "text-sm font-medium",
           "transition-colors",
 

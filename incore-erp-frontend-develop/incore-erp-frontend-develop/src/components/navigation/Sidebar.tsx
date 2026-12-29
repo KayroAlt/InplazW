@@ -464,7 +464,7 @@ export function Sidebar<TItem extends SidebarItem = SidebarItem>({
         ) : null}
 
         {/* Navegación */}
-        <nav aria-label={ariaLabel} className="flex-1 overflow-y-auto p-3">
+        <nav aria-label={ariaLabel} className="min-h-0 flex-1 overflow-y-auto p-3 [scrollbar-color:#ffffff66_transparent] [scrollbar-width:thin]">
           <div className="flex flex-col gap-1">
             {items.map((item) => {
               if (renderItem) {
@@ -501,11 +501,10 @@ export function Sidebar<TItem extends SidebarItem = SidebarItem>({
                 "flex w-full items-center gap-3",
                 "rounded-md px-3 py-2.5",
                 "text-sm font-medium",
-                "text-muted-foreground",
+                "text-sidebar-foreground",
                 "transition-colors",
 
-                "hover:bg-secondary",
-                "hover:text-foreground",
+                "hover:bg-sidebar-hover",
 
                 "focus-visible:outline-none",
                 "focus-visible:ring-2",
