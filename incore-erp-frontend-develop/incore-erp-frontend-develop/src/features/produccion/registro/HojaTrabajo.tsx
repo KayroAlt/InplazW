@@ -10,6 +10,7 @@ import { Ventana } from "../programacion/components/Reportes";
 import { fmt, mensajeError, num } from "../programacion/programacion.model";
 import { BobinasUsadas, CortesAnotados, DesperdiciosAparte, PiezasAnotadas, Totales } from "./Anotado";
 import { Barra } from "./Barra";
+import { borrarBorrador, useBorrador } from "./borrador";
 import { FormBobina, FormCorte, FormPieza } from "./Formularios";
 import { KilosDeMas } from "./KilosDeMas";
 import { Motivos } from "./Motivos";
@@ -89,7 +90,7 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
   const [panel, setPanel] = useState<Panel | null>(null);
   const [anular, setAnular] = useState<{ tipo: TipoRenglon; id: number; nombre: string } | null>(null);
   /** Confección: se anota un paquete listo o una bobina usada, nunca los dos a la vez. */
-  const [usada, setUsada] = useState(false);
+  const [usada, setUsada] = useBorrador(`${etapa}/usada`, false);
   // Cambia al guardar para dejar el formulario limpio con las sugerencias nuevas.
   const [version, setVersion] = useState(0);
   const aviso = useRef<HTMLDivElement>(null);
@@ -110,7 +111,11 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
     }
   };
   const enPanel = async (fn: () => Promise<Respuesta>) => { if (await ejecutar(fn)) setPanel(null); };
-  const guardar = async (tipo: TipoRenglon, fn: () => Promise<Respuesta>) => { if (await ejecutar(fn, tipo)) setVersion(v => v + 1); };
+  const guardar = async (tipo: TipoRenglon, fn: () => Promise<Respuesta>) => { 
+    if (!await ejecutar(fn, tipo)) return;
+    borrarBorrador(`${etapa}/${tipo}`);
+    setVersion(v => v + 1);
+  };
 
   if (!h) {
     return q.error

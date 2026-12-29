@@ -114,6 +114,7 @@ describe("bolsasEsperadas", () => {
 
 describe("RegistroPage", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     [...Object.values(eje), ...Object.values(reg)].forEach(fn => fn.mockReset().mockResolvedValue({ exito: true, mensaje: "Hecho." }));
   });
 
@@ -141,6 +142,24 @@ describe("RegistroPage", () => {
     }));
     await waitFor(() => expect(screen.getByLabelText("Peso que marca la balanza")).toHaveValue(""));
     expect(screen.getByText("Bobina 1: 50,00 kg guardados.")).toBeInTheDocument();
+  });
+
+  it("conserva lo escrito al pasar a otro formulario o salir de la hoja, y lo borra al guardar", async () => {
+    const user = userEvent.setup();
+    const h = hoja(conMaterial("confeccion", "Confección", "100.00"), { exige_unidades: false });
+    abrir(h);
+    await user.type(await screen.findByLabelText("Peso del paquete"), "12,5");
+    await user.click(screen.getByRole("button", { name: "Una bobina usada" }));
+    await user.click(screen.getByRole("button", { name: "Un paquete listo" }));
+    expect(screen.getByLabelText("Peso del paquete")).toHaveValue("12,5");
+    cleanup();
+    abrir(h);
+    expect(await screen.findByLabelText("Peso del paquete")).toHaveValue("12,5");
+    await user.click(screen.getByRole("button", { name: /^Guardar paquete/ }));
+    await waitFor(() => expect(screen.getByLabelText("Peso del paquete")).toHaveValue(""));
+    cleanup();
+    abrir(h);
+    expect(await screen.findByLabelText("Peso del paquete")).toHaveValue("");
   });
 
   it("avisa antes de guardar si se pasa de lo recibido, contando el desperdicio, y deja guardar", async () => {
@@ -460,6 +479,7 @@ describe("lista de máquinas", () => {
 
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     [...Object.values(eje), ...Object.values(reg)].forEach(fn => fn.mockReset());
   });
 

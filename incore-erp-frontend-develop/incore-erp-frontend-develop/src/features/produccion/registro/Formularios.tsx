@@ -6,7 +6,9 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { leerCantidad } from "../ejecucion/ejecucion.model";
 import { fmt } from "../programacion/programacion.model";
+import { useBorrador } from "./borrador";
 import { BolsasRaras, SePasaria } from "./KilosDeMas";
+import type { TipoRenglon } from "./registro.api";
 import { DESPERDICIO, editable, hora, leerPeso, mayuscula, siguienteNumero, TIPO_DE_AREA, TIPOS_DESPERDICIO } from "./registro.model";
 import type { AreaRegistro, BobinaDisponible, DatosBobina, DatosCorte, DatosPieza, DatosRenglon, Hoja, TipoDesperdicio } from "./registro.types";
 
@@ -45,6 +47,9 @@ function Grande({ label, valor, onChange, foco, unidad = "kg" }: { label: string
   );
 }
 
+/** Dónde queda lo escrito y sin guardar de cada formulario. */
+const formulario = (hoja: Hoja, tipo: TipoRenglon) => `${hoja.operacion.id}/${tipo}`;
+
 const enteros = (texto: string) => {
   const n = leerCantidad(texto);
   return n !== null && Number.isInteger(n) ? n : null;
@@ -56,9 +61,9 @@ const netoDe = (bruto: string, cono: string, forro: string) => {
 };
 
 /** Cono y forro ya vienen de la bobina anterior; en la primera hay que escribirlos, así que empiezan a la vista. */
-function useTara(hoja: Hoja) {
+function useTara(hoja: Hoja, clave: string) {
   const s = hoja.sugerido;
-  return useState({ cono: editable(s.peso_cono), forro: editable(s.peso_forro), abierta: s.peso_cono === "" });
+  return useBorrador(`${clave}/tara`, { cono: editable(s.peso_cono), forro: editable(s.peso_forro), abierta: s.peso_cono === "" });
 }
 
 function Neto({ bruto, tara, onTara }: {
@@ -130,11 +135,11 @@ function ElegirTipo({ tipo, onElegir }: { tipo: TipoDesperdicio; onElegir: (tipo
 }
 
 /** Operador, horas, desperdicio y nota: iguales en todas las áreas. Con `calculado`, el desperdicio se muestra y no se escribe. */
-function useRenglon(area: AreaRegistro, operadores: string, inicio: string | null, calculado?: number | null) {
-  const [r, setR] = useState({ operadores, inicio: hora(inicio), fin: "", scrap: "", motivo: "", observaciones: "" });
+function useRenglon(clave: string, area: AreaRegistro, operadores: string, inicio: string | null, calculado?: number | null) {
+  const [r, setR] = useBorrador(`${clave}/renglon`, { operadores, inicio: hora(inicio), fin: "", scrap: "", motivo: "", observaciones: "" });
   const [abierto, setAbierto] = useState(!operadores);
-  const [hubo, setHubo] = useState(false);
-  const [tipo, setTipo] = useState(TIPO_DE_AREA[area]);
+  const [hubo, setHubo] = useBorrador(`${clave}/hubo`, false);
+  const [tipo, setTipo] = useBorrador(`${clave}/tipo`, TIPO_DE_AREA[area]);
   const poner = (campo: keyof typeof r) => (valor: string) => setR(x => ({ ...x, [campo]: valor }));
   const leer = (): DatosRenglon | string => {
     const scrap = leerPeso(r.scrap);
@@ -197,7 +202,7 @@ function BobinaEntrada({ pregunta, disponibles, bobina, peso, nota, onCambio }: 
   onCambio: (bobina: string, peso: string) => void;
 }) {
   const libres = disponibles.filter(b => !b.usada);
-  const [escribe, setEscribe] = useState(false);
+  const [escribe, setEscribe] = useState(() => bobina.trim() !== "" && !libres.some(b => b.bobina === bobina.trim()));
   const [todas, setTodas] = useState(false);
   const [cambiaPeso, setCambiaPeso] = useState(false);
   const otra = escribe || !libres.length;
@@ -243,14 +248,15 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
 }) {
   const s = hoja.sugerido;
   const paquete = area === "confeccion";
-  const { leer, desperdicio, datos, scrap } = useRenglon(area, s.operadores, s.hora_inicio);
-  const [entrada, setEntrada] = useState({ bobina: "", peso: "" });
-  const [metros, setMetros] = useState("");
-  const [bruto, setBruto] = useState("");
-  const [tara, setTara] = useTara(hoja);
-  const [unidades, setUnidades] = useState(s.unidades ? String(s.unidades) : "");
-  const [etiquetado, setEtiquetado] = useState(false);
-  const [calidad, setCalidad] = useState({ mal: false, defecto: "" });
+  const clave = formulario(hoja, "piezas");
+  const { leer, desperdicio, datos, scrap } = useRenglon(clave, area, s.operadores, s.hora_inicio);
+  const [entrada, setEntrada] = useBorrador(`${clave}/entrada`, { bobina: "", peso: "" });
+  const [metros, setMetros] = useBorrador(`${clave}/metros`, "");
+  const [bruto, setBruto] = useBorrador(`${clave}/bruto`, "");
+  const [tara, setTara] = useTara(hoja, clave);
+  const [unidades, setUnidades] = useBorrador(`${clave}/unidades`, s.unidades ? String(s.unidades) : "");
+  const [etiquetado, setEtiquetado] = useBorrador(`${clave}/etiquetado`, false);
+  const [calidad, setCalidad] = useBorrador(`${clave}/calidad`, { mal: false, defecto: "" });
   const [error, setError] = useState("");
 
   const cono = paquete ? "" : tara.cono;
@@ -307,9 +313,10 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
 }
 
 export function FormBobina({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: boolean; onEnviar: (datos: DatosBobina) => void }) {
-  const { leer, desperdicio, datos, scrap } = useRenglon("confeccion", hoja.sugerido.operadores, hoja.sugerido.hora_inicio_bobina);
-  const [entrada, setEntrada] = useState({ bobina: "", peso: "" });
-  const [unidades, setUnidades] = useState("");
+  const clave = formulario(hoja, "bobinas");
+  const { leer, desperdicio, datos, scrap } = useRenglon(clave, "confeccion", hoja.sugerido.operadores, hoja.sugerido.hora_inicio_bobina);
+  const [entrada, setEntrada] = useBorrador(`${clave}/entrada`, { bobina: "", peso: "" });
+  const [unidades, setUnidades] = useBorrador(`${clave}/unidades`, "");
   const [error, setError] = useState("");
 
   const enviar = (e: FormEvent) => {
@@ -352,16 +359,17 @@ interface Salida {
 /** Refilado: una bobina entra y salen una o varias. Lo que falta para el peso de entrada es desperdicio. */
 export function FormCorte({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: boolean; onEnviar: (datos: DatosCorte) => void }) {
   const s = hoja.sugerido;
-  const [tara] = useTara(hoja);
-  const [entrada, setEntrada] = useState({ bobina: "", peso: "" });
-  const [salidas, setSalidas] = useState<Salida[]>([{ clave: 1, bruto: "", ...tara, etiquetado: false, mal: false, defecto: "" }]);
+  const clave = formulario(hoja, "cortes");
+  const [tara] = useTara(hoja, clave);
+  const [entrada, setEntrada] = useBorrador(`${clave}/entrada`, { bobina: "", peso: "" });
+  const [salidas, setSalidas] = useBorrador<Salida[]>(`${clave}/salidas`, [{ clave: 1, bruto: "", ...tara, etiquetado: false, mal: false, defecto: "" }]);
   const [error, setError] = useState("");
 
   const peso = leerPeso(entrada.peso);
   const netos = salidas.map(x => (x.bruto.trim() ? netoDe(x.bruto, x.cono, x.forro) : null));
   const completo = Boolean(peso) && netos.every(n => n !== null && n > 0);
   const scrap = completo ? Math.round((Math.round(peso! * 100) / 100 - netos.reduce<number>((t, n) => t + n!, 0)) * 100) / 100 : null;
-  const { leer, desperdicio, datos } = useRenglon("refilado", s.operadores, s.hora_inicio, scrap !== null && scrap >= 0 ? scrap : null);
+  const { leer, desperdicio, datos } = useRenglon(clave, "refilado", s.operadores, s.hora_inicio, scrap !== null && scrap >= 0 ? scrap : null);
 
   const cambiar = (clave: number, cambio: Partial<Salida>) => setSalidas(xs => xs.map(x => (x.clave === clave ? { ...x, ...cambio } : x)));
   const agregar = () => setSalidas(xs => {
