@@ -175,6 +175,68 @@ class ConfeccionTests(RegistroBase):
         self.assertEqual(self.hoja(self.confeccion)["totales"]["unidades"], 1000)
 
 
+class DesperdicioAparteTests(RegistroBase):
+    def anotar(self, operacion, cantidad, codigo=200, clasificacion="merma_normal", **datos):
+        r = self.accion(operacion, "registrar-merma", {"cantidad": str(cantidad), "clasificacion": clasificacion, **datos})
+        self.assertEqual(r.status_code, codigo, r.data)
+        return r.data
+
+    def anular(self, operacion, merma, codigo=200, cliente=None):
+        r = self.enviar(operacion, f"desperdicios/{merma}/anular", {"motivo": "Peso mal anotado"}, cliente)
+        self.assertEqual(r.status_code, codigo, r.data)
+        return r.data
+
+    def test_se_lista_y_al_anular_devuelve_la_mezcla(self):
+        RecepcionMezcla.objects.update(kg_recibidos=200)
+        self.pieza(self.extrusion, 50, scrap_kg="2")
+        merma = self.anotar(self.extrusion, 140, observaciones="Arranque")["merma"]
+        self.pieza(self.extrusion, 30, 400)
+        hoja = self.hoja(self.extrusion)
+        # El desperdicio de la bobina no se lista aparte: se anula con ella.
+        self.assertEqual([(d["id"], d["cantidad"], d["anulado"]) for d in hoja["desperdicios"]], [(merma, "140.00", False)])
+        self.anular(self.extrusion, merma)
+        self.anular(self.extrusion, merma, 400)
+        self.pieza(self.extrusion, 30)
+        hoja = self.hoja(self.extrusion)
+        self.assertEqual(hoja["totales"]["kg_scrap"], "2.00")
+        fila = hoja["desperdicios"][0]
+        self.assertTrue(fila["anulado"])
+        self.assertRegex(fila["observaciones"], r"^Eran 140,00 kg\. Lo anuló .+: Peso mal anotado · Arranque$")
+
+    def test_no_anula_lo_de_una_bobina_ni_sin_permiso(self):
+        self.pieza(self.extrusion, 50, scrap_kg="2")
+        self.pieza(self.extrusion, 20, conforme=False, defecto="Líneas")
+        for merma in MermaProduccion.objects.all():
+            self.anular(self.extrusion, merma.id, 400)
+        merma = self.anotar(self.extrusion, 3)["merma"]
+        self.anular(self.extrusion, merma, 403, self.cliente(self.otro))
+        self.anular(self.confeccion, merma, 400)
+        self.finalizar(self.extrusion)
+        self.anular(self.extrusion, merma, 400)
+
+    def test_lo_no_conforme_no_pasa_de_lo_que_hay_bueno(self):
+        self.pieza(self.extrusion, 50)
+        self.pieza(self.extrusion, 50, conforme=False, defecto="Líneas")
+        r = self.anotar(self.extrusion, "50.01", 400, "producto_no_conforme")
+        self.assertIn("Solo hay 50,00 kg producidos y sin defecto", r["mensaje"])
+        self.anotar(self.extrusion, 10, clasificacion="producto_no_conforme")
+        self.assertEqual(self.hoja(self.extrusion)["operacion"]["wip"]["por_entregar"], "40.00")
+        self.anular(self.extrusion, self.hoja(self.extrusion)["desperdicios"][0]["id"])
+        self.assertEqual(self.hoja(self.extrusion)["operacion"]["wip"]["por_entregar"], "50.00")
+
+    def test_el_desperdicio_no_pasa_de_lo_recibido(self):
+        self.pieza(self.extrusion, 50)
+        self.abrir_confeccion(50)
+        r = self.anotar(self.confeccion, 500, 400)
+        self.assertIn("Confección recibió 50,00 kg: no puede haber 500,00 kg más", r["mensaje"])
+        self.pieza(self.confeccion, 48, unidades=2400)
+        # Pasarse un poco solo avisa: la regla sigue siendo avisar.
+        self.anotar(self.confeccion, 5)
+        self.assertIn("ya hay 5,00 kg de desperdicio", self.anotar(self.confeccion, 46, 400)["mensaje"])
+        # 2.500 bolsas de 20 g son 50 kg.
+        self.anotar(self.confeccion, 2500, 400, unidad_medida="unidad")
+
+
 class BobinaRepetidaTests(RegistroBase):
     """Una bobina se puede usar por partes, pero no más de lo que pesa."""
 

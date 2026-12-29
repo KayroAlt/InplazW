@@ -6,7 +6,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { leerCantidad } from "../ejecucion/ejecucion.model";
 import { fmt } from "../programacion/programacion.model";
-import { SePasaria } from "./KilosDeMas";
+import { BolsasRaras, SePasaria } from "./KilosDeMas";
 import { DESPERDICIO, editable, hora, leerPeso, mayuscula, siguienteNumero, TIPO_DE_AREA, TIPOS_DESPERDICIO } from "./registro.model";
 import type { AreaRegistro, BobinaDisponible, DatosBobina, DatosCorte, DatosPieza, DatosRenglon, Hoja, TipoDesperdicio } from "./registro.types";
 
@@ -298,6 +298,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
       <Calidad {...calidad} onCambio={(mal, defecto) => setCalidad({ mal, defecto })} />
       {!paquete && <Marca label="Ya tiene su etiqueta" valor={etiquetado} onChange={setEtiquetado} />}
       {!paquete && desperdicio}
+      {paquete && <BolsasRaras hoja={hoja} neto={neto} bolsas={enteros(unidades) ?? 0} />}
       <SePasaria hoja={hoja} sumar={neto > 0 ? neto + scrap : 0} />
       <Guardar texto={`Guardar ${nombre}`} ocupado={ocupado} error={error} />
       {datos}

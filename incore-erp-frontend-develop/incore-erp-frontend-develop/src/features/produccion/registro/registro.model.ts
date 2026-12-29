@@ -104,6 +104,21 @@ export function kilosDeMas({ operacion: { wip } }: Pick<Hoja, "operacion">, suma
   return demas > 0 ? { material, anotado: centesimas(material + demas), demas } : null;
 }
 
+/** Cuánto puede variar el peso de las bolsas antes de avisar (sin confirmar en planta). */
+const MARGEN_BOLSAS = 0.2;
+
+/**
+ * Bolsas que corresponden a ese peso, según los kg y las bolsas del ID. null si lo escrito se le parece,
+ * o si no se puede saber: el ID se vende por kilo o no tiene peso.
+ */
+export function bolsasEsperadas(hoja: Pick<Hoja, "exige_unidades" | "kg_objetivo" | "objetivo">, neto: number, bolsas: number): number | null {
+  const kgPorBolsa = num(hoja.kg_objetivo) / num(hoja.objetivo);
+  if (!hoja.exige_unidades || !(kgPorBolsa > 0) || !Number.isFinite(kgPorBolsa) || neto <= 0 || bolsas <= 0) return null;
+  const esperadas = neto / kgPorBolsa;
+  // Un paquete chico siempre puede variar en una bolsa.
+  return Math.abs(bolsas - esperadas) > Math.max(1, esperadas * MARGEN_BOLSAS) ? Math.max(1, Math.round(esperadas)) : null;
+}
+
 /** Número que tendrá la próxima pieza: el de una anulada no se reutiliza. */
 export function siguienteNumero(piezas: Array<{ numero: number }>): number {
   return Math.max(0, ...piezas.map(p => p.numero)) + 1;

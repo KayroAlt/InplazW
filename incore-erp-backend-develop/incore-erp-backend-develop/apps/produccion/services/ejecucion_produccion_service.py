@@ -670,6 +670,36 @@ def registrar_scrap(
         "consumo": consumo.id,
         "cantidad_scrap": consumo.cantidad_scrap,
     }
+def _exceso_de_merma(operacion, cantidad, unidad_medida, no_conforme):
+    """Mensaje si la merma es más de lo que pudo haber en la etapa; None si es posible.
+
+    Pasarse por poco de lo recibido solo avisa en pantalla: aquí se rechaza lo que no puede ser.
+    """
+    ctx = prog.indice_cartera().get(operacion.orden_ruta.orden_produccion_id)
+    ratio = ctx.ratio_kg if ctx else None
+    kg = wip.kg_de(MermaProduccion(cantidad=cantidad, unidad_medida=unidad_medida), ratio)
+    if kg is None:
+        return None
+    es_primera = wip._anterior(operacion) is None
+    saldo = wip.saldo_etapa(operacion, es_primera, ratio)
+    if no_conforme:
+        if saldo.por_entregar is None or kg <= saldo.por_entregar:
+            return None
+        return (
+            f"Solo hay {cantidad_texto(saldo.por_entregar)} kg producidos y sin defecto en la etapa. "
+            "Lo que ya marcaste «Con defecto» no se anota otra vez."
+        )
+    if es_primera:
+        return _exceso_de_mezcla(operacion, kg)
+    if saldo.merma is None or saldo.merma + kg <= saldo.material:
+        return None
+    ya = f" y ya hay {cantidad_texto(saldo.merma)} kg de desperdicio" if saldo.merma else ""
+    return (
+        f"{wip.nombre_etapa(operacion)} recibió {cantidad_texto(saldo.material)} kg{ya}: "
+        f"no puede haber {cantidad_texto(kg)} kg más. Revisa la cantidad."
+    )
+
+
 @transaction.atomic
 def registrar_merma(
     produccion_operacion_id,
@@ -683,7 +713,9 @@ def registrar_merma(
     Registra una merma o desviación de producción.
     """
 
-    operacion = ProduccionOperacion.objects.get(
+    # Dos mermas a la vez no pueden pasar juntas del tope.
+    wip._bloquear_orden(rutas__operaciones=produccion_operacion_id)
+    operacion = ProduccionOperacion.objects.select_for_update().get(
         id=produccion_operacion_id
     )
 
@@ -706,10 +738,10 @@ def registrar_merma(
         }
 
     # El producto no conforme ya se contó como producido.
-    if clasificacion != MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME and es_unidad_kg(unidad_medida):
-        exceso = _exceso_de_mezcla(operacion, cantidad)
-        if exceso:
-            return {"exito": False, "mensaje": exceso}
+    no_conforme = clasificacion == MermaProduccion.Clasificacion.PRODUCTO_NO_CONFORME
+    exceso = _exceso_de_merma(operacion, cantidad, unidad_medida, no_conforme)
+    if exceso:
+        return {"exito": False, "mensaje": exceso}
 
     merma = MermaProduccion.objects.create(
         produccion_operacion=operacion,

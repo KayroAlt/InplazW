@@ -4,7 +4,7 @@ import { api } from "@/api/api.config";
 import type { Respuesta } from "../ejecucion/ejecucion.types";
 import type { DatosBobina, DatosCorte, DatosInsumo, DatosPieza, Hoja } from "./registro.types";
 
-export type TipoRenglon = "piezas" | "bobinas" | "cortes";
+export type TipoRenglon = "piezas" | "bobinas" | "cortes" | "desperdicios";
 
 const url = (etapa: number, accion = "") => `/produccion/registro/${etapa}/${accion}`;
 

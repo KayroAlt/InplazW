@@ -21,7 +21,7 @@ vi.mock("../tintas/TintasEtapa", () => ({ TintasEtapa: () => null }));
 vi.mock("../tintas/tintas.api", () => ({ useTintasEtapa: () => ({ data: { pedidos: [{ estado: "entregado" }] } }) }));
 
 import RegistroPage from "./RegistroPage";
-import { estadoDe, kilosDeMas, leerPeso, porMaquina, siguienteNumero, textoDesperdicio, trabajosDe } from "./registro.model";
+import { bolsasEsperadas, estadoDe, kilosDeMas, leerPeso, porMaquina, siguienteNumero, textoDesperdicio, trabajosDe } from "./registro.model";
 
 const maquina = (id: number, codigo: string) => ({ id, codigo, nombre: codigo, estado: "operativo" });
 const operacion = (extra: Partial<OperacionDetalle> = {}): OperacionDetalle => ({
@@ -48,7 +48,7 @@ const hoja = (o: OperacionDetalle, extra: Partial<Hoja> = {}): Hoja => ({
   instrucciones: [], bobinas_disponibles: [], insumos: [],
   sugerido: { operadores: "Ana", hora_inicio: "2026-01-05T13:00:00Z", hora_inicio_bobina: null, peso_cono: "1.700", peso_forro: "", unidades: null },
   totales: { piezas: 0, kg_neto: "0", kg_no_conforme: "0", kg_scrap: "0", kg_entrada: null, kg_diferencia: null, metros: "0", unidades: 0, unidades_confeccionadas: 0 },
-  piezas: [], bobinas: [], cortes: [], paradas: [], ...extra,
+  piezas: [], bobinas: [], cortes: [], desperdicios: [], paradas: [], ...extra,
 });
 
 function abrir(h: Hoja) {
@@ -87,6 +87,28 @@ describe("kilosDeMas", () => {
     expect(de("-5.00", 0, { material: "60.00" })).toEqual({ material: 60, anotado: 65, demas: 5 });
     expect(de(null, 500)).toBeNull();
     expect(kilosDeMas({ operacion: operacion() }, 500)).toBeNull();
+  });
+});
+
+describe("bolsasEsperadas", () => {
+  /** 100 kg son 3.774 bolsas. */
+  const id = { exige_unidades: true, kg_objetivo: "100.00", objetivo: "3774.00" };
+
+  it("avisa cuando las bolsas no van con el peso, de más o de menos", () => {
+    expect(bolsasEsperadas(id, 10, 3774)).toBe(377);
+    expect(bolsasEsperadas(id, 100, 377)).toBe(3774);
+    expect(bolsasEsperadas(id, 10, 377)).toBeNull();
+    expect(bolsasEsperadas(id, 10, 440)).toBeNull();
+    expect(bolsasEsperadas(id, 10, 460)).toBe(377);
+  });
+
+  it("no opina si falta un dato o el ID se vende por kilo", () => {
+    expect(bolsasEsperadas(id, 0, 3774)).toBeNull();
+    expect(bolsasEsperadas({ ...id, kg_objetivo: null }, 10, 3774)).toBeNull();
+    expect(bolsasEsperadas({ ...id, objetivo: "0" }, 10, 3774)).toBeNull();
+    expect(bolsasEsperadas({ ...id, exige_unidades: false }, 10, 3774)).toBeNull();
+    // Bolsas grandes: una más o una menos no es un error.
+    expect(bolsasEsperadas({ ...id, objetivo: "100" }, 2, 3)).toBeNull();
   });
 });
 
@@ -245,6 +267,22 @@ describe("RegistroPage", () => {
     expect(reg.bobina).toHaveBeenCalledWith(1, expect.objectContaining({ bobina: "14", peso: null, unidades: 1100, scrap_kg: "1.00", scrap_tipo: "recorte" }));
   });
 
+  it("avisa si las bolsas no van con el peso, antes y después de guardar, sin bloquear", async () => {
+    const user = userEvent.setup();
+    abrir(hoja(operacion({ clave: "confeccion", etapa: "Confección" }), {
+      kg_objetivo: "100.00", objetivo: "3774.00", piezas: [pieza({ peso_neto: "10.00", unidades: 3774 }), pieza({ id: 8, numero: 2, peso_neto: "10.00", unidades: 377 })],
+    }));
+    const paquete = await screen.findByRole("form", { name: "Registrar paquete" });
+    expect(screen.getAllByText(/Revisa las bolsas: en 10,00 kg entran unas 377/)).toHaveLength(1);
+    await user.type(within(paquete).getByLabelText("Peso del paquete"), "10");
+    await user.type(within(paquete).getByLabelText("Bolsas en el paquete"), "377");
+    expect(within(paquete).queryByRole("status")).not.toBeInTheDocument();
+    await user.type(within(paquete).getByLabelText("Bolsas en el paquete"), "4");
+    expect(within(paquete).getByRole("status")).toHaveTextContent("¿Son 3.774 bolsas?En 10,00 kg entran unas 377.");
+    await user.click(within(paquete).getByRole("button", { name: "Guardar paquete 3" }));
+    expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ unidades: 3774 }));
+  });
+
   it("en Refilado corta una bobina en varias y calcula el desperdicio", async () => {
     const user = userEvent.setup();
     abrir(hoja(operacion({ clave: "refilado", etapa: "Refilado" }), { bobinas_disponibles: [{ bobina: "4", peso: "50.00", usada: false }] }));
@@ -326,6 +364,35 @@ describe("RegistroPage", () => {
     await user.type(within(form).getByLabelText("Cantidad"), "3");
     await user.click(within(form).getByRole("button"));
     expect(eje.registrarMerma).toHaveBeenCalledWith(1, expect.objectContaining({ cantidad: "3.00", clasificacion: "color_malo" }));
+  });
+
+  it("avisa si el desperdicio aparte se pasa y no deja repetir lo que ya tiene defecto", async () => {
+    const user = userEvent.setup();
+    const h = hoja(conMaterial("confeccion", "Confección", "10.00"));
+    abrir({ ...h, totales: { ...h.totales, kg_no_conforme: "20.00" } });
+    await user.click(await screen.findByRole("button", { name: "Anotar desperdicio aparte" }));
+    const form = screen.getByRole("form", { name: "Registrar merma" });
+    await user.type(within(form).getByLabelText("Cantidad"), "15");
+    expect(within(form).getByRole("status")).toHaveTextContent("Con esto quedan 5,00 kg de más");
+    await user.selectOptions(within(form).getByLabelText("Clasificación"), "producto_no_conforme");
+    expect(within(form).queryByRole("status")).not.toBeInTheDocument();
+    expect(within(form).getByText(/Ya hay 20,00 kg marcados «Con defecto»/)).toBeInTheDocument();
+  });
+
+  it("lista el desperdicio aparte y lo anula con un motivo", async () => {
+    const user = userEvent.setup();
+    const fila = { clasificacion: "Color malo", unidad: "kg", fecha: "2026-01-05T14:00:00Z", usuario: "Ana" };
+    abrir(hoja(operacion(), { desperdicios: [
+      { ...fila, id: 4, cantidad: "140.00", observaciones: "Arranque", anulado: false },
+      { ...fila, id: 3, cantidad: "0.00", observaciones: "Eran 9,00 kg. Lo anuló Ana: Se anotó dos veces", anulado: true },
+    ] }));
+    const lista = await screen.findByRole("list", { name: "Desperdicio anotado aparte" });
+    expect(within(lista).getByText(/Anulado. Eran 9,00 kg/)).toBeInTheDocument();
+    expect(within(lista).getAllByRole("button")).toHaveLength(1);
+    await user.click(within(lista).getByRole("button", { name: "Anular Color malo de 140,00 kg" }));
+    await user.click(screen.getByRole("button", { name: "Peso mal anotado" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar anulación" }));
+    expect(reg.anular).toHaveBeenCalledWith(1, "desperdicios", 4, "Peso mal anotado");
   });
 
   it("dice qué falta para iniciar y lleva a resolverlo", async () => {

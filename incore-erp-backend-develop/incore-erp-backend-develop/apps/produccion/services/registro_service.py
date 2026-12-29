@@ -165,6 +165,31 @@ def _corte_json(c: CorteRefilado) -> dict:
     return {**_renglon_json(c), "bobina": c.bobina, "peso": str(c.peso), "piezas": [_pieza_json(p) for p in piezas]}
 
 
+def _aparte(operacion):
+    """Desperdicio que no salió de un renglón de la hoja ni de Calidad."""
+    renglones = [
+        *operacion.piezas.values_list("scrap", "no_conforme"),
+        *operacion.bobinas_confeccionadas.values_list("scrap"),
+        *operacion.cortes.values_list("scrap"),
+    ]
+    de_renglon = {merma for fila in renglones for merma in fila if merma}
+    return operacion.mermas.filter(control_calidad__isnull=True).exclude(id__in=de_renglon)
+
+
+def _desperdicio_json(m: MermaProduccion) -> dict:
+    return {
+        "id": m.id,
+        "clasificacion": m.get_clasificacion_display() or "Desperdicio",
+        "cantidad": prog._q(m.cantidad),
+        "unidad": "kg" if es_unidad_kg(m.unidad_medida) else "unidades",
+        "fecha": m.fecha_merma,
+        "usuario": wip.nombre_usuario(m.usuario),
+        "observaciones": m.observaciones,
+        # Uno anulado queda en cero, con lo que decía en sus observaciones.
+        "anulado": not m.cantidad,
+    }
+
+
 def _insumos(operacion, orden) -> list[dict]:
     """Cámaras ya anotadas y, mientras la etapa siga abierta, las que prevé la OT y faltan."""
     filas = {i.camara: (i, True) for i in operacion.insumos_flexografia.all()}
@@ -312,6 +337,7 @@ def hoja(operacion_id: int, usuario) -> dict | None:
         "piezas": [_pieza_json(p) for p in piezas],
         "bobinas": [_bobina_json(b) for b in bobinas],
         "cortes": [_corte_json(c) for c in cortes],
+        "desperdicios": [_desperdicio_json(m) for m in _aparte(operacion).select_related("usuario").order_by("-id")],
         "paradas": [_parada_json(p) for p in operacion.paradas.select_related("usuario")],
     }
 
@@ -530,6 +556,22 @@ def anular_bobina(operacion_id: int, bobina_id: int, usuario, motivo: str) -> Bo
     bobina = _vigente(_bloquear_etapa(operacion_id).bobinas_confeccionadas, bobina_id)
     _anular(bobina, usuario, motivo)
     return bobina
+
+
+@transaction.atomic
+def anular_desperdicio(operacion_id: int, merma_id: int, usuario, motivo: str) -> MermaProduccion:
+    """Deja en cero un desperdicio anotado aparte, para que no cuente y se siga viendo qué pasó."""
+    merma = _aparte(_bloquear_etapa(operacion_id)).select_for_update(of=("self",)).filter(id=merma_id).first()
+    if merma is None:
+        raise RegistroError("El desperdicio no existe en esta etapa o es de una bobina: anule la bobina.")
+    if not merma.cantidad:
+        raise RegistroError("El desperdicio ya está anulado.")
+    unidad = "kg" if es_unidad_kg(merma.unidad_medida) else "unidades"
+    nota = f"Eran {cantidad_texto(merma.cantidad)} {unidad}. Lo anuló {wip.nombre_usuario(usuario)}: {motivo}"
+    merma.observaciones = f"{nota} · {merma.observaciones}" if merma.observaciones else nota
+    merma.cantidad = CERO
+    merma.save(update_fields=["cantidad", "observaciones", "updated_at"])
+    return merma
 
 
 def _exigir_sin_entregar(operacion, kg: Decimal) -> None:
