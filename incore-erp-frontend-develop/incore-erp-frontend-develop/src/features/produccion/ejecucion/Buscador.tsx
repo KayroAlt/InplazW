@@ -15,13 +15,14 @@ export function Buscador({ texto, pantallas, onCerrar }: { texto: string; pantal
   if (!buscado) return <p className="text-sm text-muted-foreground">Escribe el número de una OT, un cliente, un producto o el nombre de una pantalla.</p>;
 
   const halladas = pantallas.filter(p => !p.disabled && typeof p.label === "string" && normalizar(p.label).includes(buscado));
-  const ids = filtrarIds(q.data?.ids ?? [], null, texto);
+  const todos = q.data?.ids ?? [];
+  // Primero los pendientes; los terminados también se buscan.
+  const ids = [...filtrarIds(todos, null, texto), ...filtrarIds(todos, "terminado", texto)];
   const trabajos = ids.slice(0, MAXIMO).map(id => ({
     a: `/produccion/ejecucion?id=${id.orden_produccion.id}`,
     titulo: id.orden_produccion.numero,
     detalle: [nombreProducto(id.producto), id.pedido?.cliente].filter(Boolean).join(" · "),
   }));
-  if (ids.length > MAXIMO) trabajos.push({ a: `/produccion/ejecucion?buscar=${encodeURIComponent(texto.trim())}`, titulo: `Ver los ${ids.length} trabajos`, detalle: "En Ejecución" });
 
   const grupo = (nombre: string, filas: Array<{ a: string; titulo: string; detalle?: string }>) => filas.length > 0 && (
     <section aria-label={nombre}>
@@ -42,6 +43,7 @@ export function Buscador({ texto, pantallas, onCerrar }: { texto: string; pantal
   return (
     <div className="grid gap-3">
       {grupo("Trabajos", trabajos)}
+      {ids.length > MAXIMO && <p className="text-xs text-muted-foreground">Hay {ids.length - MAXIMO} trabajos más: escribe algo más para encontrarlos.</p>}
       {grupo("Pantallas", halladas.map(p => ({ a: p.href, titulo: String(p.label) })))}
       {q.isLoading ? <p className="text-sm text-muted-foreground">Buscando…</p>
         : q.error && !q.data ? <p role="alert" className="text-sm text-destructive">No se pudieron buscar los trabajos. {mensajeError(q.error)}</p>
