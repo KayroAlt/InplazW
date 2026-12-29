@@ -27,7 +27,7 @@ export function Buscador({ texto, pantallas, onCerrar }: { texto: string; pantal
   const grupo = (nombre: string, filas: Array<{ a: string; titulo: string; detalle?: string }>) => filas.length > 0 && (
     <section aria-label={nombre}>
       <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{nombre}</h2>
-      <ul className="mt-1">
+      <ul className="mt-1 min-w-0">
         {filas.map(f => (
           <li key={f.a}>
             <button type="button" data-resultado className="w-full rounded-md px-2 py-2 text-left text-sm text-foreground hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none" onClick={() => { navegar(f.a); onCerrar(); }}>
@@ -41,9 +41,9 @@ export function Buscador({ texto, pantallas, onCerrar }: { texto: string; pantal
   );
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       {grupo("Trabajos", trabajos)}
-      {ids.length > MAXIMO && <p className="text-xs text-muted-foreground">Hay {ids.length - MAXIMO} trabajos más: escribe algo más para encontrarlos.</p>}
+      {ids.length > MAXIMO && <p className="text-xs text-muted-foreground">{ids.length - MAXIMO === 1 ? "Hay 1 trabajo más" : `Hay ${ids.length - MAXIMO} trabajos más`}: escribe más letras para afinar la búsqueda.</p>}
       {grupo("Pantallas", halladas.map(p => ({ a: p.href, titulo: String(p.label) })))}
       {q.isLoading ? <p className="text-sm text-muted-foreground">Buscando…</p>
         : q.error && !q.data ? <p role="alert" className="text-sm text-destructive">No se pudieron buscar los trabajos. {mensajeError(q.error)}</p>

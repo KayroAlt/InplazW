@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 
-import { etiquetaCronograma, fmt, num, parseIso } from "./programacion.model";
+import { etiquetaCronograma, fmt, num, parseIso, pctEntero } from "./programacion.model";
 import type { EstadoMaquina, MaquinaPanel, PanelArea, ProductoRef, SiguientePanel } from "./programacion.types";
 
 const CONTADORES: Array<{ estado: EstadoMaquina; label: string }> = [
@@ -146,7 +146,7 @@ function Fila({ maquina: m, siguiente, ahora }: { maquina: MaquinaPanel; siguien
   const { trabajo } = m;
   const { aviso, texto } = contexto(m, siguiente, ahora);
   const meta = num(trabajo?.kg_meta);
-  const pct = meta > 0 ? Math.min(100, Math.floor((num(trabajo?.kg_hechos) / meta) * 100)) : 0;
+  const pct = meta > 0 ? pctEntero((num(trabajo?.kg_hechos) / meta) * 100) : 0;
   const cumplida = meta > 0 && num(trabajo?.kg_faltan) <= 0;
 
   return (

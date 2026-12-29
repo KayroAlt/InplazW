@@ -1,6 +1,6 @@
 /** Qué dice la pantalla «Trabajos del día» en cada momento. Sin estado ni llamadas a la API. */
 import { nombreProducto } from "../ejecucion/ejecucion.model";
-import { DIAS_CORTOS, MESES, addDays, fmt, kgTexto, leerKg, normalizar, num, parseIso } from "./programacion.model";
+import { DIAS_CORTOS, MESES, addDays, fmt, kgTexto, leerKg, normalizar, num, parseIso, pctEntero } from "./programacion.model";
 import type { DetalleDia, FaltaPoner, MaquinaDia, ResumenAreaDia, TrabajoDia, TrabajosDia } from "./programacion.types";
 
 export const MOTIVOS_QUITAR = ["Falta material", "Falla de la máquina", "Entró algo urgente"];
@@ -203,7 +203,7 @@ export function resumenArea(r: ResumenAreaDia, pasado: boolean) {
   if (sinPlan(r)) return { corto: "Sin plan", avance: null, titulo: "Sin plan publicado", detalle: pasado ? "" : "Falta publicar su plan de la semana." };
   const libres = r.maquinas_libres;
   return {
-    corto: avance === null ? "Sin trabajos" : `${Math.floor(avance)}% hecho`,
+    corto: avance === null ? "Sin trabajos" : `${pctEntero(avance)}% hecho`,
     avance,
     titulo: avance === null ? "Sin trabajos" : `Hecho ${kgTotal(r.kg_hechos)} de ${kgTotal(r.kg_carga)} kg`,
     detalle: libres ? (libres === 1 ? "1 máquina sin trabajo" : `${libres} máquinas sin trabajo`)

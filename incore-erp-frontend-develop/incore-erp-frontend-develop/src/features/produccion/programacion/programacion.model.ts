@@ -141,6 +141,9 @@ export function leerKg(texto: string): number | null {
 }
 
 export const fmtBs = (value: string | number | null | undefined) => `Bs ${fmt(value ?? 0, 2)}`;
+/** Porcentaje sin decimales. Solo dice 100 cuando de verdad se llegó. */
+export const pctEntero = (valor: number) => (valor >= 100 ? 100 : Math.max(0, Math.min(99, Math.round(valor))));
+
 export const fmtPct = (value: number | null | undefined) => (value === null || value === undefined ? "—" : `${fmt(value, 1)}%`);
 
 /* ------------------------------------------------------------------ */

@@ -515,7 +515,7 @@
 
 /* En el celular cada entrega es un bloque: así sus botones quedan a la vista. */
 @media (max-width: 760px) {
-  .nepa-tabla,
+  .pid-table.nepa-tabla,
   .nepa-tabla :is(tbody, tr, td) {
     display: block;
     width: 100%;
