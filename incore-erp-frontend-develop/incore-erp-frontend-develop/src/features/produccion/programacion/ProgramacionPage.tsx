@@ -76,6 +76,26 @@ function mesDe(iso: string) {
   return { anio: jueves.getFullYear(), mes: jueves.getMonth() };
 }
 
+/** El área que se miraba: al volver al plan desde otra pantalla se abre la misma. Dura lo que la pestaña del navegador. */
+const CLAVE_TAB = "inplaz-plan-area";
+
+function leerTab(): Tab | null {
+  try {
+    const valor = sessionStorage.getItem(CLAVE_TAB);
+    return valor === TODAS ? TODAS : Number(valor) || null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarTab(tab: Tab) {
+  try {
+    sessionStorage.setItem(CLAVE_TAB, String(tab));
+  } catch {
+    // Sin espacio o en modo privado: solo se pierde la comodidad.
+  }
+}
+
 export default function ProgramacionPage() {
   const navegar = useNavigate();
   const areasQ = useAreasProgramacion();
@@ -83,7 +103,7 @@ export default function ProgramacionPage() {
   const puede = areasQ.data?.puede_programar ?? false;
   const hoy = areasQ.data?.jornada_operativa ?? toIso(new Date());
 
-  const [tab, setTab] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab | null>(leerTab);
   const [semana, setSemana] = useState(() => lunesDe(toIso(new Date())));
   const [vistaMes, setVistaMes] = useState(() => mesDe(lunesDe(toIso(new Date()))));
   const [edicion, setEdicion] = useState<Edicion | null>(null);
@@ -98,7 +118,7 @@ export default function ProgramacionPage() {
   const pendientesRef = useRef<HTMLDivElement>(null);
   usePosicion();
 
-  const tabActual: Tab = tab ?? (areas.find(a => normalizar(a.nombre).includes("extrus"))?.id ?? areas[0]?.id ?? TODAS);
+  const tabActual: Tab = (tab === TODAS || areas.some(a => a.id === tab) ? tab : null) ?? (areas.find(a => normalizar(a.nombre).includes("extrus"))?.id ?? areas[0]?.id ?? TODAS);
   const area = areas.find(a => a.id === tabActual) ?? null;
 
   const semanas = useMemo(() => semanasDelMes(vistaMes.anio, vistaMes.mes), [vistaMes]);
@@ -177,6 +197,7 @@ export default function ProgramacionPage() {
   function cambiarTab(t: Tab) {
     if (t === tabActual || !puedeSalir()) return;
     setTab(t);
+    guardarTab(t);
     setMensaje(null);
   }
 
