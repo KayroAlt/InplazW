@@ -37,14 +37,11 @@ export const useTintasAlmacen = () => useQuery({ queryKey: [...KEY, "almacen"], 
 export const useTintasEtapa = (operacion: number) =>
   useQuery({ queryKey: [...KEY, "etapa", operacion], queryFn: () => tintasApi.etapa(operacion), refetchInterval: 30_000 });
 
-/** Refresca también la hoja del operador: recibir completa sus cámaras. */
+/** Refresca todas las pantallas de producción: recibir completa las cámaras del operador y mueve materias primas. */
 export function useAccionTintas() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (accion: () => Promise<unknown>) => accion(),
-    onSettled: () => Promise.all([
-      qc.invalidateQueries({ queryKey: KEY }),
-      qc.invalidateQueries({ queryKey: ["produccion", "registro"] }),
-    ]),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["produccion"] }),
   });
 }
