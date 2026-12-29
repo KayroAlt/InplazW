@@ -33,6 +33,8 @@ class CronogramaReprogramarSerializer(serializers.Serializer):
     motivo = serializers.CharField()
     lineas = LineaCronogramaInputSerializer(many=True, allow_empty=False)
     observaciones = serializers.CharField(required=False, allow_blank=True)
+    # Versión sobre la que se hicieron los cambios: si ya no es la vigente, se rechazan.
+    version = serializers.IntegerField(required=False, min_value=0)
 
 
 class HabilitarLineaSerializer(serializers.Serializer):

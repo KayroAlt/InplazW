@@ -58,6 +58,8 @@ type Tab = typeof TODAS | number;
 interface Edicion {
   modo: "nuevo" | "borrador" | "reprogramar";
   planId: number | null;
+  /** Versión que se está cambiando; solo al reprogramar. */
+  version?: number;
   areaId: number;
   lunes: string;
   lineas: LineaBorrador[];
@@ -249,8 +251,8 @@ export default function ProgramacionPage() {
     return `Cronograma N° ${r.cronograma.numero} publicado.`;
   });
 
-  const guardarVersion = () => guardarCon(async (lineas, { planId, motivo }) => {
-    const r = await acciones.reprogramar.mutateAsync({ id: planId!, motivo, lineas });
+  const guardarVersion = () => guardarCon(async (lineas, { planId, motivo, version }) => {
+    const r = await acciones.reprogramar.mutateAsync({ id: planId!, motivo, version: version!, lineas });
     return `Cronograma N° ${r.cronograma.numero} reprogramado: ahora vale la V${r.cronograma.version}.`;
   });
 
@@ -277,7 +279,7 @@ export default function ProgramacionPage() {
   const reprogramar = () => {
     if (!cronograma || !tablero || !area) return;
     setMensaje(null);
-    setEdicion({ modo: "reprogramar", planId: cronograma.id, areaId: area.id, lunes: semana, lineas: borradorDesdeTablero(tablero), motivo: "", cambios: false });
+    setEdicion({ modo: "reprogramar", planId: cronograma.id, version: tablero.cronograma.version, areaId: area.id, lunes: semana, lineas: borradorDesdeTablero(tablero), motivo: "", cambios: false });
   };
 
   const cargarDesdeArchivo = (c: CronogramaListado) => {

@@ -320,7 +320,7 @@ describe("ProgramacionPage", () => {
     expect(guardar).toBeDisabled();
     await user.type(screen.getByLabelText("Motivo del cambio"), "Falla en EXT-01");
     await user.click(guardar);
-    await waitFor(() => expect(api.reprogramar).toHaveBeenCalledWith(50, expect.objectContaining({ motivo: "Falla en EXT-01" })));
+    await waitFor(() => expect(api.reprogramar).toHaveBeenCalledWith(50, expect.objectContaining({ motivo: "Falla en EXT-01", version: 0 })));
   });
 
   it("en modo consulta no muestra acciones de edición", async () => {
