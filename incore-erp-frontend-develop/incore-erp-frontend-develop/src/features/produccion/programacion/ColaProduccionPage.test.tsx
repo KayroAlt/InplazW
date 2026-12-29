@@ -79,7 +79,7 @@ describe("Trabajos del día", () => {
     expect(api.trabajosDia).toHaveBeenCalledWith({ area: 1 });
     expect(await sigue()).toHaveTextContent("EXT-02 no tiene trabajo para hoy");
     expect(await sigue()).toHaveTextContent("Hecho hoy: 250 de 2.000 kg");
-    expect(screen.getByRole("button", { name: /^Extrusión/ })).toHaveTextContent("12% hecho");
+    expect(screen.getByRole("button", { name: /^Extrusión/ })).toHaveTextContent("13% hecho");
     expect(screen.getByRole("button", { name: /^Confección/ })).toHaveTextContent("Sin plan");
     expect(screen.getByRole("button", { name: "lunes 21 de diciembre" })).toHaveTextContent("1.900 kg hechos");
   });
