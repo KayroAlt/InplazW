@@ -11,6 +11,7 @@ import { fmt, mensajeError, num } from "../programacion/programacion.model";
 import { BobinasUsadas, CortesAnotados, PiezasAnotadas, Totales } from "./Anotado";
 import { Barra } from "./Barra";
 import { FormBobina, FormCorte, FormPieza } from "./Formularios";
+import { KilosDeMas } from "./KilosDeMas";
 import { Motivos } from "./Motivos";
 import { ParaIniciar } from "./ParaIniciar";
 import { registroApi, useHoja, type TipoRenglon } from "./registro.api";
@@ -134,6 +135,7 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
 
       <div className="reg-ahora">
         {mensaje && <div ref={aviso} className={`pid-banner reg-aviso ${mensaje.tipo}`} role={mensaje.tipo === "error" ? "alert" : "status"}>{textoDe(mensaje, area, h)}</div>}
+        <KilosDeMas hoja={h} />
 
         {o.estado === "pendiente" && (
           <ParaIniciar hoja={h} ocupado={ocupado} onIniciar={() => void ejecutar(() => ejecucionApi.iniciar(etapa))} onMaquina={equipo => void ejecutar(() => ejecucionApi.cambiarMaquina(etapa, equipo))} />
