@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { DESPERDICIO } from "../../registro/registro.model";
+import { DESPERDICIO, TIPO_DE_AREA } from "../../registro/registro.model";
+import type { AreaRegistro } from "../../registro/registro.types";
 import { CLASIFICACIONES_MERMA, leerCantidad } from "../ejecucion.model";
 import type { RegistroMerma, ResultadoCalidad, Unidad } from "../ejecucion.types";
 
@@ -17,10 +18,10 @@ function SelectUnidad({ value, onChange }: { value: Unidad; onChange: (u: Unidad
   );
 }
 
-export function FormMerma({ ocupado, onEnviar }: { ocupado: boolean; onEnviar: (datos: RegistroMerma) => void }) {
+export function FormMerma({ area, ocupado, onEnviar }: { area: AreaRegistro; ocupado: boolean; onEnviar: (datos: RegistroMerma) => void }) {
   const [cantidad, setCantidad] = useState("");
   const [unidad, setUnidad] = useState<Unidad>("kg");
-  const [clasificacion, setClasificacion] = useState<string>("merma_normal");
+  const [clasificacion, setClasificacion] = useState<string>(TIPO_DE_AREA[area]);
   const [observaciones, setObservaciones] = useState("");
   const [error, setError] = useState("");
 

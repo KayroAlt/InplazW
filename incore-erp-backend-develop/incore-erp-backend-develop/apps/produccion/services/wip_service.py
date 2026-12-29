@@ -21,12 +21,14 @@ from django.utils import timezone
 
 from apps.calidad.models import ControlCalidad
 from apps.produccion.models import (
+    BobinaEntregada,
     EntregaProduccion,
     MermaProduccion,
     OrdenProduccion,
     ProduccionOperacion,
     SecuenciaOrdenProduccion,
 )
+from apps.produccion.services import bobinas_service as piezas
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services.formato import cantidad_texto
 from apps.produccion.services.pedidos_ids_service import _fase_key, es_unidad_kg
@@ -406,11 +408,34 @@ def _crear_merma(usuario, operacion, area, sin_procesar: bool, kg: Decimal, moti
     )
 
 
+def _elegir_bobinas(operacion, area_origen, sin_procesar: bool, ids: list[int], kg: Decimal) -> list[int]:
+    """Comprueba que las bobinas sigan donde se eligieron y que los kg sean los suyos."""
+    ids = set(ids)
+    lugares = piezas.ubicar([operacion.orden_ruta.orden_produccion_id])
+    propias = sin_procesar and area_origen is None
+    aqui = piezas.sin_usar(operacion, lugares) if propias else (
+        lugares.get((operacion.id, area_origen.id if area_origen else None, sin_procesar), [])
+    )
+    elegidas = [p for p in aqui if p.id in ids]
+    if len(elegidas) != len(ids):
+        raise WipError("Alguna de las bobinas ya no está disponible. Vuelva a elegirlas.")
+    total = piezas.suma(elegidas)
+    # Lo que ya pasó por otra área pudo perder peso; lo recién producido pesa lo que se anotó.
+    if kg > total or (kg < total and area_origen is None and not sin_procesar):
+        raise WipError(f"Las bobinas elegidas suman {cantidad_texto(total)} kg.")
+    return [p.id for p in elegidas]
+
+
 @transaction.atomic
 def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", observaciones: str = "", *,
              destino: int | None = None, area_origen: int | None = None, sin_procesar: bool = False,
-             motivo: str = "", kg_merma: Decimal | None = None, bultos: int | None = None) -> EntregaProduccion:
-    """Saca kg de una etapa, o del área de paso `area_origen`, hacia la ruta o hacia el área `destino`."""
+             motivo: str = "", kg_merma: Decimal | None = None, bultos: int | None = None,
+             bobinas: list[int] | None = None) -> EntregaProduccion:
+    """
+    Saca kg de una etapa, o del área de paso `area_origen`, hacia la ruta o hacia el área `destino`.
+
+    `bobinas`: las piezas que van, entre áreas. Vacío: se entrega por kilos.
+    """
     orden, operacion = _bloquear_operacion(operacion_id)
     desde = _area(area_origen) if area_origen else None
     hacia = _elegir_destino(operacion, desde, sin_procesar, destino)
@@ -437,6 +462,11 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
         elif avanza and EXIGE_VISTO_BUENO and not calidad_por:
             raise WipError("Indique quién dio el visto bueno de Calidad.")
 
+    if bobinas:
+        if hacia.es_nepa:
+            raise WipError("A Almacenes se entrega por kilos.")
+        bobinas = _elegir_bobinas(operacion, desde, sin_procesar, bobinas, kg)
+        bultos = len(bobinas)
     disponible = _disponible(operacion, desde, sin_procesar)
     # Sin peso por unidad, a Almacenes se entregan los kg que marque la balanza.
     if disponible is None and not hacia.es_nepa:
@@ -446,11 +476,13 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
 
     if kg_merma:
         _crear_merma(usuario, operacion, desde, sin_procesar, kg_merma, motivo or f"Merma al pasar por {desde.nombre}")
-    return EntregaProduccion.objects.create(
+    entrega = EntregaProduccion.objects.create(
         numero=_siguiente_numero(hacia.es_nepa), operacion_origen=operacion, operacion_destino=hacia.etapa,
         area_origen=desde, area_destino=hacia.area, sin_procesar=sin_procesar, motivo_desvio=motivo, kg=kg,
         bultos=bultos, calidad_por=calidad_por, observaciones=observaciones, entregada_por=usuario,
     )
+    BobinaEntregada.objects.bulk_create(BobinaEntregada(entrega=entrega, pieza_id=pieza) for pieza in bobinas or ())
+    return entrega
 
 
 @transaction.atomic
@@ -491,8 +523,21 @@ def _cerrar(entrega, usuario, estado, motivo, kg_recibidos=None) -> EntregaProdu
     return entrega
 
 
+def _marcar_las_que_llegaron(entrega, llegaron: set[int], kg: Decimal) -> None:
+    filas = list(entrega.bobinas.select_related("pieza"))
+    if not llegaron <= {b.pieza_id for b in filas}:
+        raise WipError("Alguna de las bobinas no es de esta entrega.")
+    if len(llegaron) == len(filas):
+        return
+    total = piezas.suma(b.pieza for b in filas if b.pieza_id in llegaron)
+    if kg > total:
+        raise WipError(f"Las bobinas que llegaron suman {cantidad_texto(total)} kg.")
+    entrega.bobinas.exclude(pieza__in=llegaron).update(llego=False)
+
+
 @transaction.atomic
-def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "") -> EntregaProduccion:
+def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: list[int] | None = None) -> EntregaProduccion:
+    """`bobinas`: las que llegaron, si faltó alguna. Vacío: llegaron todas."""
     entrega = _entrega_en_transito(entrega_id)
     if kg > entrega.kg:
         raise WipError(f"Se entregaron {cantidad_texto(entrega.kg)} kg: no se puede recibir más. Si llegó de más, devuelva la entrega.")
@@ -505,6 +550,8 @@ def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "") -> EntregaP
             raise WipError("Calidad no aprobó el producto después de esta entrega: rechácela para que vuelva a producción.")
         if falta:
             entrega.diferencia_estado = Diferencia.PENDIENTE
+    if bobinas:
+        _marcar_las_que_llegaron(entrega, set(bobinas), kg)
     return _cerrar(entrega, usuario, Estado.RECIBIDA, motivo if falta else "", kg)
 
 

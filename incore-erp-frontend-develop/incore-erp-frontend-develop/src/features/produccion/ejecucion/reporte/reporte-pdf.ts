@@ -6,7 +6,7 @@ import { latin1, nombreArchivo } from "../../programacion/programacion-pdf";
 import { fechaCompleta } from "../../wip/wip.model";
 import { nombreProducto } from "../ejecucion.model";
 import {
-  calidad, dia, kg, momento, nombreBultos, observaciones, parada, sinCuadre, terminado, TITULO_DESPERDICIO, totalBultos, trabajo,
+  calidad, dia, kg, momento, nombreBultos, observaciones, parada, sinCuadre, terminado, textoTipos, TITULO_DESPERDICIO, totalBultos, trabajo,
 } from "./reporte.model";
 import type { ReporteId } from "./reporte.types";
 
@@ -157,6 +157,10 @@ export function pdfReporte(r: ReporteId): jsPDF {
     h.y += Math.ceil(cajas.length / porFila) * 12;
   } else {
     h.texto(sinCuadre(r), M, h.y + 3.5, 9);
+    h.y += 5;
+  }
+  if (r.desperdicio_tipos.length) {
+    h.texto(`${TITULO_DESPERDICIO} por tipo. ${textoTipos(r.desperdicio_tipos)}`, M, h.y + 4, 9);
     h.y += 5;
   }
 

@@ -4,12 +4,17 @@ import type { FaseKg, IdBasico } from "../programacion/programacion.types";
 
 export type AreaRegistro = "extrusion" | "flexografia" | "refilado" | "confeccion";
 
+/** «Otro» se guarda como merma normal. */
+export type TipoDesperdicio = "color_malo" | "recorte" | "merma_normal";
+
 interface Renglon {
   id: number;
   operadores: string;
   hora_inicio: string | null;
   hora_fin: string;
   scrap_kg: string | null;
+  /** null si no hubo desperdicio. */
+  scrap_tipo: TipoDesperdicio | null;
   scrap_motivo: string;
   observaciones: string;
   usuario: string;
@@ -120,6 +125,7 @@ export interface DatosRenglon {
   hora_inicio: string | null;
   hora_fin: string | null;
   scrap_kg: string | null;
+  scrap_tipo: TipoDesperdicio;
   scrap_motivo: string;
   observaciones: string;
 }

@@ -5,7 +5,7 @@ import { nombreProducto } from "../ejecucion/ejecucion.model";
 import { Aviso } from "../materiales/partes";
 import { fmt, num } from "../programacion/programacion.model";
 import { useKardexId } from "./wip.api";
-import { conKg, fechaCompleta } from "./wip.model";
+import { conKg, fechaCompleta, textoBobinas } from "./wip.model";
 import type { LineaKardex, Parada, Traspaso } from "./wip.types";
 
 const kg = (n: string | null) => fmt(n, 2);
@@ -27,7 +27,7 @@ function Traspasos({ lista, salida = false, onVer }: { lista: Traspaso[]; salida
     const nota = notaDe(t, salida);
     return (
       <li key={t.entrega}>
-        <span>{t.es_nepa ? t.numero : <button type="button" className="reg-enlace" onClick={() => onVer(t.entrega)}>{t.numero}</button>}<small>{salida ? `a ${t.destino}` : `de ${t.origen}`}</small></span>
+        <span>{t.es_nepa ? t.numero : <button type="button" className="reg-enlace" onClick={() => onVer(t.entrega)}>{t.numero}</button>}<small>{[salida ? `a ${t.destino}` : `de ${t.origen}`, textoBobinas(t.bobinas, t.origen)].filter(Boolean).join(" · ")}</small></span>
         <span>{conKg(t.kg)}{nota && <small className="mat-falta">{nota}</small>}</span>
       </li>
     );
@@ -45,6 +45,7 @@ function Area({ parada: p, onVer }: { parada: Parada; onVer: (entrega: number) =
       {p.produjo.length > 0 && <Bloque titulo="Produjo" total={p.kg_produjo}>{p.produjo.map((l, i) => <li key={i}><span>Lote {l.lote}</span><span>{conKg(l.kg)}</span></li>)}</Bloque>}
       {p.perdio.length > 0 && <Bloque titulo="Merma" total={p.kg_perdio}>{p.perdio.map((l, i) => <li key={i}><span>{l.tipo}</span><span>{conKg(l.kg)}</span></li>)}</Bloque>}
       {p.entrego.length > 0 && <Bloque titulo="Entregó" total={p.kg_entrego}><Traspasos lista={p.entrego} salida onVer={onVer} /></Bloque>}
+      {(p.quedan?.length ?? 0) > 0 && p.entrego.length > 0 && <p className="wip-siguen"><b>Siguen aquí:</b> {textoBobinas(p.quedan, p.area)}</p>}
     </section>
   );
 }

@@ -223,7 +223,7 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
               {panel === "scrap" && (
                 <>
                   <h2>{mayuscula(DESPERDICIO)} que no es de una bobina</h2>
-                  <FormMerma ocupado={ocupado} onEnviar={d => void enPanel(() => ejecucionApi.registrarMerma(etapa, d))} />
+                  <FormMerma area={area} ocupado={ocupado} onEnviar={d => void enPanel(() => ejecucionApi.registrarMerma(etapa, d))} />
                 </>
               )}
               {panel === "finalizar" && (

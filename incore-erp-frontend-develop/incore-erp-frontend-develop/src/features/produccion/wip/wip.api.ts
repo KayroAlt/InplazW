@@ -16,7 +16,8 @@ export const wipApi = {
 
   entregar: (datos: DatosEntrega) => api.post<Respuesta>(`${BASE}entregar/`, datos),
   mermaDePaso: (datos: DatosMermaDePaso) => api.post<Respuesta>(`${BASE}merma-de-paso/`, datos),
-  recibir: (id: number, kg: string, motivo: string) => api.post<Respuesta>(`${BASE}${id}/recibir/`, { kg, motivo }),
+  /** `bobinas`: las que llegaron, si faltó alguna. */
+  recibir: (id: number, kg: string, motivo: string, bobinas?: number[]) => api.post<Respuesta>(`${BASE}${id}/recibir/`, { kg, motivo, ...(bobinas && { bobinas }) }),
   devolver: (id: number, motivo: string) => api.post<Respuesta>(`${BASE}${id}/devolver/`, { motivo }),
   aclarar: (id: number, resultado: "retornada" | "baja", nota: string) => api.post<Respuesta>(`${BASE}${id}/aclarar/`, { resultado, nota }),
 };
@@ -24,7 +25,7 @@ export const wipApi = {
 // Bajo «produccion»: useAccionEjecucion refresca a la vez WIP y Ejecución.
 const KEY = ["produccion", "wip"] as const;
 
-export const useEntregas = () => useQuery({ queryKey: [...KEY, "entregas"], queryFn: wipApi.entregas, refetchInterval: 30_000 });
+export const useEntregas = (enabled = true) => useQuery({ queryKey: [...KEY, "entregas"], queryFn: wipApi.entregas, refetchInterval: 30_000, enabled });
 export const useComprobante = (id: number | null) =>
   useQuery({ queryKey: [...KEY, "comprobante", id], queryFn: () => wipApi.comprobante(id!), enabled: id !== null });
 export const useNepa = () => useQuery({ queryKey: [...KEY, "nepa"], queryFn: wipApi.nepa, refetchInterval: 30_000 });

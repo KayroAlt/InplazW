@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 
 import { fmt } from "../programacion/programacion.model";
-import { DESPERDICIO, fecha, hora, mayuscula, nombrePieza } from "./registro.model";
+import { DESPERDICIO, fecha, hora, mayuscula, nombrePieza, textoDesperdicio } from "./registro.model";
 import type { AreaRegistro, BobinaConfeccionada, Corte, Hoja, Pieza } from "./registro.types";
 
 type Fila = Pieza | BobinaConfeccionada | Corte;
@@ -48,7 +48,7 @@ function Lista<T extends Fila>({ titulo, vacio, filas, nombre, valor, detalle, o
             <small>
               {[
                 f.operadores, f.hora_inicio && `desde ${hora(f.hora_inicio)}`, ...detalle(f),
-                pesa(f.scrap_kg) && `${DESPERDICIO} ${kg(f.scrap_kg)}${f.scrap_motivo ? ` (${f.scrap_motivo})` : ""}`, f.observaciones,
+                pesa(f.scrap_kg) && textoDesperdicio(f), f.observaciones,
               ].filter(Boolean).join(" · ")}
             </small>
             {"conforme" in f && !f.conforme && <p className="reg-mal">Con defecto: {f.defecto}</p>}

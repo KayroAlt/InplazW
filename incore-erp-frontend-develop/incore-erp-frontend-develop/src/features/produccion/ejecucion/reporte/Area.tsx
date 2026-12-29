@@ -6,7 +6,7 @@ import { fmt, num } from "../../programacion/programacion.model";
 import { datosComprobante } from "../../wip/comprobante.model";
 import type { Entrega } from "../../wip/wip.types";
 import {
-  calidad, dia, estadoArea, fueraDeRuta, kg, momento, nombreBultos, parada, saldoArea, TITULO_DESPERDICIO, totalBultos, trabajo,
+  calidad, dia, estadoArea, fueraDeRuta, kg, momento, nombreBultos, parada, saldoArea, textoTipos, TITULO_DESPERDICIO, totalBultos, trabajo,
 } from "./reporte.model";
 import type { AreaReporte } from "./reporte.types";
 
@@ -67,7 +67,7 @@ function Traspasos({ area }: { area: AreaReporte }) {
                 <tr>
                   <td colSpan={5} className="rep-comprobante">
                     {c.personas.map(p => <p key={p.papel}>{p.papel}: <b>{p.nombre}</b>{p.fecha && `, ${p.fecha}`}</p>)}
-                    {[c.sigue, c.motivo, c.observaciones && `Nota: ${c.observaciones}`].filter(Boolean).map(t => <p key={t}>{t}</p>)}
+                    {[c.bobinas, c.sigue, c.motivo, c.observaciones && `Nota: ${c.observaciones}`].filter(Boolean).map(t => <p key={t}>{t}</p>)}
                     <Link className="pid-link" to={`/produccion/wip?vista=comprobante&wip=${e.id}`}>Abrir el comprobante para imprimirlo</Link>
                   </td>
                 </tr>
@@ -99,7 +99,7 @@ export function Area({ numero, area: a, sobrante }: { numero: number; area: Area
         </dl>
       </div>
       <div className="rep-tablas">
-        <div><h3>Lo que produjo</h3><Produccion area={a} /></div>
+        <div><h3>Lo que produjo</h3><Produccion area={a} />{a.desperdicio_tipos.length > 0 && <p className="rep-saldo"><b>{TITULO_DESPERDICIO}.</b> {textoTipos(a.desperdicio_tipos)}</p>}</div>
         <div><h3>{a.traspasos.some(e => fueraDeRuta(a, e)) ? "Lo que entregó" : `Lo que pasó a ${a.destino}`}</h3><Traspasos area={a} /></div>
         {a.iniciada_en && <p className="rep-saldo">{saldoArea(a, sobrante)}</p>}
         {a.notas.length > 0 && <div><h3>Notas</h3><ul className="rep-notas">{a.notas.map(n => <li key={n}>{n}</li>)}</ul></div>}

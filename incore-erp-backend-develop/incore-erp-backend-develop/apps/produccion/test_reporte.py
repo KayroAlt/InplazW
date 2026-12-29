@@ -67,6 +67,23 @@ class RenglonesTests(ReporteMixin, RegistroBase):
         self.assertEqual(area["notas"], ["Limpieza de color", f"{codigo} no conforme: Líneas"])
         self.assertEqual(self.partes(datos), {"En Extrusión": "30.00", "Desperdicio": "20.00", "Mezcla sin usar": "950.00"})
 
+    def test_separa_el_desperdicio_por_tipo(self):
+        self.assertEqual(self.reporte()["desperdicio_tipos"], [])
+        self.pieza(self.extrusion, 60, scrap_kg="5", scrap_tipo="color_malo")
+        self.pieza(self.extrusion, 40, scrap_kg="1", scrap_tipo="merma_normal")
+        self.pieza(self.extrusion, 20, conforme=False, defecto="Líneas")
+        # Desde Ejecución, una clasificación de antes también es «otro».
+        self.accion(self.extrusion, "registrar-merma", {"cantidad": "2", "clasificacion": "falla_tecnica"})
+        self.abrir_confeccion(100)
+        r = self.enviar(self.confeccion, "bobinas", {"bobina": "1", "peso": "60", "unidades": 900, "operadores": "Ana", "scrap_kg": "4", "scrap_tipo": "recorte"})
+        self.assertEqual(r.status_code, 201, r.data)
+        datos = self.reporte()
+        tipos = lambda filas: {f["nombre"]: f["kg"] for f in filas}  # noqa: E731
+        self.assertEqual([tipos(a["desperdicio_tipos"]) for a in datos["areas"]],
+                         [{"Color malo": "5.00", "Otro": "3.00", "Con defecto": "20.00"}, {"Recorte": "4.00"}])
+        self.assertEqual(tipos(datos["desperdicio_tipos"]), {"Color malo": "5.00", "Recorte": "4.00", "Otro": "3.00", "Con defecto": "20.00"})
+        self.assertEqual(self.partes(datos)["Desperdicio"], "32.00")
+
     def test_confeccion_junta_paquetes_y_el_scrap_de_la_bobina(self):
         self.pieza(self.extrusion, 60)
         self.abrir_confeccion(60)
@@ -111,6 +128,7 @@ class CuadreTests(ReporteMixin, FueraDeRutaBase):
             "En Confección": "108.00", "En Extrusión": "55.00", "De paso en Refilado": "37.00", "Desperdicio": "3.00",
             "Faltó en traspasos": "2.00", "Mezcla sin usar": "5.00",
         })
+        self.assertEqual([(d["nombre"], d["kg"]) for d in self.reporte()["desperdicio_tipos"]], [("Merma fuera de la ruta", "3.00")])
 
     def test_almacenes_y_las_diferencias_de_nepa(self):
         RecepcionMezcla.objects.update(kg_recibidos=100)

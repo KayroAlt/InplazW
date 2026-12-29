@@ -82,6 +82,8 @@ export function tareaDe(id: IdEjecucion): Tarea {
 }
 
 export const CLASIFICACIONES_MERMA = [
+  ["color_malo", "Color malo (a reciclaje)"],
+  ["recorte", "Recorte"],
   ["merma_normal", "Merma normal"],
   ["merma_extraordinaria", "Merma extraordinaria"],
   ["producto_no_conforme", "Producto no conforme"],

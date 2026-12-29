@@ -122,6 +122,64 @@ describe("WipPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("ya está recibida");
   });
 
+  describe("con bobinas anotadas", () => {
+    const bobinas = [{ id: 11, numero: "1", kg: "104.00" }, { id: 12, numero: "2", kg: "103.00" }, { id: 13, numero: "3", kg: "103.38" }];
+    const conBobinas = { ...listo, kg: "310.38", bobinas };
+    const casilla = (nombre: RegExp) => screen.getByRole("checkbox", { name: nombre });
+    const entregado = (datos: object) => waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/entregar/", datos));
+
+    it("marca las que pasan, sin escribir kilos ni rollos", async () => {
+      const user = abrir(entregas({ listos: [conBobinas] }));
+      expect(await screen.findByText("Bobinas 1, 2 y 3")).toBeInTheDocument();
+      await user.click(await desdeExtrusion());
+      expect(screen.queryByLabelText(/Kg que entregas|Cuántos rollos/)).not.toBeInTheDocument();
+      expect(screen.getByText("3 de 3 · 310,38 kg")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Quitar todas" }));
+      await user.click(enviar());
+      expect(screen.getByRole("alert")).toHaveTextContent("Marca las bobinas que pasan.");
+      await user.click(casilla(/Bobina 1 · 104 kg/));
+      await user.click(casilla(/Bobina 2 /));
+      expect(screen.getByText("2 de 3 · 207 kg")).toBeInTheDocument();
+      expect(screen.getByText("Se queda en Extrusión: bobina 3, 103,38 kg.")).toBeInTheDocument();
+      await user.type(screen.getByLabelText(/Calidad/), "Ana");
+      await user.click(enviar());
+      await entregado({ operacion: 1, kg: "207.00", bultos: 2, bobinas: [11, 12], calidad_por: "Ana", observaciones: "" });
+    });
+
+    it("deja entregar por kilos lo que no tiene bobina", async () => {
+      const user = abrir(entregas({ listos: [{ ...conBobinas, kg: "330.38" }] }));
+      await user.click(await desdeExtrusion());
+      await user.click(screen.getByRole("button", { name: "Entregar los 20 kg que no tienen bobina anotada" }));
+      expect(screen.getByLabelText(/Kg que entregas/)).toHaveValue("20");
+      await user.type(screen.getByLabelText(/Cuántos rollos/), "1");
+      await user.type(screen.getByLabelText(/Calidad/), "Ana");
+      await user.click(enviar());
+      await entregado({ operacion: 1, kg: "20.00", bultos: 1, calidad_por: "Ana", observaciones: "" });
+    });
+
+    it("desde un área de paso descuenta la merma del peso", async () => {
+      const user = abrir(entregas({ listos: [], de_paso: [{ ...enRefilado, kg: "207.00", bobinas: bobinas.slice(0, 2) }] }));
+      await user.click(await screen.findByRole("button", { name: "Entregar OT-00005 desde Refilado" }));
+      await user.click(casilla(/Bobina 2 /));
+      await user.click(screen.getByRole("button", { name: "Una parte se perdió" }));
+      await user.type(screen.getByLabelText(/Kg que se perdieron/), "4");
+      expect(screen.getByLabelText(/Kg que entregas/)).toHaveValue("100");
+      await user.type(screen.getByLabelText(/Calidad/), "Ana");
+      await user.click(enviar());
+      await entregado({ operacion: 1, kg: "100.00", bultos: 1, bobinas: [11], calidad_por: "Ana", observaciones: "", area_origen: 7, kg_merma: "4.00" });
+    });
+
+    it("al recibir se quita la que no llegó", async () => {
+      const user = abrir(entregas({ en_transito: [{ ...entrega, kg: "207.00", bobinas: bobinas.slice(0, 2).map(b => ({ ...b, llego: true })) }] }));
+      await user.click(await screen.findByRole("button", { name: "Llegó menos en WIP-00009" }));
+      await user.click(casilla(/Bobina 1 /));
+      expect(screen.getByLabelText(/Kg que llegaron/)).toHaveValue("103");
+      await user.click(screen.getByRole("button", { name: "Falta un rollo" }));
+      await user.click(screen.getByRole("button", { name: "Confirmar" }));
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/9/recibir/", { kg: "103.00", motivo: "Falta un rollo", bobinas: [12] }));
+    });
+  });
+
   it("quien solo consulta no ve acciones", async () => {
     abrir(entregas({ puede_ejecutar: false, de_paso: [enRefilado] }));
     expect(await screen.findByRole("button", { name: "Ver comprobante WIP-00009" })).toBeInTheDocument();

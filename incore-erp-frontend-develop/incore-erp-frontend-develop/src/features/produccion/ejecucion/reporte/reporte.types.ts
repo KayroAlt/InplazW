@@ -26,6 +26,14 @@ export interface Parada {
   usuario: string;
 }
 
+/** Kg de un tipo; «con_defecto» son las bobinas y paquetes no conformes. */
+export interface TipoDesperdicio {
+  tipo: "color_malo" | "recorte" | "otro" | "con_defecto" | "fuera_de_ruta";
+  nombre: string;
+  /** null si hay registros en unidades sin peso. */
+  kg: string | null;
+}
+
 export interface AreaReporte {
   id: number;
   clave: string;
@@ -46,6 +54,8 @@ export interface AreaReporte {
   kg_producido: string | null;
   kg_no_conforme: string | null;
   kg_desperdicio: string | null;
+  /** Vacío si no hubo. */
+  desperdicio_tipos: TipoDesperdicio[];
   kg_por_entregar: string | null;
   /** null en la primera área. Negativo si se anotó más de lo recibido. */
   kg_por_procesar: string | null;
@@ -79,5 +89,7 @@ export interface ReporteId extends Pick<IdBasico, "orden_produccion" | "pedido" 
   kg_almacenes: string | null;
   /** null si no entró nada o si hay registros sin peso. */
   cuadre: Cuadre | null;
+  /** De todas las áreas: suma lo mismo que «Desperdicio» en el cuadre. */
+  desperdicio_tipos: TipoDesperdicio[];
   areas: AreaReporte[];
 }

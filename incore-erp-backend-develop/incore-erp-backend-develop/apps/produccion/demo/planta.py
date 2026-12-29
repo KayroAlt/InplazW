@@ -11,8 +11,9 @@ from apps.comercial.services.peso_service import calcular_pesos_detalle
 from apps.inventario.models import Mezcla
 from apps.inventario.services import mezclado_service as mezclado
 from apps.inventario.services import tintas_service as tintas
-from apps.produccion.models import OrdenProduccion, PlanProduccion
+from apps.produccion.models import OrdenProduccion, PlanProduccion, ProduccionOperacion
 from apps.produccion.services import (
+    bobinas_service as bobinas,
     cola_trabajo_service as cola,
     control_produccion_service as calidad,
     ejecucion_produccion_service as ejecucion,
@@ -28,6 +29,8 @@ EXT, FLEX, CONF, REF = "extrusion", "flexografia", "confeccion", "refilado"
 AREA = {EXT: "Extrusión", FLEX: "Flexografía", CONF: "Confección", REF: "Refilado"}
 LA_PAZ = ZoneInfo("America/La_Paz")
 OPERADORES = ("Operador A", "Operador B", "Operador C", "Operador D")
+# Lo demás se anota como «otro».
+DESPERDICIO = {EXT: "color_malo", CONF: "recorte", REF: "recorte"}
 CENTESIMA = Decimal("0.01")
 KG_POR_BULTO = 40
 
@@ -167,8 +170,10 @@ class Planta:
         comun = {
             "operadores": OPERADORES[t.piezas % len(OPERADORES)], "observaciones": "", "hora_fin": None,
             "hora_inicio": (ahora - timedelta(minutes=minutos)).astimezone(LA_PAZ).time().replace(second=0, microsecond=0),
-            "scrap_kg": scrap, "scrap_motivo": "Arranque y ajuste" if scrap else "",
+            "scrap_kg": scrap, "scrap_tipo": DESPERDICIO.get(proceso, "merma_normal"),
+            "scrap_motivo": "Arranque y ajuste" if scrap and proceso == FLEX else "",
         }
+        entra = "" if proceso == EXT else self._bobina_que_entra(t, proceso)
         cono, forro = (Decimal(0), Decimal("0.30")) if proceso == CONF else (Decimal("1.20"), Decimal("0.15"))
         pesaje = {
             "peso_bruto": kg + cono + forro, "peso_cono": cono, "peso_forro": forro,
@@ -179,19 +184,39 @@ class Planta:
             salidas = [
                 {**pesaje, "peso_bruto": neto + cono + forro} for neto in (mitad, kg - mitad)
             ]
-            registro.registrar_corte(t.etapas[REF], self.usuario, {**comun, "bobina": f"B-{t.piezas:02d}", "peso": kg + scrap, "salidas": salidas})
+            registro.registrar_corte(t.etapas[REF], self.usuario, {**comun, "bobina": entra, "peso": kg + scrap, "salidas": salidas})
         else:
             unidades = self._unidades(t, kg) if proceso == CONF else None
             registro.registrar_pieza(t.etapas[proceso], self.usuario, {
                 **comun, **pesaje, "unidades": unidades,
-                "bobina_entrada": f"B-{t.piezas:02d}" if proceso == FLEX else "",
+                "bobina_entrada": entra if proceso == FLEX else "",
                 "peso_entrada": kg + scrap if proceso == FLEX else None, "metros": None,
             })
             if proceso == CONF:
                 registro.registrar_bobina(t.etapas[CONF], self.usuario, {
-                    **comun, "scrap_kg": None, "scrap_motivo": "", "bobina": f"B-{t.piezas:02d}", "peso": kg + scrap, "unidades": unidades,
+                    **comun, "scrap_kg": None, "scrap_motivo": "", "bobina": entra, "peso": kg + scrap, "unidades": unidades,
                 })
         t.listo[proceso] += kg if conforme else 0
+
+    @staticmethod
+    def _etapa(t: Trabajo, proceso: str) -> ProduccionOperacion:
+        return ProduccionOperacion.objects.select_related("orden_ruta").get(id=t.etapas[proceso])
+
+    def _bobina_que_entra(self, t: Trabajo, proceso: str) -> str:
+        """La siguiente de las que llegaron. Si ya se usaron todas, se marca como un resto."""
+        operacion = self._etapa(t, proceso)
+        quedan = bobinas.sin_usar(operacion, bobinas.ubicar([t.orden.id]))
+        return bobinas.numero(quedan[0]) if quedan else f"B-{t.piezas:02d}"
+
+    @staticmethod
+    def _bobinas_para(t: Trabajo, proceso: str, kg: Decimal) -> tuple[Decimal, list[int]]:
+        """La primera y las que quepan con ella en `kg`, y lo que pesan juntas; sin bobinas, se entrega por kilos."""
+        elegidas, total = [], Decimal(0)
+        for pieza in bobinas.ubicar([t.orden.id]).get((t.etapas[proceso], None, False), []):
+            if not elegidas or total + pieza.peso_neto <= kg:
+                elegidas.append(pieza.id)
+                total += pieza.peso_neto
+        return (total, elegidas) if elegidas else (kg, [])
 
     @staticmethod
     def _unidades(t: Trabajo, kg: Decimal) -> int:
@@ -219,6 +244,8 @@ class Planta:
         `diferencia` es el motivo de haber recibido menos; `opciones` pasan a wip_service.entregar.
         """
         kg = t.listo[proceso] if kg is None else dec(kg)
+        if opciones.get("destino") or wip.destino_de(self._etapa(t, proceso)):  # A Almacenes se entrega por kilos.
+            kg, opciones["bobinas"] = self._bobinas_para(t, proceso, kg)
         opciones.setdefault("bultos", max(round(kg / KG_POR_BULTO), 1))
         entrega = wip.entregar(self.usuario, t.etapas[proceso], kg, **opciones)
         t.listo[proceso] -= kg
