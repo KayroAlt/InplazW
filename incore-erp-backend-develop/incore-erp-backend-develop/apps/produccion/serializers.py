@@ -234,6 +234,24 @@ class EntregarWipInputSerializer(serializers.Serializer):
     bobinas = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=1000, required=False, default=list)
 
 
+class LineaNepaInputSerializer(serializers.Serializer):
+    operacion = serializers.IntegerField(min_value=1)
+    area_origen = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
+    kg = CantidadPositivaField()
+    unidades = serializers.IntegerField(min_value=1, max_value=99_999_999)
+    bultos = serializers.IntegerField(min_value=1, max_value=99_999)
+
+
+class EmitirNepaInputSerializer(serializers.Serializer):
+    lineas = LineaNepaInputSerializer(many=True, allow_empty=False)
+    calidad_por = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    observaciones = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+
+
+class RecibirNepaInputSerializer(serializers.Serializer):
+    recibio = serializers.CharField(max_length=150)
+
+
 class MermaDePasoInputSerializer(serializers.Serializer):
     operacion = serializers.IntegerField(min_value=1)
     area_origen = serializers.IntegerField(min_value=1)

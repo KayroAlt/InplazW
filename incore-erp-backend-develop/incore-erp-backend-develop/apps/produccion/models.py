@@ -1093,6 +1093,28 @@ class DetalleTransferenciaProduccion(models.Model):
         )
 
 
+class NotaNepa(models.Model):
+    """
+    Nota de entrega de producto terminado a Almacenes: uno o más ID de una misma área.
+
+    Cada ID es una `EntregaProduccion` con sus kg, unidades y bultos. Se emite, se recibe y se
+    rechaza completa, así que sus entregas comparten estado, fechas y quien entregó y autorizó.
+    """
+
+    numero = models.CharField(max_length=20,unique=True,)
+    turno = models.CharField(max_length=10,choices=RegistroPieza.Turno.choices,)
+    recibio = models.CharField(max_length=150,blank=True,default="",help_text="Quién la recibió en Almacenes, como referencia. La autoriza quien la cierra")
+
+    class Meta:
+        db_table = "nota_nepa"
+        verbose_name = "Nota NEPA"
+        verbose_name_plural = "Notas NEPA"
+        ordering = ["-id"]
+
+    def __str__(self):
+        return self.numero
+
+
 class EntregaProduccion(models.Model):
     """
     Kg que una etapa entrega a otra (WIP) o, si es la última, a Almacenes (NEPA). Puede ser
@@ -1117,7 +1139,9 @@ class EntregaProduccion(models.Model):
         RETORNADA = "retornada", "Volvió a producción"
         BAJA = "baja", "Dada de baja"
 
-    numero = models.CharField(max_length=20,unique=True,)
+    # Las entregas de una nota llevan el número de la nota.
+    numero = models.CharField(max_length=20,)
+    nota = models.ForeignKey("produccion.NotaNepa",on_delete=models.PROTECT,null=True,blank=True,related_name="entregas",help_text="Solo en una NEPA")
     operacion_origen = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,related_name="entregas_emitidas",)
     operacion_destino = models.ForeignKey("produccion.ProduccionOperacion",on_delete=models.PROTECT,null=True,blank=True,related_name="entregas_recibidas",help_text="Vacío, y sin área de destino: entrega de producto terminado a Almacenes (NEPA)")
     area_origen = models.ForeignKey("recursos.AreaProduccion",on_delete=models.PROTECT,null=True,blank=True,related_name="salidas_fuera_de_ruta",help_text="Área de paso de la que sale. Vacío: sale de la propia etapa")
@@ -1126,6 +1150,7 @@ class EntregaProduccion(models.Model):
     motivo_desvio = models.CharField(max_length=255,blank=True,default="",help_text="Por qué el material se mueve fuera de la ruta")
     kg = models.DecimalField(max_digits=12,decimal_places=2,)
     bultos = models.PositiveIntegerField(null=True,blank=True,help_text="Cuántos rollos o paquetes se entregan. Vacío: no se anotó")
+    unidades = models.PositiveIntegerField(null=True,blank=True,help_text="Solo en una NEPA: bolsas o rollos que se entregan. Vacío: no se anotó")
     estado = models.CharField(max_length=20,choices=Estado.choices,default=Estado.EN_TRANSITO,)
     calidad_por = models.CharField(max_length=150,blank=True,help_text="Quién dio el visto bueno de Calidad a esta entrega")
     observaciones = models.CharField(max_length=255,blank=True,)
@@ -1149,6 +1174,7 @@ class EntregaProduccion(models.Model):
         verbose_name_plural = "Entregas entre áreas"
         ordering = ["-entregada_en", "-id"]
         constraints = [
+            models.UniqueConstraint(fields=["numero"],condition=Q(nota__isnull=True),name="entrega_produccion_numero"),
             models.CheckConstraint(condition=Q(kg__gt=0),name="entrega_produccion_kg_positivo"),
             models.CheckConstraint(
                 condition=Q(estado="recibida",kg_recibidos__gt=0,kg_recibidos__lte=models.F("kg"))

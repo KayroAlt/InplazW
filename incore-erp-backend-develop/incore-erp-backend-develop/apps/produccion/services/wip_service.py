@@ -8,8 +8,9 @@ Reglas aún por confirmar con la planta, reunidas aquí para cambiarlas en un so
 - Fuera de la ruta: el material puede pasar por cualquier otra área, con motivo, y seguir desde ahí.
   La etapa de origen lo conserva a su cargo, así que ni su producción ni el avance del ID cambian.
   Saltarse una etapa no la reemplaza: el área solo lo tiene de paso.
-- NEPA: siempre en kg y por partes. Si Almacenes recibe menos, la diferencia queda por aclarar
-  (`aclarar_diferencia`); si rechaza, los kg vuelven a la última etapa.
+- NEPA: sale con su nota (nota_nepa_service) y Almacenes la recibe completa; si la rechaza, los kg
+  vuelven a la última etapa. `aclarar_diferencia` cierra las que se recibieron con menos kg antes de
+  esta regla.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from apps.produccion.models import (
     BobinaEntregada,
     EntregaProduccion,
     MermaProduccion,
+    NotaNepa,
     OrdenProduccion,
     ProduccionOperacion,
     SecuenciaOrdenProduccion,
@@ -226,6 +228,13 @@ def falta_entregar_a_almacenes(orden, saldo: SaldoEtapa) -> bool:
         # Sin peso por unidad no se sabe cuánto queda: basta una entrega con el ID terminado.
         return saldo.aceptado + saldo.en_transito <= 0
     return saldo.por_entregar > 0
+
+
+def puede_corregir(orden, saldo: SaldoEtapa) -> bool:
+    """El ID terminó y la última etapa conserva kg: lo anotado se puede corregir antes de que salgan."""
+    return orden.estado == OrdenProduccion.Estado.COMPLETADA and (
+        saldo.por_entregar > 0 if saldo.por_entregar is not None else falta_entregar_a_almacenes(orden, saldo)
+    )
 
 
 def nepa_cerrada(orden, saldo: SaldoEtapa) -> bool:
@@ -456,15 +465,19 @@ def _elegir_bobinas(operacion, area_origen, sin_procesar: bool, ids: list[int], 
 def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", observaciones: str = "", *,
              destino: int | None = None, area_origen: int | None = None, sin_procesar: bool = False,
              motivo: str = "", kg_merma: Decimal | None = None, bultos: int | None = None,
-             bobinas: list[int] | None = None) -> EntregaProduccion:
+             bobinas: list[int] | None = None, nota: NotaNepa | None = None,
+             unidades: int | None = None) -> EntregaProduccion:
     """
     Saca kg de una etapa, o del área de paso `area_origen`, hacia la ruta o hacia el área `destino`.
 
     `bobinas`: las piezas que van, entre áreas. Vacío: se entrega por kilos.
+    `nota` y `unidades`: solo hacia Almacenes; ver nota_nepa_service.emitir.
     """
     orden, operacion = _bloquear_operacion(operacion_id)
     desde = _area(area_origen) if area_origen else None
     hacia = _elegir_destino(operacion, desde, sin_procesar, destino)
+    if hacia.es_nepa and nota is None:
+        raise WipError("El producto terminado se entrega a Almacenes con una nota NEPA.")
     vuelve = hacia.etapa is not None and hacia.etapa.id == operacion.id
     _exigir_orden_abierta(orden, operacion, sin_procesar)
     if hacia.etapa and hacia.etapa.estado == EstadoEtapa.COMPLETADA and (sin_procesar or not vuelve):
@@ -489,8 +502,6 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
             raise WipError("Indique quién dio el visto bueno de Calidad.")
 
     if bobinas:
-        if hacia.es_nepa:
-            raise WipError("A Almacenes se entrega por kilos.")
         bobinas = _elegir_bobinas(operacion, desde, sin_procesar, bobinas, kg)
         bultos = len(bobinas)
     disponible = _disponible(operacion, desde, sin_procesar)
@@ -503,7 +514,7 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
     if kg_merma:
         _crear_merma(usuario, operacion, desde, sin_procesar, kg_merma, motivo or f"Desperdicio al pasar por {desde.nombre}")
     entrega = EntregaProduccion.objects.create(
-        numero=_siguiente_numero(hacia.es_nepa), operacion_origen=operacion, operacion_destino=hacia.etapa,
+        numero=nota.numero if nota else _siguiente_numero(False), nota=nota, unidades=unidades, operacion_origen=operacion, operacion_destino=hacia.etapa,
         area_origen=desde, area_destino=hacia.area, sin_procesar=sin_procesar, motivo_desvio=motivo, kg=kg,
         bultos=bultos, calidad_por=calidad_por, observaciones=observaciones, entregada_por=usuario,
     )
@@ -532,8 +543,10 @@ def _bloquear_entrega(entrega_id: int) -> EntregaProduccion:
     return EntregaProduccion.objects.get(id=entrega_id)
 
 
-def _entrega_en_transito(entrega_id: int) -> EntregaProduccion:
+def _entrega_en_transito(entrega_id: int, con_nota: bool = False) -> EntregaProduccion:
     entrega = _bloquear_entrega(entrega_id)
+    if entrega.nota_id and not con_nota:
+        raise WipError("Almacenes recibe la nota completa, con todos sus ID. Hágalo en NEPA.")
     if entrega.estado != Estado.EN_TRANSITO:
         raise WipError(f"La entrega {entrega.numero} ya está {entrega.get_estado_display().lower()}.")
     return entrega
@@ -545,7 +558,7 @@ def _cerrar(entrega, usuario, estado, motivo, kg_recibidos=None) -> EntregaProdu
     entrega.motivo = motivo
     entrega.cerrada_por = usuario
     entrega.cerrada_en = timezone.now()
-    entrega.save(update_fields=["estado", "kg_recibidos", "motivo", "cerrada_por", "cerrada_en", "diferencia_estado"])
+    entrega.save(update_fields=["estado", "kg_recibidos", "motivo", "cerrada_por", "cerrada_en"])
     return entrega
 
 
@@ -576,9 +589,10 @@ def _exigir_que_cuadren(entrega, llegaron: set[int], kg: Decimal) -> None:
 
 
 @transaction.atomic
-def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: list[int] | None = None) -> EntregaProduccion:
-    """`bobinas`: las que llegaron, si faltó alguna. Vacío: llegaron todas."""
-    entrega = _entrega_en_transito(entrega_id)
+def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: list[int] | None = None, *,
+            con_nota: bool = False) -> EntregaProduccion:
+    """`bobinas`: las que llegaron, si faltó alguna. Vacío: llegaron todas. `con_nota`: ver nota_nepa_service.recibir."""
+    entrega = _entrega_en_transito(entrega_id, con_nota)
     if kg > entrega.kg:
         raise WipError(f"Se entregaron {cantidad_texto(entrega.kg)} kg: no se puede recibir más. Si llegó de más, devuelva la entrega.")
     falta = kg < entrega.kg
@@ -588,8 +602,6 @@ def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: li
         control = control_final(entrega.operacion_origen)
         if control is not None and control.resultado != ControlCalidad.Resultado.APROBADO:
             raise WipError("Calidad no aprobó el producto después de esta entrega: rechácela para que vuelva a producción.")
-        if falta:
-            entrega.diferencia_estado = Diferencia.PENDIENTE
     if bobinas:
         _marcar_las_que_llegaron(entrega, set(bobinas), kg)
     if falta:
@@ -598,13 +610,13 @@ def recibir(usuario, entrega_id: int, kg: Decimal, motivo: str = "", bobinas: li
 
 
 @transaction.atomic
-def devolver(usuario, entrega_id: int, motivo: str) -> EntregaProduccion:
-    return _cerrar(_entrega_en_transito(entrega_id), usuario, Estado.DEVUELTA, motivo)
+def devolver(usuario, entrega_id: int, motivo: str, *, con_nota: bool = False) -> EntregaProduccion:
+    return _cerrar(_entrega_en_transito(entrega_id, con_nota), usuario, Estado.DEVUELTA, motivo)
 
 
 @transaction.atomic
 def aclarar_diferencia(usuario, entrega_id: int, resultado: str, nota: str) -> EntregaProduccion:
-    """Cierra los kg que faltaron en una NEPA: vuelven a la última etapa o se dan de baja."""
+    """Cierra los kg que faltaron en una NEPA anterior: vuelven a la última etapa o se dan de baja."""
     entrega = _bloquear_entrega(entrega_id)
     if entrega.diferencia_estado != Diferencia.PENDIENTE:
         raise WipError(f"La entrega {entrega.numero} no tiene una diferencia por aclarar.")

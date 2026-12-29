@@ -25,7 +25,7 @@ from apps.produccion.ejecucion_views import EjecucionViewSet
 from apps.produccion.liberacion_views import LiberacionViewSet
 from apps.produccion.programacion_views import CronogramaViewSet
 from apps.produccion.registro_views import RegistroViewSet
-from apps.produccion.wip_views import WipViewSet
+from apps.produccion.wip_views import NotaNepaViewSet, WipViewSet
 from apps.produccion.revision_tecnica_views import (
     RevisionTecnicaOfertaViewSet,
     RevisionTecnicaProductoViewSet,
@@ -57,6 +57,8 @@ router.register(r"cronogramas", CronogramaViewSet, basename="cronograma")
 router.register(r"ejecucion", EjecucionViewSet, basename="ejecucion")
 # Registro por área: hoja de trabajo del operador en cada etapa.
 router.register(r"registro", RegistroViewSet, basename="registro")
+# Notas NEPA: van antes de WIP, que comparte la ruta.
+router.register(r"wip/notas", NotaNepaViewSet, basename="nota-nepa")
 # WIP: entregas entre áreas, movimientos y kardex por ID.
 router.register(r"wip", WipViewSet, basename="wip")
 router.register(r"liberacion", LiberacionViewSet, basename="liberacion")

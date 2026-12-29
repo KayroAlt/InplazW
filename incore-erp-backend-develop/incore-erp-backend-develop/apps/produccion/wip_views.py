@@ -2,7 +2,7 @@
 API de las pantallas WIP y NEPA: /api/v1/produccion/wip/
 
 Lectura: cualquier usuario autenticado. Entregar, recibir, devolver y aclarar: Operador o Jefe de
-Producción. La última etapa entrega a Almacenes (NEPA) con las mismas acciones.
+Producción. La última etapa entrega a Almacenes con notas NEPA: /api/v1/produccion/wip/notas/
 """
 from datetime import date, timedelta
 
@@ -17,10 +17,13 @@ from apps.produccion.permisos import EjecucionProduccionPermission
 from apps.produccion.serializers import (
     AclararDiferenciaInputSerializer,
     DevolverWipInputSerializer,
+    EmitirNepaInputSerializer,
     EntregarWipInputSerializer,
     MermaDePasoInputSerializer,
+    RecibirNepaInputSerializer,
     RecibirWipInputSerializer,
 )
+from apps.produccion.services import nota_nepa_service as nepas
 from apps.produccion.services import wip_consulta_service as consulta
 from apps.produccion.services import wip_service as svc
 from apps.produccion.services.formato import cantidad_texto
@@ -40,6 +43,59 @@ def _fecha(request, nombre: str) -> date | None:
         return date.fromisoformat(valor)
     except ValueError:
         raise ValidationError({nombre: "Use el formato AAAA-MM-DD."})
+
+
+def _filtros(request) -> dict:
+    """Los que comparten los movimientos y las notas."""
+    estado = request.query_params.get("estado", "")
+    if estado and estado not in EntregaProduccion.Estado.values:
+        raise ValidationError({"estado": "Estado no válido."})
+    try:
+        pagina = max(int(request.query_params.get("pagina", 1)), 1)
+    except ValueError:
+        raise ValidationError({"pagina": "Debe ser un número."})
+    return {
+        "estado": estado, "desde": _fecha(request, "desde"), "hasta": _fecha(request, "hasta"), "pagina": pagina,
+        "busqueda": request.query_params.get("busqueda", "").strip(), "con_diferencia": request.query_params.get("con_diferencia") == "1",
+    }
+
+
+class NotaNepaViewSet(viewsets.ViewSet):
+    permission_classes = [IsAuthenticated, EjecucionProduccionPermission]
+    lookup_value_regex = r"\d+"
+
+    def _ejecutar(self, fn, mensaje, codigo=status.HTTP_200_OK):
+        try:
+            nota = fn()
+        except svc.WipError as error:
+            return Response({"exito": False, "mensaje": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"exito": True, "mensaje": f"{nota.numero} {mensaje}", "nota": nota.id, "numero": nota.numero}, status=codigo)
+
+    def list(self, request):
+        return Response(consulta.notas_nepa(**_filtros(request)))
+
+    def retrieve(self, request, pk=None):
+        data = consulta.nota_nepa(int(pk))
+        if data is None:
+            raise NotFound("La nota no existe.")
+        return Response(data)
+
+    def create(self, request):
+        """Producción entrega uno o más ID de una misma área."""
+        datos = _validar(EmitirNepaInputSerializer, request)
+        lineas = [nepas.Linea(**linea) for linea in datos.pop("lineas")]
+        return self._ejecutar(lambda: nepas.emitir(request.user, lineas, **datos), "va en camino a Almacenes.", status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def recibir(self, request, pk=None):
+        """El encargado de Almacenes autoriza la nota completa."""
+        datos = _validar(RecibirNepaInputSerializer, request)
+        return self._ejecutar(lambda: nepas.recibir(request.user, int(pk), datos["recibio"]), "quedó recibida en Almacenes.")
+
+    @action(detail=True, methods=["post"], url_path="no-recibir")
+    def no_recibir(self, request, pk=None):
+        datos = _validar(DevolverWipInputSerializer, request)
+        return self._ejecutar(lambda: nepas.no_recibir(request.user, int(pk), datos["motivo"]), "no se recibió: el producto sigue en su área.")
 
 
 class WipViewSet(viewsets.ViewSet):
@@ -71,21 +127,10 @@ class WipViewSet(viewsets.ViewSet):
 
     @action(detail=False, methods=["get"])
     def movimientos(self, request):
-        estado = request.query_params.get("estado", "")
-        if estado and estado not in EntregaProduccion.Estado.values:
-            raise ValidationError({"estado": "Estado no válido."})
         tipo = request.query_params.get("tipo", "")
         if tipo and tipo not in consulta.TIPOS:
             raise ValidationError({"tipo": "Tipo no válido."})
-        try:
-            pagina = max(int(request.query_params.get("pagina", 1)), 1)
-        except ValueError:
-            raise ValidationError({"pagina": "Debe ser un número."})
-        return Response(consulta.movimientos(
-            estado, _fecha(request, "desde"), _fecha(request, "hasta"),
-            request.query_params.get("busqueda", "").strip(), pagina, tipo,
-            con_diferencia=request.query_params.get("con_diferencia") == "1",
-        ))
+        return Response(consulta.movimientos(tipo=tipo, **_filtros(request)))
 
     @action(detail=False, methods=["get"], url_path=r"kardex/(?P<orden_id>\d+)")
     def kardex(self, request, orden_id=None):

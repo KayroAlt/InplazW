@@ -128,11 +128,11 @@ class ElegirBobinasTests(BobinasBase):
         self.llego(self.llevar(40, self.b2, operacion=self.confeccion, sin_procesar=True, area_origen=self.refilado.id), 40)
         self.assertEqual(self.disponibles(), ["1", "2"])
 
-    def test_a_almacenes_va_por_kilos(self):
+    def test_a_almacenes_solo_va_con_una_nota(self):
         self.llego(self.llevar(100, self.b1, self.b2), 100)
         self.accion(self.confeccion, "iniciar")
         paquete = self.pieza(self.confeccion, 50, unidades=2500)["id"]
-        with self.assertRaisesMessage(wip.WipError, "por kilos"):
+        with self.assertRaisesMessage(wip.WipError, "con una nota NEPA"):
             wip.entregar(self.operador, self.confeccion.id, 50, "Ana", bobinas=[paquete])
 
 

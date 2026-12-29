@@ -17,6 +17,7 @@ from apps.produccion.services import (
     cola_trabajo_service as cola,
     control_produccion_service as calidad,
     ejecucion_produccion_service as ejecucion,
+    nota_nepa_service as nepas,
     programacion_service as prog,
     registro_service as registro,
     wip_service as wip,
@@ -239,13 +240,14 @@ class Planta:
     # ── Entregas: WIP y NEPA ─────────────────────────────────────────────────
 
     def entregar(self, t: Trabajo, proceso: str, kg=None, recibidos=None, diferencia: str = "", recibir: bool = True, **opciones):
-        """Entrega a la etapa siguiente o, desde la última, a Almacenes. Sin `kg`, todo lo listo.
+        """Entrega a la etapa siguiente o a otra área. Sin `kg`, todo lo listo. Desde la última, con una NEPA.
 
         `diferencia` es el motivo de haber recibido menos; `opciones` pasan a wip_service.entregar.
         """
         kg = t.listo[proceso] if kg is None else dec(kg)
-        if opciones.get("destino") or wip.destino_de(self._etapa(t, proceso)):  # A Almacenes se entrega por kilos.
-            kg, opciones["bobinas"] = self._bobinas_para(t, proceso, kg)
+        if not opciones.get("destino") and wip.destino_de(self._etapa(t, proceso)) is None:
+            return self.entregar_nepa([(t, kg)], proceso, recibir, **opciones)
+        kg, opciones["bobinas"] = self._bobinas_para(t, proceso, kg)
         opciones.setdefault("bultos", max(round(kg / KG_POR_BULTO), 1))
         entrega = wip.entregar(self.usuario, t.etapas[proceso], kg, **opciones)
         t.listo[proceso] -= kg
@@ -254,9 +256,26 @@ class Planta:
             wip.recibir(self.usuario, entrega.id, kg if recibidos is None else dec(recibidos), diferencia)
         return entrega
 
-    def devolver_entrega(self, t: Trabajo, proceso: str, entrega, motivo: str) -> None:
-        wip.devolver(self.usuario, entrega.id, motivo)
-        t.listo[proceso] += entrega.kg
+    def entregar_nepa(self, trabajos: list, proceso: str, recibir: bool = True, calidad_por: str = "", observaciones: str = ""):
+        """Una nota con uno o más ID. `trabajos`: cada uno con sus kg; None es todo lo listo."""
+        lineas = []
+        for t, kg in trabajos:
+            kg = t.listo[proceso] if kg is None else kg
+            unidades, bultos = nepas.por_entregar(self._etapa(t, proceso))
+            if unidades is None or kg != t.listo[proceso]:
+                unidades = min(filter(None, (unidades, max(round(kg / t.peso), 1) if proceso == CONF else max(round(kg / KG_POR_BULTO), 1))))
+                bultos = None
+            lineas.append(nepas.Linea(t.etapas[proceso], kg, unidades, bultos or max(round(kg / KG_POR_BULTO), 1)))
+            t.listo[proceso] -= kg
+        nota = nepas.emitir(self.usuario, lineas, calidad_por, observaciones)
+        if recibir:
+            self.reloj.pasar(15)
+            nepas.recibir(self.usuario, nota.id, "Operador de Almacenes")
+        return nota
+
+    def rechazar_nepa(self, t: Trabajo, proceso: str, nota, motivo: str) -> None:
+        nepas.no_recibir(self.usuario, nota.id, motivo)
+        t.listo[proceso] += sum(e.kg for e in nota.entregas.all())
 
     # ── Tintas ───────────────────────────────────────────────────────────────
 

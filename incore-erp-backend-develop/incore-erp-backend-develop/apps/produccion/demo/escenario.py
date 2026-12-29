@@ -605,7 +605,7 @@ class _Carga:
             self._repartir("A1", CONF, kg("A1"), 6, antes(1, 8.5), antes(1, 17))
             self._terminar("A1", CONF, antes(1, 18))
 
-            # A2: impreso; Almacenes recibe menos en la última NEPA y la diferencia queda por aclarar.
+            # A2: impreso; sale una NEPA parcial con el ID abierto y el resto al terminar.
             salida = kg("A2") - 12
             self._empezar("A2", EXT, antes(0, 8.2), kg("A2"))
             self._repartir("A2", EXT, salida, 8, antes(0, 9), antes(1, 16), scrap=12)
@@ -616,9 +616,9 @@ class _Carga:
             self._terminar("A2", FLEX, antes(2, 22))
             self._empezar("A2", CONF, antes(3, 8), salida - 10)
             self._repartir("A2", CONF, salida - 18, 8, antes(3, 9), antes(4, 15), scrap=8)
-            self._terminar("A2", CONF, antes(4, 16), kg=300)
-            self.reloj.en(antes(5, 10), lambda: planta.entregar(
-                t["A2"], CONF, recibidos=t["A2"].listo[CONF] - Decimal("6"), diferencia="Faltó un paquete al contar"))
+            self.reloj.en(antes(4, 15.5), lambda: planta.entregar(t["A2"], CONF, kg=300, calidad_por="Control de Calidad"))
+            self._terminar("A2", CONF, antes(4, 16), entregar=False)
+            self.reloj.en(antes(5, 10), lambda: planta.entregar(t["A2"], CONF))
 
             # A3: bobina impresa con corte a medida; devuelve la mezcla que sobró.
             salida = kg("A3") - 25
@@ -682,10 +682,10 @@ class _Carga:
             total = kg("A4") - 20 - 6
             self._empezar("A4", CONF, f(0.30), total)
             self._repartir("A4", CONF, total - 12, 8, f(0.32), f(0.66), scrap=12)
+            self.reloj.en(f(0.67), lambda: planta.entregar(t["A4"], CONF, kg=500, calidad_por="Control de Calidad"))
             self._terminar("A4", CONF, f(0.68), entregar=False)
-            self.reloj.en(f(0.70), lambda: planta.entregar(t["A4"], CONF, kg=500))
             self.reloj.en(f(0.76), lambda: self.entregas.update(nepa=planta.entregar(t["A4"], CONF, recibir=False)))
-            self.reloj.en(f(0.80), lambda: planta.devolver_entrega(t["A4"], CONF, self.entregas["nepa"], "Paquetes sin etiqueta"))
+            self.reloj.en(f(0.80), lambda: planta.rechazar_nepa(t["A4"], CONF, self.entregas["nepa"], "Paquetes sin etiqueta"))
             self.reloj.en(f(0.88), lambda: planta.entregar(t["A4"], CONF, recibir=False))
 
             # A6: una bobina no conforme; Flexografía a medias.
