@@ -761,3 +761,16 @@
     display: none;
   }
 }
+
+/* Más kilos anotados que recibidos: avisa sin impedir guardar. */
+.reg-demas {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--pid-badge-pend-bg);
+  color: var(--pid-badge-pend);
+  font-size: 16px;
+}
+
+.reg-demas p {
+  margin: 4px 0 0;
+}

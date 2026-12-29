@@ -224,7 +224,13 @@ def nepa(usuario) -> dict:
 
 
 def _inicio(dia: date) -> datetime:
-    return timezone.make_aware(datetime.combine(dia, time.min))
+    """Medianoche en Bolivia: el servidor trabaja en UTC y cortaría el día a las 20:00."""
+    return datetime.combine(dia, time.min, tzinfo=prog.ZONA_OPERATIVA)
+
+
+def hoy() -> date:
+    """Día del calendario en Bolivia, el mismo que muestra la pantalla."""
+    return timezone.localtime(timezone.now(), prog.ZONA_OPERATIVA).date()
 
 
 def _coinciden(busqueda: str) -> Q:

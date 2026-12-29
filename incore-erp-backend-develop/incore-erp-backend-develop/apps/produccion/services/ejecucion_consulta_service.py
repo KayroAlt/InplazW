@@ -131,6 +131,8 @@ def _wip_json(orden, operacion, control, destino, saldo):
         "por_aclarar": prog._q(saldo.por_aclarar),
         "falta_entregar": destino is not None or wip.falta_entregar_a_almacenes(orden, saldo),
         "recibido": None if saldo.es_primera else prog._q(saldo.recibido),
+        # Lo recibido menos lo que salió a otra área sin trabajar: contra esto se compara lo anotado.
+        "material": None if saldo.es_primera else prog._q(saldo.material),
         "por_recibir": prog._q(saldo.por_recibir),
         "por_procesar": prog._q(saldo.por_procesar),
         "entregado": prog._q(saldo.entregado),

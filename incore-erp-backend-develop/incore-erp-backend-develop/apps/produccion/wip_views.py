@@ -24,7 +24,6 @@ from apps.produccion.serializers import (
 from apps.produccion.services import wip_consulta_service as consulta
 from apps.produccion.services import wip_service as svc
 from apps.produccion.services.formato import cantidad_texto
-from apps.produccion.services.programacion_service import jornada_operativa
 
 
 def _validar(serializer, request) -> dict:
@@ -101,7 +100,7 @@ class WipViewSet(viewsets.ViewSet):
         area = request.query_params.get("area", "")
         if area and not area.isdigit():
             raise ValidationError({"area": "Área no válida."})
-        hasta = _fecha(request, "hasta") or jornada_operativa()
+        hasta = _fecha(request, "hasta") or consulta.hoy()
         desde = _fecha(request, "desde") or hasta - timedelta(days=6)
         if desde > hasta:
             raise ValidationError({"desde": "Debe ser anterior a «hasta»."})
