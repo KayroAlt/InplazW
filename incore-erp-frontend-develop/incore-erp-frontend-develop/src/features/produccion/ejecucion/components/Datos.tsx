@@ -38,7 +38,7 @@ function DatosEtapa({ operacion: o, avance, elige, ocupado, onMaquina }: {
       {o.calidad_final?.resultado === "aprobado" && <p className="reg-nota">Calidad aprobada por {o.calidad_final.usuario} el {fechaHora(o.calidad_final.fecha)}{o.calidad_final.observaciones && `: ${o.calidad_final.observaciones}`}</p>}
       {o.motivo_cierre && <p className="reg-nota">Motivo al terminar: {o.motivo_cierre}</p>}
       {o.reaperturas.slice(o.paso === "producir" || o.paso === "calidad" ? 1 : 0).map(r => (
-        <p key={r.id} className="reg-nota">Reabierta por {r.usuario} el {fechaHora(r.fecha)}: {r.motivo}. Rechazo de Calidad: {r.rechazo || "sin detalle"}</p>
+        <p key={r.id} className="reg-nota">Reabierta por {r.usuario} el {fechaHora(r.fecha)}: {r.motivo}. Motivo del rechazo: {r.rechazo || "sin detalle"}</p>
       ))}
       {(o.resultados.length > 0 || o.mermas.length > 0) && (
         <details className="reg-mas">

@@ -1,6 +1,5 @@
 from django.db import transaction
 
-from apps.calidad.models import ControlCalidad
 from apps.produccion.models import (
     OrdenProduccion,
     ProduccionOperacion,
@@ -12,6 +11,8 @@ def completar_orden_produccion(
     orden_produccion_id,
     usuario,
 ):
+    from apps.produccion.services import wip_service as wip
+
     orden = OrdenProduccion.objects.select_for_update().get(
         id=orden_produccion_id
     )
@@ -47,10 +48,7 @@ def completar_orden_produccion(
         .order_by("numero_operacion")
         .last()
     )
-    if ultima is None or not ultima.controles_calidad.filter(
-        momento_control=ControlCalidad.MomentoControl.FINAL,
-        resultado=ControlCalidad.Resultado.APROBADO,
-    ).exists():
+    if ultima is None or not wip.calidad_aprobada(ultima):
         return {
             "exito": False,
             "mensaje": "La última etapa no tiene un control de calidad final aprobado.",

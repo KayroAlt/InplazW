@@ -253,6 +253,26 @@ def control_final(operacion) -> ControlCalidad | None:
     return None if control and operacion.reaperturas.filter(control_calidad=control).exists() else control
 
 
+def calidad_aprobada(operacion) -> bool:
+    control = control_final(operacion)
+    return control is not None and control.resultado == ControlCalidad.Resultado.APROBADO
+
+
+def rechazo_de_almacenes(orden, emitidas, control: ControlCalidad | None, saldo: SaldoEtapa) -> EntregaProduccion | None:
+    """Última NEPA que Almacenes rechazó con el ID ya terminado, mientras queden kg por entregar.
+
+    Una aprobación posterior al rechazo significa que ya se corrigió.
+    """
+    if orden.estado != OrdenProduccion.Estado.COMPLETADA or control is None:
+        return None
+    if saldo.por_entregar is not None and saldo.por_entregar <= 0:
+        return None
+    rechazadas = [
+        e for e in emitidas if e.es_nepa and e.estado == Estado.DEVUELTA and e.cerrada_en > control.fecha_control
+    ]
+    return max(rechazadas, key=lambda e: e.cerrada_en, default=None)
+
+
 def sigue_despues(entrega: EntregaProduccion) -> str:
     """A dónde va el material después de su destino. Vacío si el destino es Almacenes o una merma."""
     if entrega.operacion_destino_id:

@@ -116,6 +116,38 @@ class EntregaAAlmacenesTests(NepaBase):
         self.assertEqual((self.pantalla()["listos"][0]["kg"], self.ver()["paso"]), ("200.00", "entregar"))
         self.assertEqual(self.fases()[0]["fases"][-1]["avance"], 0.0)
 
+    def test_un_rechazo_reabre_el_id_terminado(self):
+        self.confeccionar(10000)
+        self.terminar()
+        self.assertIsNone(self.ver()["operaciones"][-1]["rechazo_almacenes"])
+        reabrir = lambda cliente=self.api: self.accion(self.confeccion, "reabrir", {"motivo": "Volver a sellar"}, cliente)
+        self.assertEqual(reabrir().status_code, 400)  # Sin rechazo sigue cerrado.
+        self.recibir(self.nepa(150), 150)
+        self.wip(f"{self.nepa(50)}/devolver", {"motivo": "Bolsas mal selladas"})
+        aviso = self.ver()["operaciones"][-1]["rechazo_almacenes"]
+        self.assertEqual((aviso["numero"], aviso["kg"], aviso["motivo"]), ("NEPA-00002", "50.00", "Bolsas mal selladas"))
+
+        self.assertEqual(reabrir(self.op).status_code, 403)
+        r = reabrir()
+        self.assertEqual(r.status_code, 200, r.data)
+        self.orden.refresh_from_db()
+        self.assertEqual((self.orden.estado, self.ver()["paso"]), ("en_proceso", "producir"))
+        etapa = self.ver()["operaciones"][-1]
+        self.assertEqual((etapa["rechazo_almacenes"], etapa["reaperturas"][0]["rechazo"]),
+                         (None, "Almacenes rechazó NEPA-00002: Bolsas mal selladas"))
+        r = self.accion(self.confeccion, "registrar-merma", {"cantidad": "10", "unidad_medida": "kg", "clasificacion": "producto_no_conforme"})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.finalizar(self.confeccion)
+        self.assertEqual(self.ver()["paso"], "calidad")
+        self.aprobar(self.confeccion)
+        self.orden.refresh_from_db()
+        self.assertEqual(self.orden.estado, "completada")
+        self.assertIsNone(self.ver()["operaciones"][-1]["rechazo_almacenes"])
+        self.assertEqual(reabrir().status_code, 400)
+        self.recibir(self.nepa(40, calidad_por=""), 40)
+        self.assertEqual(self.ver()["paso"], "completada")
+        self.assertTrue(self.pedido_data()["indicadores"]["finalizado"])
+
     def test_diferencia_queda_por_aclarar(self):
         self.confeccionar(10000)
         self.terminar()

@@ -181,9 +181,29 @@ describe("EjecucionPage", () => {
     expect(screen.queryByRole("button", { name: "Volver a producir Extrusión" })).not.toBeInTheDocument();
   });
 
+  it("un rechazo de Almacenes se ve y el jefe puede volver a producir", async () => {
+    const user = userEvent.setup();
+    const base = operacion();
+    const devuelta = operacion({
+      estado: "completada", paso: null, registros: 1,
+      wip: { ...base.wip, destino: "Almacenes", a_almacenes: true, por_entregar: "60.00", puede_entregar: true, falta_entregar: true },
+      rechazo_almacenes: { numero: "NEPA-00010", kg: "60.00", motivo: "Mojado", usuario: "Luz", fecha: "2026-12-22T15:00:00Z" },
+    });
+    const { unmount } = abrir(id({ paso: "entregar", operacion_actual: 1, operaciones: [devuelta] }));
+    expect(await screen.findByText(/Almacenes rechazó NEPA-00010, 60,00 kg/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Volver a producir Extrusión" }));
+    await user.type(screen.getByLabelText("¿Qué se debe corregir?"), "Secar y empacar");
+    await user.click(screen.getByRole("button", { name: "Volver a producir Extrusión" }));
+    expect(api.reabrir).toHaveBeenCalledWith(1, "Secar y empacar");
+    unmount();
+    abrir(id({ paso: "entregar", operacion_actual: 1, operaciones: [devuelta], puede_gestionar: false }));
+    expect(await screen.findByText(/Mojado/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Volver a producir Extrusión" })).not.toBeInTheDocument();
+  });
+
   it("muestra al operador por qué se reabrió la etapa", async () => {
     abrir(enProceso({ reaperturas: [{ id: 1, motivo: "Repetir con 40 micras", rechazo: "Micraje", usuario: "Jefe", fecha: "2026-12-22T15:00:00Z" }] }));
-    expect(await screen.findByText(/Repetir con 40 micras\. Rechazo de Calidad: Micraje/)).toBeInTheDocument();
+    expect(await screen.findByText(/Repetir con 40 micras\. Motivo del rechazo: Micraje/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Volver a producir Extrusión" })).not.toBeInTheDocument();
   });
 
