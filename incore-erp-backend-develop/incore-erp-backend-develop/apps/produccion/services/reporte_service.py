@@ -33,7 +33,7 @@ TIPOS_DESPERDICIO = {
     "recorte": "Recorte",
     "otro": "Otro",
     "con_defecto": "Con defecto",
-    "fuera_de_ruta": "Merma fuera de la ruta",
+    "fuera_de_ruta": "Desperdicio fuera de la ruta",
 }
 Estado = EntregaProduccion.Estado
 

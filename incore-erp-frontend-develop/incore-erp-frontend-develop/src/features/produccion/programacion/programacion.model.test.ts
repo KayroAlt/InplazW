@@ -114,6 +114,6 @@ describe("consolidado y formato", () => {
   it("toma el mensaje del backend", () => {
     expect(mensajeError({ details: { detail: "Línea 1: excede" } })).toBe("Línea 1: excede");
     expect(mensajeError({ details: { lineas: [{ cantidad_programada: ["Asegúrese de que este valor sea mayor"] }] } })).toContain("mayor");
-    expect(mensajeError({ message: "Network Error" })).toBe("Network Error");
+    expect(mensajeError({ message: "Elige un área." })).toBe("Elige un área.");
   });
 });

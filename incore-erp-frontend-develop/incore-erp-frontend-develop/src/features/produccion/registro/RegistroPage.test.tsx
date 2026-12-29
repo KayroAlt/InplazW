@@ -210,6 +210,7 @@ describe("RegistroPage", () => {
     await user.click(screen.getByRole("button", { name: "Guardar bobina 1" }));
     expect(screen.getByRole("alert")).toHaveTextContent("quién opera");
     await user.type(screen.getByLabelText("Operador(es)"), "Luis");
+    await user.click(screen.getByRole("button", { name: "Cambiar horas o nota" }));
     await user.type(screen.getByLabelText("Nota"), "Tensión alta");
     await user.click(screen.getByRole("button", { name: "Guardar bobina 1" }));
     expect(reg.pieza).toHaveBeenCalledWith(1, expect.objectContaining({ operadores: "Luis", peso_forro: "0.500", observaciones: "Tensión alta" }));
@@ -379,7 +380,7 @@ describe("RegistroPage", () => {
     abrir(hoja(operacion()));
     expect(await screen.findByRole("button", { name: "Terminar trabajo" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Anotar desperdicio aparte" }));
-    const form = screen.getByRole("form", { name: "Registrar merma" });
+    const form = screen.getByRole("form", { name: "Registrar desperdicio" });
     await user.type(within(form).getByLabelText("Cantidad"), "3");
     await user.click(within(form).getByRole("button"));
     expect(eje.registrarMerma).toHaveBeenCalledWith(1, expect.objectContaining({ cantidad: "3.00", clasificacion: "color_malo" }));
@@ -390,7 +391,7 @@ describe("RegistroPage", () => {
     const h = hoja(conMaterial("confeccion", "Confección", "10.00"));
     abrir({ ...h, totales: { ...h.totales, kg_no_conforme: "20.00" } });
     await user.click(await screen.findByRole("button", { name: "Anotar desperdicio aparte" }));
-    const form = screen.getByRole("form", { name: "Registrar merma" });
+    const form = screen.getByRole("form", { name: "Registrar desperdicio" });
     await user.type(within(form).getByLabelText("Cantidad"), "15");
     expect(within(form).getByRole("status")).toHaveTextContent("Con esto quedan 5,00 kg de más");
     await user.selectOptions(within(form).getByLabelText("Clasificación"), "producto_no_conforme");

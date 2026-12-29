@@ -233,10 +233,10 @@ describe("WipPage", () => {
 
   it("anota como merma lo que se perdió en el área de paso", async () => {
     const user = abrir(entregas({ de_paso: [enRefilado] }));
-    await user.click(await screen.findByRole("button", { name: "Anotar merma de OT-00005 en Refilado" }));
+    await user.click(await screen.findByRole("button", { name: "Anotar desperdicio de OT-00005 en Refilado" }));
     await user.type(screen.getByLabelText(/Kg perdidos/), "50");
     await user.click(screen.getByRole("button", { name: "Corte de orillas" }));
-    await user.click(screen.getByRole("button", { name: "Anotar merma" }));
+    await user.click(screen.getByRole("button", { name: "Anotar desperdicio" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/produccion/wip/merma-de-paso/", {
       operacion: 1, area_origen: 7, sin_procesar: false, kg: "50.00", motivo: "Corte de orillas",
     }));

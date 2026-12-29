@@ -30,7 +30,7 @@ export function Movimientos({ tipo, onVerId }: { tipo: "areas" | "nepa"; onVerId
             <option value="en_transito">En tránsito</option>
             <option value="recibida">Recibidas</option>
             <option value="devuelta">{tipo === "nepa" ? "Rechazadas" : "Devueltas"}</option>
-            {tipo === "areas" && <option value="baja">Merma fuera de la ruta</option>}
+            {tipo === "areas" && <option value="baja">Desperdicio fuera de la ruta</option>}
           </select>
         </Campo>
         <Campo label="Desde"><input className="pid-input" type="date" value={filtro.desde ?? ""} onChange={e => filtrar({ desde: e.target.value })} /></Campo>

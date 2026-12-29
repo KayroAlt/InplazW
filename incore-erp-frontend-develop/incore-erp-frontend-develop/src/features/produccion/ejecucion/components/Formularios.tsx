@@ -38,7 +38,7 @@ export function FormMerma({ area, hoja, ocupado, onEnviar }: { area: AreaRegistr
   };
 
   return (
-    <form className="eje-form" aria-label="Registrar merma" onSubmit={enviar}>
+    <form className="eje-form" aria-label="Registrar desperdicio" onSubmit={enviar}>
       <div className="eje-campos">
         <Campo label="Cantidad"><input className="pid-input" inputMode="decimal" value={cantidad} onChange={e => setCantidad(e.target.value)} /></Campo>
         <Campo label="Unidad"><SelectUnidad value={unidad} onChange={setUnidad} /></Campo>

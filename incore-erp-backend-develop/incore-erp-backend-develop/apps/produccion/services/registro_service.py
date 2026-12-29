@@ -33,7 +33,7 @@ from apps.produccion.services import ejecucion_consulta_service as ejecucion
 from apps.produccion.services import ejecucion_produccion_service as acciones
 from apps.produccion.services import programacion_service as prog
 from apps.produccion.services import wip_service as wip
-from apps.produccion.services.formato import cantidad_texto
+from apps.produccion.services.formato import cantidad_texto, nombre_desperdicio
 from apps.produccion.services.pedidos_ids_service import _fase_key, _fuente_tecnica, es_unidad_kg
 from apps.viabilidad.services.refilado_service import ancho_bobina
 
@@ -179,7 +179,7 @@ def _aparte(operacion):
 def _desperdicio_json(m: MermaProduccion) -> dict:
     return {
         "id": m.id,
-        "clasificacion": m.get_clasificacion_display() or "Desperdicio",
+        "clasificacion": nombre_desperdicio(m),
         "cantidad": prog._q(m.cantidad),
         "unidad": "kg" if es_unidad_kg(m.unidad_medida) else "unidades",
         "fecha": m.fecha_merma,

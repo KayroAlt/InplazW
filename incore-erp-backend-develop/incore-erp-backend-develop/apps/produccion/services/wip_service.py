@@ -69,7 +69,7 @@ def nombre_destino(entrega: EntregaProduccion) -> str:
         return nombre_etapa(entrega.operacion_destino)
     if entrega.area_destino_id:
         return entrega.area_destino.nombre
-    return "Merma" if entrega.estado == Estado.BAJA else ALMACENES
+    return "Desperdicio" if entrega.estado == Estado.BAJA else ALMACENES
 
 
 def areas_de_planta() -> list[AreaProduccion]:
@@ -312,7 +312,7 @@ def impedimento_para_finalizar(operacion) -> str | None:
         return "Hay material en tránsito hacia esta etapa: confírmelo o devuélvalo antes de finalizar."
     areas = _fuera_de_ruta(anterior, False) or _fuera_de_ruta(operacion, True)
     if areas:
-        return f"Hay material de este ID de paso en {areas}: recíbalo o regístrelo como merma antes de finalizar."
+        return f"Hay material de este ID de paso en {areas}: recíbalo o regístrelo como desperdicio antes de finalizar."
     control = control_final(anterior)
     if (
         anterior.estado != EstadoEtapa.COMPLETADA
@@ -468,7 +468,7 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
     if not hacia.por_ruta and not motivo:
         raise WipError(f"Indique por qué va a {hacia.nombre}, que no es lo que sigue en la ruta.")
     if kg_merma and not desde:
-        raise WipError("La merma de la etapa se registra en Ejecución.")
+        raise WipError("El desperdicio de la etapa se registra en Ejecución.")
 
     # Calidad libera lo que avanza en la ruta; un desvío solo lo mueve de lugar.
     if not sin_procesar:
@@ -495,7 +495,7 @@ def entregar(usuario, operacion_id: int, kg: Decimal, calidad_por: str = "", obs
         raise WipError(f"Solo hay {cantidad_texto(disponible)} kg listos para entregar.")
 
     if kg_merma:
-        _crear_merma(usuario, operacion, desde, sin_procesar, kg_merma, motivo or f"Merma al pasar por {desde.nombre}")
+        _crear_merma(usuario, operacion, desde, sin_procesar, kg_merma, motivo or f"Desperdicio al pasar por {desde.nombre}")
     entrega = EntregaProduccion.objects.create(
         numero=_siguiente_numero(hacia.es_nepa), operacion_origen=operacion, operacion_destino=hacia.etapa,
         area_origen=desde, area_destino=hacia.area, sin_procesar=sin_procesar, motivo_desvio=motivo, kg=kg,

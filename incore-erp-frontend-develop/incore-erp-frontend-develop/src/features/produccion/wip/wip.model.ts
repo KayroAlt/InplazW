@@ -54,7 +54,7 @@ export const mismaArea = (a: string, b: string) => normalizar(a) === normalizar(
 export function estadoTraspaso(e: Pick<Entrega, "estado" | "kg_diferencia">): { texto: string; tono: string } {
   if (e.estado === "en_transito") return { texto: "Falta recibir", tono: "pendiente" };
   if (e.estado === "devuelta") return { texto: "Devuelto", tono: "rechazado" };
-  if (e.estado === "baja") return { texto: "Merma", tono: "neutral" };
+  if (e.estado === "baja") return { texto: "Desperdicio", tono: "neutral" };
   return e.kg_diferencia ? { texto: "Recibido con diferencia", tono: "pendiente" } : { texto: "Recibido", tono: "finalizado" };
 }
 
