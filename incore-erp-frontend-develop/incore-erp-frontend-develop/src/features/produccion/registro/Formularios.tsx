@@ -137,14 +137,16 @@ function ElegirTipo({ tipo, onElegir }: { tipo: TipoDesperdicio; onElegir: (tipo
 /** Operador, horas, desperdicio y nota: iguales en todas las áreas. Con `calculado`, el desperdicio se muestra y no se escribe. */
 function useRenglon(clave: string, area: AreaRegistro, operadores: string, inicio: string | null, calculado?: number | null) {
   const [r, setR] = useBorrador(`${clave}/renglon`, { operadores, inicio: hora(inicio), fin: "", scrap: "", motivo: "", observaciones: "" });
-  const [abierto, setAbierto] = useState(!operadores);
+  // La primera vez no se sabe quién opera: se pide antes de «Guardar» y no después.
+  const falta = !operadores;
+  const [abierto, setAbierto] = useState(false);
   const [hubo, setHubo] = useBorrador(`${clave}/hubo`, false);
   const [tipo, setTipo] = useBorrador(`${clave}/tipo`, TIPO_DE_AREA[area]);
   const poner = (campo: keyof typeof r) => (valor: string) => setR(x => ({ ...x, [campo]: valor }));
   const leer = (): DatosRenglon | string => {
     const scrap = leerPeso(r.scrap);
     if (!r.operadores.trim()) {
-      setAbierto(true);
+      if (!falta) setAbierto(true);
       return "Escribe quién opera la máquina.";
     }
     if (scrap === null) return `El ${DESPERDICIO} debe ser un peso en kg.`;
@@ -172,20 +174,21 @@ function useRenglon(clave: string, area: AreaRegistro, operadores: string, inici
       </div>
     </>
   ) : <button type="button" className="reg-boton" onClick={() => setHubo(true)}>+ Hubo {DESPERDICIO}</button>;
+  const operador = <Texto label="Operador(es)" ancho max={200} valor={r.operadores} onChange={poner("operadores")} />;
   const datos = abierto ? (
     <div className="reg-campos reg-datos-renglon">
-      <Texto label="Operador(es)" ancho max={200} valor={r.operadores} onChange={poner("operadores")} />
+      {!falta && operador}
       <Campo label="Empezó"><input type="time" className="pid-input" value={r.inicio} onChange={e => poner("inicio")(e.target.value)} /></Campo>
       <Campo label="Terminó (vacía = ahora)"><input type="time" className="pid-input" value={r.fin} onChange={e => poner("fin")(e.target.value)} /></Campo>
       <Texto label="Nota" ancho max={1000} valor={r.observaciones} onChange={poner("observaciones")} />
     </div>
   ) : (
     <p className="reg-resumen">
-      <span>{r.operadores} · {r.inicio ? `desde las ${r.inicio} hasta ahora` : "termina ahora"}</span>
-      <button type="button" className="reg-enlace" aria-label="Cambiar operador, horas o nota" onClick={() => setAbierto(true)}>Cambiar</button>
+      <span>{!falta && `${r.operadores} · `}{r.inicio ? `desde las ${r.inicio} hasta ahora` : "termina ahora"}</span>
+      <button type="button" className="reg-enlace" aria-label={falta ? "Cambiar horas o nota" : "Cambiar operador, horas o nota"} onClick={() => setAbierto(true)}>Cambiar</button>
     </p>
   );
-  return { leer, desperdicio, datos, scrap: leerPeso(r.scrap) ?? 0 };
+  return { leer, desperdicio, operador: falta && operador, datos, scrap: leerPeso(r.scrap) ?? 0 };
 }
 
 /** Bobinas que se muestran sin pedir «Ver todas». */
@@ -249,7 +252,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
   const s = hoja.sugerido;
   const paquete = area === "confeccion";
   const clave = formulario(hoja, "piezas");
-  const { leer, desperdicio, datos, scrap } = useRenglon(clave, area, s.operadores, s.hora_inicio);
+  const { leer, desperdicio, operador, datos, scrap } = useRenglon(clave, area, s.operadores, s.hora_inicio);
   const [entrada, setEntrada] = useBorrador(`${clave}/entrada`, { bobina: "", peso: "" });
   const [metros, setMetros] = useBorrador(`${clave}/metros`, "");
   const [bruto, setBruto] = useBorrador(`${clave}/bruto`, "");
@@ -306,6 +309,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
       {!paquete && desperdicio}
       {paquete && <BolsasRaras hoja={hoja} neto={neto} bolsas={enteros(unidades) ?? 0} />}
       <SePasaria hoja={hoja} sumar={neto > 0 ? neto + scrap : 0} />
+      {operador}
       <Guardar texto={`Guardar ${nombre}`} ocupado={ocupado} error={error} />
       {datos}
     </form>
@@ -314,7 +318,7 @@ export function FormPieza({ area, hoja, ocupado, onEnviar }: {
 
 export function FormBobina({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: boolean; onEnviar: (datos: DatosBobina) => void }) {
   const clave = formulario(hoja, "bobinas");
-  const { leer, desperdicio, datos, scrap } = useRenglon(clave, "confeccion", hoja.sugerido.operadores, hoja.sugerido.hora_inicio_bobina);
+  const { leer, desperdicio, operador, datos, scrap } = useRenglon(clave, "confeccion", hoja.sugerido.operadores, hoja.sugerido.hora_inicio_bobina);
   const [entrada, setEntrada] = useBorrador(`${clave}/entrada`, { bobina: "", peso: "" });
   const [unidades, setUnidades] = useBorrador(`${clave}/unidades`, "");
   const [error, setError] = useState("");
@@ -339,6 +343,7 @@ export function FormBobina({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: b
       <Grande label="Bolsas que salieron" unidad="bolsas" valor={unidades} onChange={setUnidades} />
       {desperdicio}
       <SePasaria hoja={hoja} sumar={scrap} />
+      {operador}
       <Guardar texto={`Guardar bobina ${entrada.bobina}`.trim()} ocupado={ocupado} error={error} />
       {datos}
     </form>
@@ -369,7 +374,7 @@ export function FormCorte({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: bo
   const netos = salidas.map(x => (x.bruto.trim() ? netoDe(x.bruto, x.cono, x.forro) : null));
   const completo = Boolean(peso) && netos.every(n => n !== null && n > 0);
   const scrap = completo ? Math.round((Math.round(peso! * 100) / 100 - netos.reduce<number>((t, n) => t + n!, 0)) * 100) / 100 : null;
-  const { leer, desperdicio, datos } = useRenglon(clave, "refilado", s.operadores, s.hora_inicio, scrap !== null && scrap >= 0 ? scrap : null);
+  const { leer, desperdicio, operador, datos } = useRenglon(clave, "refilado", s.operadores, s.hora_inicio, scrap !== null && scrap >= 0 ? scrap : null);
 
   const cambiar = (clave: number, cambio: Partial<Salida>) => setSalidas(xs => xs.map(x => (x.clave === clave ? { ...x, ...cambio } : x)));
   const agregar = () => setSalidas(xs => {
@@ -418,6 +423,7 @@ export function FormCorte({ hoja, ocupado, onEnviar }: { hoja: Hoja; ocupado: bo
       <button type="button" className="reg-boton" onClick={agregar}>+ Salió otra bobina</button>
       {desperdicio}
       <SePasaria hoja={hoja} sumar={scrap !== null && scrap >= 0 ? peso! : 0} />
+      {operador}
       <Guardar texto="Guardar corte" ocupado={ocupado} error={error} />
       {datos}
     </form>
