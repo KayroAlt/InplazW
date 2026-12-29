@@ -4,6 +4,8 @@ import { programacionApi } from "./programacion.api";
 import type { ColaParams, LineaInput } from "./programacion.types";
 
 const KEY = ["produccion", "programacion"] as const;
+/** Lo que cambia aquí se ve también en Materiales, Ejecución, Anotar producción y WIP. */
+const PRODUCCION = ["produccion"] as const;
 
 export function useAreasProgramacion() {
   return useQuery({ queryKey: [...KEY, "areas"], queryFn: programacionApi.areas, staleTime: 60_000 });
@@ -102,7 +104,7 @@ export function useTrabajosDia(jornada: string | null, area: number | null, enab
 
 export function useAccionesCola() {
   const qc = useQueryClient();
-  const refrescar = () => qc.invalidateQueries({ queryKey: KEY });
+  const refrescar = () => qc.invalidateQueries({ queryKey: PRODUCCION });
   return {
     habilitar: useMutation({
       mutationFn: ({ id, jornada, lineas }: { id: number; jornada: string; lineas: Array<{ orden_produccion: number; kg: string }> }) =>
@@ -123,10 +125,10 @@ export function useAccionesCola() {
   };
 }
 
-/** Todas las acciones de escritura; al terminar refrescan calendario, tableros y pendientes. */
+/** Todas las acciones de escritura; al terminar refrescan todas las pantallas de producción. */
 export function useAccionesProgramacion() {
   const qc = useQueryClient();
-  const refrescar = () => qc.invalidateQueries({ queryKey: KEY });
+  const refrescar = () => qc.invalidateQueries({ queryKey: PRODUCCION });
   const opciones = { onSuccess: refrescar };
   return {
     crear: useMutation({
