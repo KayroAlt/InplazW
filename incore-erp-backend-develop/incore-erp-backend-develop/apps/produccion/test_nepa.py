@@ -215,6 +215,44 @@ class EntregaAAlmacenesTests(NepaBase):
         self.assertEqual(self.op.get(f"{API}wip/movimientos/?tipo=x").status_code, 400)
 
 
+class AvanceTests(NepaBase):
+    def avance(self):
+        return next(a for a in self.pantalla()["avance"] if a["orden_produccion"]["id"] == self.orden.id)
+
+    def kg(self):
+        a = self.avance()
+        return tuple(a[c] for c in ("kg_aceptados", "kg_en_camino", "kg_por_aclarar", "kg_listos")) + (a["completo"], a["notas"])
+
+    def test_dice_donde_esta_cada_kg_del_pedido(self):
+        self.assertEqual(self.kg(), ("0.00", "0.00", "0.00", "0.00", False, 0))
+        self.confeccionar(5000)
+        a = self.avance()
+        self.assertEqual((a["pedido"], a["kg_objetivo"], a["orden_produccion"]["numero"]), ("PED-1", "200.00", self.orden.numero))
+        self.recibir(self.nepa(60, bultos=3), 58, "Falta un bulto")
+        self.nepa(10)
+        self.assertEqual(self.kg(), ("58.00", "10.00", "2.00", "30.00", False, 2))
+
+    def test_lo_rechazado_vuelve_a_estar_listo_y_la_nota_se_conserva(self):
+        self.confeccionar(5000)
+        self.wip(f"{self.nepa(40)}/devolver", {"motivo": "Sin etiqueta"})
+        self.assertEqual(self.kg(), ("0.00", "0.00", "0.00", "100.00", False, 1))
+
+    def test_queda_completo_aunque_pese_menos_del_objetivo(self):
+        self.confeccionar(10000, 196)
+        self.terminar()
+        self.recibir(self.nepa(196), 196)
+        self.assertEqual(self.kg(), ("196.00", "0.00", "0.00", "0.00", True, 1))
+
+    def test_la_nota_dice_pedido_bultos_y_cuanto_acepto_almacenes(self):
+        self.confeccionar(5000)
+        self.recibir(self.nepa(30), 30)
+        entrega = self.nepa(20, bultos=4)
+        nota = self.op.get(f"{API}wip/{entrega}/").data
+        self.assertEqual((nota["pedido"], nota["bultos"], nota["almacenes"]), ("PED-1", 4, {"aceptado": "30.00", "objetivo": "200.00"}))
+        buscar = lambda texto: self.op.get(f"{API}wip/movimientos/?tipo=nepa&busqueda={texto}").data["total"]
+        self.assertEqual((buscar("ped-1"), buscar("ped-x")), (2, 0))
+
+
 class SinPesoTests(WipBase):
     def test_los_kg_se_conocen_al_pesar_la_entrega(self):
         # Los otros ID ocupan las máquinas de esta base.

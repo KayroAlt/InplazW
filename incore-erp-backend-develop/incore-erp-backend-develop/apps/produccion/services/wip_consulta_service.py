@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from django.db.models import F, Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q, Sum
 from django.utils import timezone
 
 from apps.produccion.models import (
@@ -49,6 +49,7 @@ def entrega_json(e: EntregaProduccion, indice: dict) -> dict:
         "numero": e.numero,
         "orden_produccion": {"id": orden.id, "numero": orden.numero},
         "cliente": nombre_cliente(pedido),
+        "pedido": pedido.numero if pedido else "",
         "origen": wip.nombre_origen(e),
         "destino": wip.nombre_destino(e),
         "producto": _producto(indice, orden.id),
@@ -92,7 +93,28 @@ def comprobante(entrega_id: int) -> dict | None:
     entrega = _entregas().filter(id=entrega_id).first()
     if entrega is None:
         return None
-    return {**_entregas_json([entrega])[0], "sigue": wip.sigue_despues(entrega)}
+    data = {**_entregas_json([entrega])[0], "sigue": wip.sigue_despues(entrega)}
+    if entrega.es_nepa:
+        orden_id = data["orden_produccion"]["id"]
+        ctx = prog.indice_cartera().get(orden_id)
+        data["almacenes"] = {
+            "aceptado": prog._q(_notas_por_id(orden_id).get(orden_id, {}).get("aceptado") or Decimal(0)),
+            "objetivo": prog._q(ctx.kg_objetivo) if ctx else None,
+        }
+    return data
+
+
+def _notas_por_id(orden_id: int | None = None) -> dict[int, dict]:
+    """Por ID: cuántas NEPA tiene, los kg que Almacenes aceptó y los que van en camino."""
+    orden = "operacion_origen__orden_ruta__orden_produccion"
+    qs = EntregaProduccion.objects.filter(ES_NEPA, **({orden: orden_id} if orden_id else {}))
+    return {
+        fila[orden]: fila for fila in qs.order_by().values(orden).annotate(
+            notas=Count("id"),
+            aceptado=Sum("kg_recibidos", filter=Q(estado=Estado.RECIBIDA)),
+            en_camino=Sum("kg", filter=Q(estado=Estado.EN_TRANSITO)),
+        )
+    }
 
 
 def _listo_json(fila: dict, operacion: dict) -> dict:
@@ -194,11 +216,42 @@ def entregas(usuario) -> dict:
     }
 
 
+def _avance_nepa(fila: dict, ultima: dict | None, notas: dict) -> dict:
+    """Cuánto de un ID está en Almacenes y dónde está lo demás."""
+    datos = ultima["wip"] if ultima else {}
+    # Lo terminado que está de paso en otra área también está listo para entregar.
+    por_entregar = None if ultima and datos["por_entregar"] is None else sum(
+        (Decimal(p["kg"]) for p in datos.get("de_paso", []) if not p["sin_procesar"]), Decimal(datos.get("por_entregar") or 0),
+    )
+    return {
+        "orden_produccion": fila["orden_produccion"],
+        "pedido": (fila["pedido"] or {}).get("numero", ""),
+        "cliente": (fila["pedido"] or {}).get("cliente", ""),
+        "producto": (fila["producto"] or {}).get("nombre") or "",
+        "fecha_entrega": (fila["pedido"] or {}).get("fecha_entrega"),
+        "kg_objetivo": fila["kg_objetivo"],
+        "kg_aceptados": prog._q(notas.get("aceptado") or Decimal(0)),
+        "kg_en_camino": prog._q(notas.get("en_camino") or Decimal(0)),
+        "kg_por_aclarar": prog._q(Decimal(datos.get("por_aclarar") or 0)),
+        "kg_listos": prog._q(por_entregar),
+        # Producción terminó y Almacenes aceptó todo, aunque pesara menos del objetivo.
+        "completo": fila["paso"] == "completada",
+        "notas": notas.get("notas", 0),
+    }
+
+
+def _por_fecha(filas: list[dict]) -> list[dict]:
+    """Primero lo que vence antes; sin fecha, al final."""
+    return sorted(filas, key=lambda x: (x["fecha_entrega"] is None, x["fecha_entrega"] or "", x["orden_produccion"]["id"]))
+
+
 def nepa(usuario) -> dict:
-    """Producto terminado de cada ID: por entregar, por recibir en Almacenes y por aclarar."""
-    listos = []
+    """Producto terminado de cada ID: por entregar, por recibir en Almacenes, por aclarar y cuánto falta."""
+    listos, avance = [], []
+    notas = _notas_por_id()
     for fila in ejecucion.listar(usuario)["ids"]:
         ultima = fila["operaciones"][-1] if fila["operaciones"] else None
+        avance.append(_avance_nepa(fila, ultima, notas.get(fila["orden_produccion"]["id"], {})))
         if ultima is None:
             continue
         por_entregar = [_paso_json(fila, ultima, p) for p in ultima["wip"]["de_paso"] if not p["sin_procesar"]]
@@ -213,14 +266,13 @@ def nepa(usuario) -> dict:
                 "kg_aceptados": ultima["wip"]["aceptado"],
                 "kg_en_transito": ultima["wip"]["en_transito"],
             })
-    # Primero lo que vence antes; sin fecha, al final.
-    listos.sort(key=lambda x: (x["fecha_entrega"] is None, x["fecha_entrega"] or "", x["orden_produccion"]["id"]))
     diferencias = _entregas().filter(diferencia_estado=Diferencia.PENDIENTE).order_by("cerrada_en", "id")
     return {
         "puede_ejecutar": puede_ejecutar(usuario),
-        "listos": listos,
+        "listos": _por_fecha(listos),
         "en_transito": _en_transito(es_nepa=True),
         "diferencias": _entregas_json(diferencias),
+        "avance": _por_fecha(avance),
     }
 
 
@@ -235,7 +287,7 @@ def hoy() -> date:
 
 
 def _coinciden(busqueda: str) -> Q:
-    """Entregas por número, ID, cliente, producto o área. Producto y área, sin mirar tildes."""
+    """Entregas por número, ID, pedido, cliente, producto o área. Producto y área, sin mirar tildes."""
     texto = prog.normalizar(busqueda)
     areas = [a.id for a in AreaProduccion.objects.all() if texto in prog.normalizar(a.nombre)]
     pasos = [p.id for p in PasoRuta.objects.all() if texto in prog.normalizar(wip.nombre_paso(p.nombre))]
@@ -243,6 +295,7 @@ def _coinciden(busqueda: str) -> Q:
     orden = "operacion_origen__orden_ruta__orden_produccion"
     return (
         Q(numero__icontains=busqueda) | Q(**{f"{orden}__numero__icontains": busqueda})
+        | Q(**{f"{orden}__pedido_detalle__pedido__numero__icontains": busqueda})
         | Q(**{f"{orden}__pedido_detalle__pedido__cuenta_comercial__razon_social__icontains": busqueda})
         | Q(**{f"{orden}__pedido_detalle__pedido__cuenta_comercial__nombre_comercial__icontains": busqueda})
         | Q(**{f"{orden}__in": ordenes})
