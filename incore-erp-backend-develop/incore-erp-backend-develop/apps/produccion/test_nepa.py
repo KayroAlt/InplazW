@@ -243,6 +243,15 @@ class AvanceTests(NepaBase):
         self.recibir(self.nepa(196), 196)
         self.assertEqual(self.kg(), ("196.00", "0.00", "0.00", "0.00", True, 1))
 
+    def test_con_una_diferencia_por_aclarar_no_esta_completo(self):
+        self.confeccionar(10000)
+        self.terminar()
+        entrega = self.nepa(200)
+        self.recibir(entrega, 194, "Falta un bulto")
+        self.assertEqual(self.kg(), ("194.00", "0.00", "6.00", "0.00", False, 1))
+        self.wip(f"{entrega}/aclarar", {"resultado": "baja", "nota": "Error de balanza"})
+        self.assertEqual(self.kg(), ("194.00", "0.00", "0.00", "0.00", True, 1))
+
     def test_la_nota_dice_pedido_bultos_y_cuanto_acepto_almacenes(self):
         self.confeccionar(5000)
         self.recibir(self.nepa(30), 30)

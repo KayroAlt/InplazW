@@ -234,8 +234,8 @@ def _avance_nepa(fila: dict, ultima: dict | None, notas: dict) -> dict:
         "kg_en_camino": prog._q(notas.get("en_camino") or Decimal(0)),
         "kg_por_aclarar": prog._q(Decimal(datos.get("por_aclarar") or 0)),
         "kg_listos": prog._q(por_entregar),
-        # Producción terminó y Almacenes aceptó todo, aunque pesara menos del objetivo.
-        "completo": fila["paso"] == "completada",
+        # Producción terminó, Almacenes aceptó todo y no falta aclarar nada, aunque pesara menos del objetivo.
+        "completo": fila["paso"] == "completada" and not Decimal(datos.get("por_aclarar") or 0),
         "notas": notas.get("notas", 0),
     }
 
