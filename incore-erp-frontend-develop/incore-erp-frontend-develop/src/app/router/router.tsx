@@ -6,6 +6,8 @@ import type { AppRoute } from "./route.types";
 import type { RouteAccessResult } from "./route-guard";
 
 import { useAuthStore } from "@/app/store/auth.store";
+// Va aquí para que atienda «Atrás» antes que BrowserRouter.
+import "@/hooks/useSalidaSinGuardar";
 
 interface AppRouterProps {
   canAccess?: (route: AppRoute) => RouteAccessResult;

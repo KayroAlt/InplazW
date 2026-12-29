@@ -80,11 +80,14 @@ export const useDistribucion = () =>
 export const useKardex = (filtro: FiltroKardex) =>
   useQuery({ queryKey: [...KEY, "kardex", filtro], queryFn: () => materialesApi.kardex(filtro), placeholderData: previo => previo });
 
-/** Ejecuta un cambio y refresca todo el módulo, también si falla: otro usuario pudo adelantarse. */
+/**
+ * Ejecuta un cambio y refresca todas las pantallas de producción: recibir la mezcla destraba Trabajos del día,
+ * Ejecución y Anotar producción. También si falla: otro usuario pudo adelantarse.
+ */
 export function useAccion() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (accion: () => Promise<unknown>) => accion(),
-    onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["produccion"] }),
   });
 }

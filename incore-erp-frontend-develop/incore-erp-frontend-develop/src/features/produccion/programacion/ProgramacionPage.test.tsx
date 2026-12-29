@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AreasResponse, ColaTrabajo, CronogramaListado, DocumentoCronograma, EvaluacionCronograma, IdPendiente, Tablero } from "./programacion.types";
@@ -94,9 +95,9 @@ const trabajo = {
 };
 
 const Ruta = () => { const l = useLocation(); return <i data-testid="ruta">{l.pathname + l.search}</i>; };
-function renderPage() {
+function renderPage(extra?: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter><ProgramacionPage /><Ruta /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><MemoryRouter><ProgramacionPage /><Ruta />{extra}</MemoryRouter></QueryClientProvider>);
 }
 
 const plan = () => screen.findByRole("region", { name: "Plan elegido" });
@@ -321,6 +322,25 @@ describe("ProgramacionPage", () => {
     await user.type(screen.getByLabelText("Motivo del cambio"), "Falla en EXT-01");
     await user.click(guardar);
     await waitFor(() => expect(api.reprogramar).toHaveBeenCalledWith(50, expect.objectContaining({ motivo: "Falla en EXT-01", version: 0 })));
+  });
+
+  it("salir con cambios sin guardar pregunta; sin cambios, no", async () => {
+    const user = userEvent.setup();
+    const vigente = cronograma("publicado", "vigente");
+    api.listar.mockResolvedValue([vigente]);
+    api.tablero.mockResolvedValue(tablero(vigente));
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(false);
+    confirmar.mockClear();
+    renderPage(<Link to="/produccion/cola">Menú</Link>);
+    await user.click(await screen.findByRole("button", { name: /^Reprogramar$/ }));
+    await user.type(screen.getByLabelText("Kg de OT-7"), "5");
+    await user.click(screen.getByText("Menú"));
+    expect(confirmar).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("ruta")).toHaveTextContent(/^\/$/);
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await user.click(screen.getByText("Menú"));
+    expect(confirmar).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("ruta")).toHaveTextContent("/produccion/cola");
   });
 
   it("en modo consulta no muestra acciones de edición", async () => {
