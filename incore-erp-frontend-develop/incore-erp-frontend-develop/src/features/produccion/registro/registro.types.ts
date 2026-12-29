@@ -81,6 +81,18 @@ export interface BobinaDisponible {
   usada: boolean;
 }
 
+/** Desperdicio que no es de una bobina. Anulado queda en 0 y sus observaciones dicen cuánto era. */
+export interface DesperdicioAparte {
+  id: number;
+  clasificacion: string;
+  cantidad: string;
+  unidad: string;
+  fecha: string;
+  usuario: string;
+  observaciones: string;
+  anulado: boolean;
+}
+
 export interface Hoja extends Pick<IdBasico, "orden_produccion" | "pedido" | "producto" | "kg_objetivo"> {
   puede_gestionar: boolean;
   puede_ejecutar: boolean;
@@ -117,6 +129,7 @@ export interface Hoja extends Pick<IdBasico, "orden_produccion" | "pedido" | "pr
   piezas: Pieza[];
   bobinas: BobinaConfeccionada[];
   cortes: Corte[];
+  desperdicios: DesperdicioAparte[];
   paradas: Array<{ id: number; motivo: string; inicio: string; fin: string | null; minutos: number | null; usuario: string }>;
 }
 

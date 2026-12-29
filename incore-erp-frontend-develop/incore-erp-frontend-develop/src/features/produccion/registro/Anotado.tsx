@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 
 import { fmt } from "../programacion/programacion.model";
 import { bolsasEsperadas, DESPERDICIO, fecha, hora, mayuscula, nombrePieza, textoDesperdicio } from "./registro.model";
-import type { AreaRegistro, BobinaConfeccionada, Corte, Hoja, Pieza } from "./registro.types";
+import type { AreaRegistro, BobinaConfeccionada, Corte, DesperdicioAparte, Hoja, Pieza } from "./registro.types";
 
 type Fila = Pieza | BobinaConfeccionada | Corte;
 /** Más allá de estas, el resto se ve con «Ver todas». */
@@ -88,6 +88,29 @@ export function CortesAnotados({ hoja, onAnular }: { hoja: Hoja; onAnular: ((c: 
   return (
     <Lista titulo="Cortes anotados" vacio="Todavía no hay cortes." filas={hoja.cortes} nombre={c => `Bobina ${c.bobina}`} valor={c => kg(c.peso)} onAnular={onAnular}
       detalle={c => c.piezas.map(p => `sale N.º ${p.numero}: ${kg(p.peso_neto)}${p.etiquetado ? ", con etiqueta" : ""}${p.conforme ? "" : `, con defecto: ${p.defecto}`}`)} />
+  );
+}
+
+export function DesperdiciosAparte({ filas, onAnular }: { filas: DesperdicioAparte[]; onAnular: ((d: DesperdicioAparte) => void) | null }) {
+  if (!filas.length) return null;
+  const titulo = `${mayuscula(DESPERDICIO)} anotado aparte`;
+  return (
+    <>
+      <h2>{titulo}</h2>
+      <ul className="reg-lista" aria-label={titulo}>
+        {filas.map(d => (
+          <li key={d.id} className={d.anulado ? "anulada" : undefined}>
+            <div className="reg-fila">
+              <b>{d.clasificacion}</b>
+              <span>{fecha(d.fecha)} {hora(d.fecha)}</span>
+              {!d.anulado && <strong>{fmt(d.cantidad, 2)} {d.unidad}</strong>}
+              {onAnular && !d.anulado && <button type="button" className="reg-enlace" aria-label={`Anular ${d.clasificacion} de ${fmt(d.cantidad, 2)} ${d.unidad}`} onClick={() => onAnular(d)}>Anular</button>}
+            </div>
+            {d.anulado ? <p className="reg-mal">Anulado. {d.observaciones}</p> : <small>{[d.usuario, d.observaciones].filter(Boolean).join(" · ")}</small>}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -104,6 +104,8 @@ def _renglones(operacion, ratio) -> list[dict]:
         f["unidades"] += CERO if es_unidad_kg(r.unidad_medida) else r.cantidad
         sumar(f, "kg", wip.kg_de(r, ratio))
     for m in mermas.values():
+        if not m.cantidad:  # Desperdicio anulado.
+            continue
         campo = "no_conforme" if m.clasificacion == registro.NO_CONFORME else "desperdicio"
         sumar(fila(m.fecha_merma), campo, wip.kg_de(m, ratio))
 

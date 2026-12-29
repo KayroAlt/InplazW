@@ -8,7 +8,7 @@ import { nombreProducto } from "../ejecucion/ejecucion.model";
 import type { Respuesta } from "../ejecucion/ejecucion.types";
 import { Ventana } from "../programacion/components/Reportes";
 import { fmt, mensajeError, num } from "../programacion/programacion.model";
-import { BobinasUsadas, CortesAnotados, PiezasAnotadas, Totales } from "./Anotado";
+import { BobinasUsadas, CortesAnotados, DesperdiciosAparte, PiezasAnotadas, Totales } from "./Anotado";
 import { Barra } from "./Barra";
 import { FormBobina, FormCorte, FormPieza } from "./Formularios";
 import { KilosDeMas } from "./KilosDeMas";
@@ -188,6 +188,7 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
           {area === "refilado" && <CortesAnotados hoja={h} onAnular={anulable("cortes", c => `Corte de la bobina ${c.bobina} · ${fmt(c.peso, 2)} kg`)} />}
           {area !== "refilado" && !(confeccion && usada) && <PiezasAnotadas area={area} hoja={h} onAnular={anulable("piezas", p => `${nombrePieza(area, p)} · ${fmt(p.peso_neto, 2)} kg`)} />}
           {confeccion && usada && <BobinasUsadas hoja={h} onAnular={anulable("bobinas", b => `Bobina ${b.bobina}`)} />}
+          <DesperdiciosAparte filas={h.desperdicios} onAnular={anulable("desperdicios", d => `${d.clasificacion} · ${fmt(d.cantidad, 2)} ${d.unidad}`)} />
           <Totales area={area} totales={h.totales} />
           {desdeEjecucion > 0 && (
             <p className="reg-nota">Además hay {fmt(desdeEjecucion, 2)} kg registrados desde <Link className="pid-link" to={`/produccion/ejecucion?id=${h.orden_produccion.id}`}>Ejecución</Link>.</p>
@@ -225,7 +226,7 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
               {panel === "scrap" && (
                 <>
                   <h2>{mayuscula(DESPERDICIO)} que no es de una bobina</h2>
-                  <FormMerma area={area} ocupado={ocupado} onEnviar={d => void enPanel(() => ejecucionApi.registrarMerma(etapa, d))} />
+                  <FormMerma area={area} hoja={h} ocupado={ocupado} onEnviar={d => void enPanel(() => ejecucionApi.registrarMerma(etapa, d))} />
                 </>
               )}
               {panel === "finalizar" && (
@@ -246,7 +247,7 @@ export function HojaTrabajo({ etapa, area, onVolver }: { etapa: number; area: Ar
       {anular && (
         <Ventana abierta onCerrar={() => setAnular(null)} titulo="Anular" subtitulo={anular.nombre}>
           <div className="reg reg-ahora">
-            <p className="reg-nota">Deja de contar en la producción, junto con su {DESPERDICIO}. Queda tachado con el motivo.</p>
+            <p className="reg-nota">{anular.tipo === "desperdicios" ? "Deja de contar" : `Deja de contar en la producción, junto con su ${DESPERDICIO}`}. Queda tachado con el motivo.</p>
             <Motivos opciones={MOTIVOS_ANULAR} confirmar="Confirmar anulación" ocupado={ocupado} onEnviar={async motivo => {
               await ejecutar(() => registroApi.anular(etapa, anular.tipo, anular.id, motivo));
               setAnular(null);

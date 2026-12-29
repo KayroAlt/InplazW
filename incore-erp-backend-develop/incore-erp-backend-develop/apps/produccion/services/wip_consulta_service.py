@@ -310,6 +310,8 @@ def _filas(operacion, es_primera: bool, ratio) -> list[tuple]:
         filas += [(r.created_at, "Producción", _lote(r), wip.kg_de(r, ratio), 1, r.observaciones, None)
                   for r in operacion.resultados_produccion.all()]
     for m in operacion.mermas.all():
+        if not m.cantidad:  # Desperdicio anulado.
+            continue
         # La merma de la primera etapa es mezcla que no llegó a ser producto.
         if m.clasificacion == no_conforme or not es_primera:
             filas.append((m.fecha_merma, m.get_clasificacion_display() or "Merma", "", wip.kg_de(m, ratio), -1, m.observaciones, None))
@@ -415,7 +417,7 @@ def _parada_etapa(operacion, es_primera: bool, saldo: str | None, ratio, quedan)
         wip.nombre_etapa(operacion), saldo,
         recibio=sorted((e for e in operacion.entregas_recibidas.all() if e.estado == Estado.RECIBIDA), key=lambda e: e.cerrada_en),
         produjo=[(_lote(r), wip.kg_de(r, ratio)) for r in sorted(operacion.resultados_produccion.all(), key=lambda r: r.created_at)],
-        perdio=[(tipo(m), wip.kg_de(m, ratio)) for m in sorted(operacion.mermas.all(), key=lambda m: m.fecha_merma)],
+        perdio=[(tipo(m), wip.kg_de(m, ratio)) for m in sorted(operacion.mermas.all(), key=lambda m: m.fecha_merma) if m.cantidad],
         entrego=sorted((e for e in operacion.entregas_emitidas.all() if e.area_origen_id is None), key=lambda e: e.entregada_en),
         quedan=quedan,
     )

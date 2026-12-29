@@ -102,6 +102,13 @@ class RegistroViewSet(viewsets.ViewSet):
             lambda: svc.anular_corte(int(pk), int(corte_id), request.user, motivo), lambda c: f"Corte de la bobina {c.bobina} anulado.",
         )
 
+    @action(detail=True, methods=["post"], url_path=r"desperdicios/(?P<merma_id>\d+)/anular")
+    def anular_desperdicio(self, request, pk=None, merma_id=None):
+        motivo = _validar(MotivoRegistroInputSerializer, request)["motivo"]
+        return self._ejecutar(
+            lambda: svc.anular_desperdicio(int(pk), int(merma_id), request.user, motivo), lambda m: "Desperdicio anulado.",
+        )
+
     @action(detail=True, methods=["post"])
     def insumos(self, request, pk=None):
         """Flexografía: guarda una cámara (crea o reemplaza)."""

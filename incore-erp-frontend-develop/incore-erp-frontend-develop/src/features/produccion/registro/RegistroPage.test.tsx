@@ -48,7 +48,7 @@ const hoja = (o: OperacionDetalle, extra: Partial<Hoja> = {}): Hoja => ({
   instrucciones: [], bobinas_disponibles: [], insumos: [],
   sugerido: { operadores: "Ana", hora_inicio: "2026-01-05T13:00:00Z", hora_inicio_bobina: null, peso_cono: "1.700", peso_forro: "", unidades: null },
   totales: { piezas: 0, kg_neto: "0", kg_no_conforme: "0", kg_scrap: "0", kg_entrada: null, kg_diferencia: null, metros: "0", unidades: 0, unidades_confeccionadas: 0 },
-  piezas: [], bobinas: [], cortes: [], paradas: [], ...extra,
+  piezas: [], bobinas: [], cortes: [], desperdicios: [], paradas: [], ...extra,
 });
 
 function abrir(h: Hoja) {
@@ -364,6 +364,35 @@ describe("RegistroPage", () => {
     await user.type(within(form).getByLabelText("Cantidad"), "3");
     await user.click(within(form).getByRole("button"));
     expect(eje.registrarMerma).toHaveBeenCalledWith(1, expect.objectContaining({ cantidad: "3.00", clasificacion: "color_malo" }));
+  });
+
+  it("avisa si el desperdicio aparte se pasa y no deja repetir lo que ya tiene defecto", async () => {
+    const user = userEvent.setup();
+    const h = hoja(conMaterial("confeccion", "Confección", "10.00"));
+    abrir({ ...h, totales: { ...h.totales, kg_no_conforme: "20.00" } });
+    await user.click(await screen.findByRole("button", { name: "Anotar desperdicio aparte" }));
+    const form = screen.getByRole("form", { name: "Registrar merma" });
+    await user.type(within(form).getByLabelText("Cantidad"), "15");
+    expect(within(form).getByRole("status")).toHaveTextContent("Con esto quedan 5,00 kg de más");
+    await user.selectOptions(within(form).getByLabelText("Clasificación"), "producto_no_conforme");
+    expect(within(form).queryByRole("status")).not.toBeInTheDocument();
+    expect(within(form).getByText(/Ya hay 20,00 kg marcados «Con defecto»/)).toBeInTheDocument();
+  });
+
+  it("lista el desperdicio aparte y lo anula con un motivo", async () => {
+    const user = userEvent.setup();
+    const fila = { clasificacion: "Color malo", unidad: "kg", fecha: "2026-01-05T14:00:00Z", usuario: "Ana" };
+    abrir(hoja(operacion(), { desperdicios: [
+      { ...fila, id: 4, cantidad: "140.00", observaciones: "Arranque", anulado: false },
+      { ...fila, id: 3, cantidad: "0.00", observaciones: "Eran 9,00 kg. Lo anuló Ana: Se anotó dos veces", anulado: true },
+    ] }));
+    const lista = await screen.findByRole("list", { name: "Desperdicio anotado aparte" });
+    expect(within(lista).getByText(/Anulado. Eran 9,00 kg/)).toBeInTheDocument();
+    expect(within(lista).getAllByRole("button")).toHaveLength(1);
+    await user.click(within(lista).getByRole("button", { name: "Anular Color malo de 140,00 kg" }));
+    await user.click(screen.getByRole("button", { name: "Peso mal anotado" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar anulación" }));
+    expect(reg.anular).toHaveBeenCalledWith(1, "desperdicios", 4, "Peso mal anotado");
   });
 
   it("dice qué falta para iniciar y lleva a resolverlo", async () => {

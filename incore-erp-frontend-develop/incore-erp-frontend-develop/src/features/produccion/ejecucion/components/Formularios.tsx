@@ -1,7 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 
+import { SePasaria } from "../../registro/KilosDeMas";
 import { DESPERDICIO, TIPO_DE_AREA } from "../../registro/registro.model";
-import type { AreaRegistro } from "../../registro/registro.types";
+import type { AreaRegistro, Hoja } from "../../registro/registro.types";
+import { fmt, num } from "../../programacion/programacion.model";
 import { CLASIFICACIONES_MERMA, leerCantidad } from "../ejecucion.model";
 import type { RegistroMerma, ResultadoCalidad, Unidad } from "../ejecucion.types";
 
@@ -18,12 +20,14 @@ function SelectUnidad({ value, onChange }: { value: Unidad; onChange: (u: Unidad
   );
 }
 
-export function FormMerma({ area, ocupado, onEnviar }: { area: AreaRegistro; ocupado: boolean; onEnviar: (datos: RegistroMerma) => void }) {
+export function FormMerma({ area, hoja, ocupado, onEnviar }: { area: AreaRegistro; hoja: Hoja; ocupado: boolean; onEnviar: (datos: RegistroMerma) => void }) {
   const [cantidad, setCantidad] = useState("");
   const [unidad, setUnidad] = useState<Unidad>("kg");
   const [clasificacion, setClasificacion] = useState<string>(TIPO_DE_AREA[area]);
   const [observaciones, setObservaciones] = useState("");
   const [error, setError] = useState("");
+
+  const noConforme = clasificacion === "producto_no_conforme";
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
@@ -45,6 +49,11 @@ export function FormMerma({ area, ocupado, onEnviar }: { area: AreaRegistro; ocu
         </Campo>
         <Campo label="Observaciones"><input className="pid-input" value={observaciones} onChange={e => setObservaciones(e.target.value)} /></Campo>
       </div>
+      {noConforme && num(hoja.totales.kg_no_conforme) > 0 && (
+        <p className="reg-nota">Ya hay {fmt(hoja.totales.kg_no_conforme, 2)} kg marcados «Con defecto» en lo anotado. No los anotes otra vez aquí.</p>
+      )}
+      {/* Lo no conforme ya se contó al producirlo. */}
+      <SePasaria hoja={hoja} sumar={unidad === "kg" && !noConforme ? leerCantidad(cantidad) ?? 0 : 0} />
       {error && <p className="eje-error" role="alert">{error}</p>}
       <button type="submit" className="pid-btn blue" disabled={ocupado}>Guardar {DESPERDICIO}</button>
     </form>
