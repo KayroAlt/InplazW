@@ -14,6 +14,7 @@ import { LimiteError } from "@/app/errors/LimiteError";
 import { LoadingState } from "@/components/ui/States";
 import { useAuthStore } from "@/app/store/auth.store";
 import { useMarcarNotificacionLeida, useMarcarTodasNotificacionesLeidas, useNotificaciones, useNotificacionesNoLeidasCount } from "@/features/notificaciones/notificaciones.hooks";
+import { Buscador } from "@/features/produccion/ejecucion/Buscador";
 import type { HeaderNotification } from "../../components/navigation/Header";
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -111,6 +112,7 @@ export function AppLayout() {
           title="INPLAZ"
           search
           searchPlaceholder="Buscar..."
+          renderSearchResults={(texto, cerrar) => <Buscador texto={texto} pantallas={visibleNavigationItems} onCerrar={cerrar} />}
           showMenuButton
           onMenuClick={() => setMobileOpen(true)}
           user={headerUser}
