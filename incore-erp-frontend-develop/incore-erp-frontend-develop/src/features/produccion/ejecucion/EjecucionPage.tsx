@@ -23,7 +23,7 @@ import "../listas.css";
 export default function EjecucionPage() {
   const [params, setParams] = useSearchParams();
   const [grupo, setGrupo] = useState<Grupo | null>(null);
-  const [busqueda, setBusqueda] = useState("");
+  const [busqueda, setBusqueda] = useState(params.get("buscar") ?? "");
   /** El que se abre solo en la computadora: se fija una vez para que no cambie al avanzar o filtrar. */
   const [primero, setPrimero] = useState<number | null>(null);
   const q = useEjecucion();
