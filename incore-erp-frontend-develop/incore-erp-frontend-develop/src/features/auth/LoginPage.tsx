@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Boxes, Mail, Lock, ArrowRight } from 'lucide-react';
+import { AppError } from '@/app/errors/app-error';
 import { useAuthStore } from '@/app/store/auth.store';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -10,6 +11,8 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const login = useAuthStore(s => s.login);
   const sesionVencida = useAuthStore(s => s.sesionVencida);
+
+  const desde = (useLocation().state as { desde?: Location } | null)?.desde;
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -25,14 +28,20 @@ export default function LoginPage() {
       const success = await login(username, password);
 
       if (success) {
-        navigate('/');
+        // Si la sesión venció a medio trabajo, vuelve a la misma pantalla; quien cerró sesión entra por Inicio.
+        navigate(sesionVencida && desde ? desde : '/', { replace: true });
       } else {
         setError(
           'Credenciales incorrectas. Verifique su usuario y contraseña.'
         );
       }
-    } catch {
-      setError('No fue posible iniciar sesión. Intente nuevamente.');
+    } catch (causa) {
+      const codigo = causa instanceof AppError ? causa.code : undefined;
+      setError(
+        codigo === 'UNAUTHORIZED' ? 'El usuario o la contraseña no son correctos.'
+          : codigo === 'NETWORK_ERROR' ? 'No hay conexión con el sistema. Revisa la red y vuelve a intentar.'
+            : 'No fue posible iniciar sesión. Intente nuevamente.',
+      );
     } finally {
       setLoading(false);
     }

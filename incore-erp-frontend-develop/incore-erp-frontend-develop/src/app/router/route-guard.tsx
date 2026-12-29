@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Navigate } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 
 import type { AppRoute } from "./route.types";
 
@@ -154,5 +154,13 @@ export const RouteGuard = ({
    *
    * Por eso el comportamiento predeterminado utiliza `/`.
    */
-  return <Navigate to="/login" replace />;
+  return <AlLogin />;
 };
+
+/** Recuerda la pantalla de la que sale, para volver a ella si la sesión venció. */
+function AlLogin() {
+  const desde = useLocation();
+  // Fijo desde que se monta: si cambiara con la ruta, volvería a navegar sin parar.
+  const [state] = useState({ desde });
+  return <Navigate to="/login" replace state={state} />;
+}
