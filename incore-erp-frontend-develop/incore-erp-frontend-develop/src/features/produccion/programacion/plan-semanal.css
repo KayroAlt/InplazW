@@ -659,6 +659,32 @@
 
 /* --------------------------------------------------------------- Pantallas angostas */
 
+/* En una laptop la tabla que se edita se aprieta: que siempre se lean el código de la máquina y el día. */
+.pse-tabla.edita :is(.maquina, .dia) .pid-select {
+  min-width: 78px;
+}
+
+.pse-tabla.edita .kg .pid-input {
+  min-width: 62px;
+}
+
+@media (min-width: 961px) and (max-width: 1440px) {
+  .pse-tabla.edita > :is(thead, tbody) > tr > :is(th, td) {
+    padding-inline: 5px;
+  }
+
+  .pse-tabla.edita .pse-ico {
+    width: 28px;
+  }
+}
+
+/* Al editar hacen falta más columnas: el programa pasa abajo antes que al consultar. */
+@media (max-width: 1340px) {
+  .pse-cols:has(.pse-tabla.edita) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1180px) {
   .pse-cols {
     grid-template-columns: minmax(0, 1fr);
@@ -669,7 +695,8 @@
   }
 }
 
-@media (max-width: 760px) {
+/* Hasta la tableta: con el menú abierto quedan menos de 700 px para la tabla. */
+@media (max-width: 960px) {
   .pse-tabs button {
     padding: 0 6px;
     font-size: 13px;
